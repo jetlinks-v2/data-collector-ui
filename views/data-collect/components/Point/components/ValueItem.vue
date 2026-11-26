@@ -4,13 +4,13 @@
       <j-ellipsis>{{ formattedValue }}</j-ellipsis>
       <j-ellipsis v-if="type !== 'detail'">
         {{
-          value?.timestamp != null ? dayjs(value.timestamp).format('YYYY-MM-DD HH:mm:ss') : $t('comm.table.empty-2')
+          liveValue?.timestamp != null ? dayjs(liveValue.timestamp).format('YYYY-MM-DD HH:mm:ss') : $t('comm.table.empty-2')
         }}
       </j-ellipsis>
     </div>
     <div :class="{'actions': type !== 'detail'}">
       <a-space>
-        <a-tooltip v-if="getAccessModes(data).includes('write')" :title="$t('WritePoint.index.769007-0')"><button
+        <a-tooltip v-if="accessModes.includes('write')" :title="$t('WritePoint.index.769007-0')"><button
             type="button"
             class="value-write"
             :aria-label="$t('WritePoint.index.769007-0')"
@@ -19,7 +19,7 @@
           <AIcon type="UploadOutlined"/>
         </button></a-tooltip>
         <a
-            v-if="getAccessModes(data).includes('read')"
+            v-if="accessModes.includes('read')"
             @click.stop="clickRead"
         >
           <AIcon type="RedoOutlined"/>
@@ -27,13 +27,14 @@
       </a-space>
     </div>
   </div>
-  <WritePoint v-if="visible" :data="data" @close="visible = false" @save="onSave"/>
+  <WritePoint v-if="visible && accessModes.includes('write')" :data="data" @close="visible = false" @save="onSave"/>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import type { PropType } from 'vue';
-import {getAccessModes} from "@data-collector-ui/views/data-collect/components/Point/data";
+import { getAccessModes, isPointStopped } from "../data";
+import type { CollectRecord } from "../../../hook/context";
 import {readPoint} from "@data-collector-ui/api/data-collect/collector";
 import {onlyMessage} from "@jetlinks-web/utils";
 import { formatPointData, type PointValueData } from '@data-collector-ui/utils/pointValue';
@@ -46,7 +47,7 @@ const { t: $t } = useI18n();
 const props = defineProps({
   value: { type: Object as PropType<PointValueData> },
   data: {
-    type: Object as PropType<Record<string, unknown> & { collectorId?: string; id?: string }>,
+    type: Object as PropType<CollectRecord>,
     default: () => ({}),
   },
   type: { type: String },
@@ -56,20 +57,31 @@ const emits = defineEmits(['refresh'])
 
 const visible = ref(false)
 const historyData = ref<PointValueData>()
+const stopped = computed(() => isPointStopped(props.data))
+const accessModes = computed(() => stopped.value ? [] : getAccessModes(props.data))
+const liveValue = computed(() => stopped.value ? undefined : props.value)
+let readRevision = 0
+watch([() => props.data.id, () => props.data.collectorId, stopped], () => {
+  readRevision++
+  historyData.value = undefined
+  visible.value = false
+}, { flush: 'sync' })
+onScopeDispose(() => { readRevision++ })
+
 const formattedValue = computed(() => formatPointData(
-  props.value?.timestamp != null ? props.value : historyData.value,
+  stopped.value ? undefined : (liveValue.value?.timestamp != null || liveValue.value?.dataType) ? liveValue.value : historyData.value,
   $t('comm.table.empty-2'),
 ))
-const clickEdit = async () => {
-  visible.value = true;
-};
+const clickEdit = () => {
+  if (accessModes.value.includes('write')) visible.value = true
+}
 
-// ReadIdMap
 const clickRead = async () => {
   const { collectorId, id } = props.data;
-  if (!collectorId || !id) return;
+  if (!collectorId || !id || !accessModes.value.includes('read')) return;
+  const revision = ++readRevision
   const res = await readPoint(collectorId, [id]);
-  if (res.success) {
+  if (res.success && revision === readRevision && accessModes.value.includes('read')) {
     historyData.value = res.result?.[0] || {};
     emits('refresh')
     onlyMessage($t('DataCollect.index.400155-24'));
