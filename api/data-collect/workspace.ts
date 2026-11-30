@@ -28,7 +28,15 @@ export const findWorkspacePoints = (keyword:string,signal:AbortSignal):Response<
 )
 export const listWorkspaceCollectors = (data: object): Response<CollectorObject[]> => request.post('/data-collect/collector/_detail/no-paging', { ...data, paging: false })
 export const listWorkspaceChannels = (data: object): Response<CollectorObject[]> => request.post('/data-collect/channel/_query/no-paging', { ...data, paging: false })
-export const listWorkspacePoints = (data: object): Response<PointRow[]> => request.post('/data-collect/point/directory/_query/no-paging', { ...data, paging: false })
+export async function listWorkspacePoints(data: object): Response<PointRow[]> {
+  // 地址由协议目录解析；访问模式只需实体投影，不为每个点位读取完整配置。
+  const directory: AxiosResponseRewrite<PointRow[]> = await request.post('/data-collect/point/directory/_query/no-paging', { ...data, paging: false })
+  if (!directory.success || !directory.result?.length) return directory
+  const modes: AxiosResponseRewrite<Pick<PointRow, 'id' | 'accessModes'>[]> = await request.post('/data-collect/point/_query/no-paging', { ...data, includes: ['id', 'accessModes'], paging: false })
+  if (!modes.success) throw new Error(modes.message)
+  const access = new Map(modes.result.map(point => [point.id, point.accessModes || []]))
+  return { ...directory, result: directory.result.map(point => ({ ...point, accessModes: access.get(point.id) })) }
+}
 export const loadWorkspacePoint = (collectorId:string,id:string,signal:AbortSignal): Response<PointRow[]> => request.post(
   '/data-collect/point/convert/_query/no-paging', {paging:false,terms:[{column:'collectorId',value:collectorId},{column:'id',value:id}]}, {signal},
 )

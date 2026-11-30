@@ -1,6 +1,6 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { enablePoints, disablePoints } from '../../../api/data-collect/collector'
+import { enablePoints, disablePoints, deletePoints } from '../../../api/data-collect/collector'
 import { batchTargets, pointBatchQuery, savedPointIds, type PointBatchAction } from '../../../utils/workspaceList'
 import type { useWorkspaceData } from './useWorkspaceData'
 
@@ -33,14 +33,18 @@ export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, h
         // The shared trial feedback owns progress, partial results, cancellation and errors.
         await data.trial(undefined, targets)
       } else {
-        const response = await (action === 'enable' ? enablePoints : disablePoints)(pointBatchQuery(collectorId, targets))
+        const response = await ({ enable: enablePoints, disable: disablePoints, delete: deletePoints }[action])(pointBatchQuery(collectorId, targets))
         if (!response.success) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
         const count = Number(response.result)
         failed.value = count !== targets.length
-        feedback.value = t(failed.value ? 'collectorList.partial' : action === 'enable' ? 'collectorList.enabledDone' : 'collectorList.disabledDone', { count, total: targets.length })
+        feedback.value = action === 'delete' ? t('collectorPointDelete.result', { count, total: targets.length }) : t(failed.value ? 'collectorList.partial' : action === 'enable' ? 'collectorList.enabledDone' : 'collectorList.disabledDone', { count, total: targets.length })
         // Refresh actual state even when fewer rows were changed; never invent per-row success.
         if (data.collector.value?.id === collectorId) await data.loadPoints()
         if (!failed.value) keys.value = []
+        else if (action === 'delete') {
+          const remaining=new Set(ids.value); keys.value=keys.value.filter(id=>remaining.has(id))
+        }
+        if (action === 'delete' && !keys.value.length) selecting.value=false
       }
     } catch (cause) {
       failed.value = true

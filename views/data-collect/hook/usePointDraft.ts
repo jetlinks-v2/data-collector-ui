@@ -48,12 +48,19 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
     if (!baseline.value) return
     drafts.delete(baseline.value.id); model.value = reactive(cloneDeep(baseline.value)); ++revision.value; error.value = ''
   }
+  function discardNew(id: string) {
+    drafts.delete(id)
+    if(model.value?.id === id) {
+      // 先释放当前模型，切换选中点时不要把已取消的输入重新缓存。
+      model.value=undefined; baseline.value=undefined; error.value=''
+    }
+  }
   async function apply(validate: () => Promise<unknown>) {
     const current = model.value
     if (!current || saving.value) return
-    error.value = ''
+    error.value = ''; saving.value = true
     try {
-      await validate(); saving.value = true
+      await validate()
       const payload = cloneDeep(current); delete (payload as PointRow).latest
       const response = current.id.startsWith('_new:') ? await savePoint({ ...payload, id: undefined }) : await updatePoint(current.id, payload)
       if (!response.success) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
@@ -76,5 +83,5 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
   const preventLoss = (event: BeforeUnloadEvent) => { if (dirty.value || drafts.size) { event.preventDefault(); event.returnValue = '' } }
   window.addEventListener('beforeunload', preventLoss)
   onBeforeUnmount(() => window.removeEventListener('beforeunload', preventLoss))
-  return { model, dirty, hasChanges, hasCurrentChanges, saving, error, revision, restore, apply, add }
+  return { model, dirty, hasChanges, hasCurrentChanges, saving, error, revision, restore, discardNew, apply, add }
 }

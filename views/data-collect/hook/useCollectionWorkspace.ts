@@ -58,6 +58,7 @@ export function useCollectionWorkspace() {
   }
   watch(() => objectEditor.value?.dirty, dirty => { if(dirty === false)objectDrafts.delete(objectKey.value) })
   const choosingProvider = ref(false), setupProvider = ref<ProviderDescriptor>()
+  watch(choosingProvider, open => { if (open) void data.loadProviders() })
   const { t } = useI18n()
   provide(COLLECTOR_DATA, computed(() => data.collector.value || {}))
   provide(COLLECTOR_TYPE, computed(() => data.collector.value ? 'collector' : 'all'))
@@ -67,7 +68,7 @@ export function useCollectionWorkspace() {
   const diagnosticState = computed(() => ({ snapshot: runtime.snapshot.value, recording: runtime.recording.value, definitions: runtime.definitions.value, loading: runtime.loading.value, error: runtime.error.value || data.valueError.value }))
   async function refresh() { if (batch.busy.value) return; await data.initialize(); if (data.collector.value) await data.loadPoints() }
   async function confirmConfiguration() {
-    if (configurationSaving.value) return false
+    if (configurationSaving.value || draft.saving.value) return false
     if (!configurationEditor.value?.dirty) return true
     return confirmDiscard()
   }
@@ -86,7 +87,7 @@ export function useCollectionWorkspace() {
     drawerOpen.value = false
     if (!data.collector.value) overviewScroll = main.value?.scrollTop || 0
     stashObject(); objectTarget.value=undefined; objectEditor.value=undefined
-    closeDiagnostic(); data.select(value,selectedChannel?.id); editingId.value = ''; objectForm.value = undefined; choosingProvider.value = false; setupProvider.value = undefined
+    closePoint(false); closeDiagnostic(); data.select(value,selectedChannel?.id); editingId.value = ''; objectForm.value = undefined; choosingProvider.value = false; setupProvider.value = undefined
     void nextTick(() => { if (main.value) main.value.scrollTop = value ? 0 : overviewScroll })
   }
   async function cancelSetup() { if (await confirmConfiguration()) { setupProvider.value = undefined; choosingProvider.value = true } }
@@ -103,12 +104,14 @@ export function useCollectionWorkspace() {
     data.applyObject(objectTarget.value.kind,value)
   }
   function selectPoint(id: string) {
-    if (batch.busy.value || configurationSaving.value) return
+    if (batch.busy.value || configurationSaving.value || draft.saving.value) return
     // 多选沿用整卡操作范围，避免查看详情和勾选在同一次点击中竞争。
     if (batch.state.value.selecting) { batch.toggle(id); return }
     const settingsOpen = !!objectForm.value
     objectForm.value = undefined
-    editingId.value = !settingsOpen && editingId.value === id ? '' : id; data.selectedPointId.value = id
+    if (!settingsOpen && editingId.value === id) { closePoint(); return }
+    if (editingId.value && editingId.value !== id) closePoint(false)
+    editingId.value = id; data.selectedPointId.value = id
   }
   function startBatch() {
     batch.start()
@@ -116,12 +119,32 @@ export function useCollectionWorkspace() {
   }
   function closePoint(restoreFocus = true) {
     if (draft.saving.value || batch.busy.value) return
+    const id=editingId.value, point=draft.model.value
+    if(id.startsWith('_new:')) {
+      if(point?.id !== id || !draft.dirty.value) { cancelNewPoint(id,restoreFocus); return }
+      data.unsavedPoints.value=data.unsavedPoints.value.map(row=>row.id === id ? {...row,name:point.name,pointKey:point.pointKey} : row)
+    }
     const trigger = root.value?.querySelector<HTMLButtonElement>('.cw-point-select[aria-current="true"]')
     // Hide the editor without changing the selected model or discarding its draft.
     editingId.value = ''
     if(restoreFocus)void nextTick(() => trigger?.focus({ preventScroll: true }))
   }
-  function addPoint() { if (batch.busy.value || configurationSaving.value) return; objectForm.value = undefined; const point = draft.add(); if (point) { data.unsavedPoints.value = [point, ...data.unsavedPoints.value]; data.points.value = [point, ...data.points.value]; data.filterPoints(); data.selectedPointId.value = point.id; editingId.value = point.id } }
+  function addPoint() {
+    if (batch.state.value.busy || configurationSaving.value || draft.saving.value) return
+    const existing=data.pendingPoints.value[0], point=existing || draft.add()
+    if (!point) return
+    batch.clear(); objectForm.value=undefined
+    if (!existing) data.unsavedPoints.value=[point,...data.unsavedPoints.value]
+    data.selectedPointId.value=point.id; editingId.value=point.id
+  }
+  function cancelNewPoint(id: string, restoreFocus = true) {
+    if (draft.saving.value || !data.pendingPoints.value.some(point=>point.id === id)) return
+    draft.discardNew(id)
+    if(editingId.value === id) editingId.value=''
+    if(data.selectedPointId.value === id) data.selectedPointId.value=''
+    data.unsavedPoints.value=data.unsavedPoints.value.filter(point=>point.id !== id)
+    if(restoreFocus) void nextTick(()=>root.value?.querySelector<HTMLElement>('[data-add-point]')?.focus({preventScroll:true}))
+  }
   function diagnose(kind: EntityKind, object: CollectorObject) { diagnosticId.value = object.id; runtime.inspect(kind, object.id) }
   function diagnosticVisibility(point: PointRow, visible: boolean) { if (visible) diagnose('point', point); else if (diagnosticId.value === point.id) closeDiagnostic() }
   function closeDiagnostic() { diagnosticId.value = ''; runtime.close() }
@@ -147,12 +170,12 @@ export function useCollectionWorkspace() {
   watch(narrow,()=>{drawerOpen.value=false})
   watch(data.selectedPointId, id => { if (editingId.value && editingId.value !== id) editingId.value = '' })
   onBeforeRouteLeave(() => {
-    if (configurationSaving.value) return false
+    if (configurationSaving.value || draft.saving.value) return false
     return draft.hasChanges.value || configurationDirty.value ? confirmDiscard() : true
   })
   const preventLoss = (event: BeforeUnloadEvent) => { if (configurationDirty.value) { event.preventDefault(); event.returnValue = '' } }
   window.addEventListener('beforeunload', preventLoss)
   onBeforeUnmount(() => { observer?.disconnect(); window.removeEventListener('beforeunload', preventLoss) })
   function visiblePoints(ids:string[]) { data.setVisiblePoints(ids);void relocate() }
-  return { data, runtime, draft, batch, root, main, sidebar, drawerHost, navigationTarget, navigationInDrawer, openNavigation, expandNavigation, editorTarget, configurationEditor, objectTarget, objectKey, objectValue, objectDraft, objectEditor, sharedCount, objectSaved, drawerOpen, folded, narrow, inline, view, editingId, advanced, objectForm, choosingProvider, setupProvider, diagnosticId, diagnosticState, refresh, select, cancelSetup, editObject, selectPoint, startBatch, closePoint, addPoint, diagnose, diagnosticVisibility, closeDiagnostic, visiblePoints }
+  return { data, runtime, draft, batch, root, main, sidebar, drawerHost, navigationTarget, navigationInDrawer, openNavigation, expandNavigation, editorTarget, configurationEditor, objectTarget, objectKey, objectValue, objectDraft, objectEditor, sharedCount, objectSaved, drawerOpen, folded, narrow, inline, view, editingId, advanced, objectForm, choosingProvider, setupProvider, diagnosticId, diagnosticState, refresh, select, cancelSetup, editObject, selectPoint, startBatch, closePoint, addPoint, cancelNewPoint, diagnose, diagnosticVisibility, closeDiagnostic, visiblePoints }
 }

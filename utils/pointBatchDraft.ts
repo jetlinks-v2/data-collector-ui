@@ -70,7 +70,7 @@ export function batchIssues(rows: PointBatchRow[], directory: PointRow[], adapte
   for (const point of directory) if (!replacing.has(point.id) && point.pointKey) keys.set(point.pointKey, (keys.get(point.pointKey) || 0) + 1)
   for (const row of rows) if (!row.deleted && row.point.pointKey) keys.set(row.point.pointKey, (keys.get(row.point.pointKey) || 0) + 1)
   return new Map(rows.map(row => {
-    if (row.deleted) return [row.key, row.saveError ? [row.saveError] : []]
+    if (row.deleted) return [row.key, []]
     const errors: string[] = []
     if (!row.point.name?.trim()) errors.push('nameRequired')
     if ((!row.baseline || row.point.pointKey !== row.baseline.pointKey) && !row.point.pointKey?.trim()) errors.push('keyRequired')
@@ -84,7 +84,8 @@ export function batchIssues(rows: PointBatchRow[], directory: PointRow[], adapte
     if(row.validationError)errors.push(row.validationError)
     if (!row.baseline && !row.address && !adapter?.columns?.length) errors.push('addressRequired')
     if (row.saveError) errors.push(row.saveError)
-    return [row.key, errors]
+    // 未参与提交的历史数据不要求用户修正，仍参与标识唯一性检查。
+    return [row.key, errors.length && changedBatchRow(row) ? errors : []]
   }))
 }
 export function batchIssueField(row: PointBatchRow, issues: string[]): BatchCellKey | undefined {

@@ -24,11 +24,13 @@ export function useWorkspaceData() {
   const pointSort = ref<WorkspaceSort>('newest'), collectorSort = ref<WorkspaceSort>('newest')
   const orderHeld = ref(false)
   const pointOrder = shallowRef<string[]>([]), collectorOrder = shallowRef<string[]>([])
+  const pendingPoints = computed(() => unsavedPoints.value.filter(point => point.collectorId === collector.value?.id))
   const pointsById = computed(() => new Map(points.value.map(point => [point.id,point])))
   const indexTime = ref(0)
   const selectedPoint = computed(() => {
-    const row=points.value.find(item=>item.id === selectedPointId.value)
-    if(row?.id.startsWith('_new:'))return row
+    const id=selectedPointId.value
+    if(id.startsWith('_new:'))return pendingPoints.value.find(point=>point.id === id)
+    const row=pointsById.value.get(id)
     return row && pointDetails.value?.id === row.id ? {...pointDetails.value,...row} : undefined
   })
   const channel = computed(() => channels.value.find(item => item.id === (collector.value?.channelId || selectedChannelId.value)))
@@ -38,6 +40,8 @@ export function useWorkspaceData() {
     return ids.flatMap(id => byId.has(id) ? [byId.get(id)!] : [])
   }
   const filteredPoints = computed(() => orderedRows(points.value, pointOrder.value))
+  // 草稿只放在编辑视图，不参与已保存点位的数量、筛选、排序或多选。
+  const displayPoints = computed(() => pendingPoints.value.length ? [...pendingPoints.value,...filteredPoints.value] : filteredPoints.value)
   const filteredCollectors = computed(() => orderedRows(scopedCollectors.value, collectorOrder.value))
   const total = computed(() => filteredCollectors.value.length), pointTotal = computed(() => filteredPoints.value.length)
   const pointIndex = shallowRef(new Map<string,WorkspaceRuntimeIndex>()), collectorIndex = shallowRef(new Map<string,WorkspaceRuntimeIndex>())
@@ -245,7 +249,7 @@ export function useWorkspaceData() {
     publishObservation()
     if(!current || !ids.length)return
     const query:CollectorWorkspaceQuery={monitoring:[],observation:{
-      id:current.id,pointIds:ids,interval:2000,pointMetrics:null,metrics:[],channelMetrics:[],includeData:true,includeObjects:false,
+      id:current.id,pointIds:ids,interval:2000,pointMetrics:null,metrics:[],channelMetrics:[],includeData:true,includeRawData:true,includeObjects:false,
     }}
     const disconnected=(cause:unknown)=>{
       if(revision !== streamRevision || catalogRevision !== pointGeneration)return
@@ -335,22 +339,34 @@ export function useWorkspaceData() {
       if(revision !== pointGeneration)return
       if(!response.success)throw new Error(t('collectorWorkspace.loadFailed'))
       const previous=pointsById.value
-      points.value=[...unsavedPoints.value.filter(point=>point.collectorId === current.id),...response.result || []].map(point=>shallowReactive({...previous.get(point.id),...point}))
+      points.value=(response.result || []).map(point=>shallowReactive({...previous.get(point.id),...point}))
       const retained=new Set(points.value.map(point=>point.id))
       visibleIds=visibleIds.filter(id=>retained.has(id))
       pointIndex.value=new Map([...pointIndex.value].filter(([id])=>retained.has(id)))
-      if(!points.value.some(point=>point.id === selectedPointId.value))selectedPointId.value=''
+      if(!retained.has(selectedPointId.value) && !pendingPoints.value.some(point=>point.id === selectedPointId.value))selectedPointId.value=''
       filterPoints();void loadPointDetails()
     }catch(cause){if(revision === pointGeneration)error.value=describe(cause)}
     finally{if(revision === pointGeneration){pointLoading.value=false;subscribe();scheduleIndexRefresh()}}
   }
+  const providersLoading = ref(false), providersError = ref('')
+  let providerRequest: Promise<void> | undefined
+  function loadProviders() {
+    if (providerRequest) return providerRequest
+    providersLoading.value = true
+    providersError.value = ''
+    providerRequest = listWorkspaceProviders().then(response => {
+      if (!response.success) throw new Error(t('collectorWorkspace.loadFailed'))
+      providers.value = response.result || []
+    }).catch(cause => { providersError.value = describe(cause) })
+      .finally(() => { providersLoading.value = false; providerRequest = undefined })
+    return providerRequest
+  }
   async function initialize() {
     initializing.value=true
-    const results=await Promise.allSettled([listWorkspaceChannels({}),listWorkspaceProviders(),loadCollectors(false)])
-    if(results[0].status === 'fulfilled' && results[0].value.success)channels.value=results[0].value.result || []
-    if(results[1].status === 'fulfilled' && results[1].value.success)providers.value=results[1].value.result || []
-    for(const result of [results[0],results[1]])if(result.status === 'rejected')error.value=describe(result.reason)
-    else if(!result.value.success)error.value=t('collectorWorkspace.loadFailed')
+    const [channelResult]=await Promise.allSettled([listWorkspaceChannels({}),loadProviders(),loadCollectors(false)])
+    if(channelResult.status === 'rejected')error.value=describe(channelResult.reason)
+    else if(channelResult.value.success)channels.value=channelResult.value.result || []
+    else error.value=t('collectorWorkspace.loadFailed')
     subscribeMonitoring();subscribe();initializing.value=false
   }
   function select(value?:CollectorObject, channelId='') {
@@ -386,10 +402,12 @@ export function useWorkspaceData() {
       selectedPointId.value=value.id
     }
     const {configuration,managedConfiguration,metadata,...summary}=saved
-    points.value=points.value.map(point=>point.id === oldId ? shallowReactive(summary) as PointRow : point)
-    unsavedPoints.value=unsavedPoints.value.filter(point=>point.id !== oldId)
+    const row=shallowReactive(summary) as PointRow
+    if(oldId.startsWith('_new:')) {
+      unsavedPoints.value=unsavedPoints.value.filter(point=>point.id !== oldId)
+      points.value=[row,...points.value]; setOrder(pointOrder,[value.id,...pointOrder.value])
+    } else { points.value=points.value.map(point=>point.id === oldId ? row : point) }
     visibleIds=visibleIds.map(id=>id === oldId ? value.id : id)
-    setOrder(pointOrder,pointOrder.value.map(id=>id === oldId ? value.id : id))
   }
   const pointTrial=usePointTrial(updateValues)
   function trial(point?:PointRow,selectedIds?:string[]) {
@@ -406,5 +424,5 @@ export function useWorkspaceData() {
   onDeactivated(()=>{pointTrial.reset();active=false;++pointGeneration;cancelPointDetails();unsubscribe();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();ordering.value=false})
   onActivated(()=>{if(!active){active=true;resume();void loadPointDetails()}})
   onBeforeUnmount(()=>{++generation;++pointGeneration;cancelPointDetails();unsubscribe();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();document.removeEventListener('visibilitychange',onVisibility)})
-  return {trialState:pointTrial.state,stopTrial:pointTrial.stop,collectors,filteredCollectors,scopedCollectors,channels,providers,points,filteredPoints,unsavedPoints,observation,recording,recordingTarget,collector,channel,selectedChannelId,selectedPointId,selectedPoint,selectedLoading,selectedError,loadPointDetails,initializing,loading,pointLoading,ordering,orderHeld,indexTime,error,valueError,paused,total,pointTotal,search,pointSearch,pointState,collectorState,pointSort,collectorSort,stateCounts,loadStateCounts,initialize,loadCollectors,loadPoints,applyObject,applyPoint,select,trial,filterPoints,filterCollectors,setVisiblePoints}
+  return {trialState:pointTrial.state,stopTrial:pointTrial.stop,collectors,filteredCollectors,scopedCollectors,channels,providers,providersLoading,providersError,loadProviders,points,filteredPoints,displayPoints,pendingPoints,unsavedPoints,observation,recording,recordingTarget,collector,channel,selectedChannelId,selectedPointId,selectedPoint,selectedLoading,selectedError,loadPointDetails,initializing,loading,pointLoading,ordering,orderHeld,indexTime,error,valueError,paused,total,pointTotal,search,pointSearch,pointState,collectorState,pointSort,collectorSort,stateCounts,loadStateCounts,initialize,loadCollectors,loadPoints,applyObject,applyPoint,select,trial,filterPoints,filterCollectors,setVisiblePoints}
 }

@@ -108,7 +108,7 @@ test('grid summaries distinguish default, missing and inapplicable settings whil
     assert.equal(page.container.querySelector('.cw-batch-default')?.title,words.collectorBatch.defaultLayoutHint)
     assert.equal(point.managedConfiguration.byteLayout,undefined)
     delete rows.value[0].point.managedConfiguration.codec;await settle()
-    assert.ok([...page.container.querySelectorAll('.cw-batch-cell')].some(cell=>cell.textContent===words.collectorBatch.pluginType))
+    assert.ok([...page.container.querySelectorAll('.cw-batch-cell')].some(cell=>cell.classList.contains('cw-batch-choice') && cell.textContent.trim()===words.collectorBatch.chooseCodec))
     state.adapter.value={isAutoCodec:()=>true};grid.editable=key=>!['codec','byteLayout'].includes(key);await settle()
     const native=[...page.container.querySelectorAll('.cw-batch-cell')]
     assert.ok(native.some(cell=>cell.textContent===words.collectorBatch.automaticType && cell.disabled && cell.title===words.collectorBatch.typeReadOnly))
@@ -116,6 +116,10 @@ test('grid summaries distinguish default, missing and inapplicable settings whil
     rows.value[0].inputs={byteLayout:'invalid raw layout'};rows.value[0].fieldErrors={byteLayout:'invalid layout'};await settle()
     const invalid=[...page.container.querySelectorAll('.cw-batch-cell')].find(cell=>cell.textContent==='invalid raw layout')
     assert.equal(invalid?.title,'error: invalid layout')
+    const cell=invalid.closest('td');assert.equal(cell.getAttribute('aria-invalid'),'true')
+    rows.value[0].deleted=true;await settle()
+    assert.equal(cell.classList.contains('cw-batch-cell-invalid'),false);assert.equal(cell.getAttribute('aria-invalid'),'false');assert.equal(invalid.title,words.collectorBatch.deleteHint)
+    rows.value[0].deleted=false;await settle();assert.equal(invalid.title,'error: invalid layout');assert.equal(cell.getAttribute('aria-invalid'),'true')
     assert.equal(point.managedConfiguration.byteLayout,undefined)
   }finally{page.close()}
 })
@@ -209,24 +213,26 @@ test('the real diagnostic trigger names its action and retains hover, pinned and
 
 test('the actual workspace context keeps the same plugin tools and adapter while entering and leaving batch editing',async()=>{
   const {descriptor}=parse(readFileSync(resolve(moduleRoot,'views/data-collect/index.vue'),'utf8'))
-  function context(node){if(node.type===1 && node.props.some(prop=>prop.type===6 && prop.name==='class' && prop.value?.content.split(' ').includes('cw-context-bar')))return node;for(const child of node.children || []){const found=context(child);if(found)return found}}
-  const source=context(descriptor.template.ast)?.loc.source;assert.ok(source)
+  function section(node, className){if(node.type===1 && node.props.some(prop=>prop.type===6 && prop.name==='class' && prop.value?.content.split(' ').includes(className)))return node;for(const child of node.children || []){const found=section(child,className);if(found)return found}}
+  const source=['cw-context-bar','cw-points-head'].map(name=>{const node=section(descriptor.template.ast,name);assert.ok(node,name);return node.loc.source}).join('')
   const compiled=compileTemplate({source,filename:'WorkspaceContextHarness.vue',id:'workspace-context'});assert.deepEqual(compiled.errors,[])
   const module={exports:{}}
   new Function('require','module','exports',transformSync(compiled.code,{format:'cjs'}).code)(name=>name==='vue'?vue:require(name),module,module.exports)
   const open=vue.ref(false),pointTools=vue.ref(),adapter=vue.markRaw({getAddress:()=>''});let mounts=0,unmounts=0
   const Tools={setup(_,{expose}){expose({batchAdapter:adapter});vue.onMounted(()=>mounts++);vue.onBeforeUnmount(()=>unmounts++);return ()=>vue.h('span',{'data-tools':true},'Tools')}}
   const Action={inheritAttrs:false,setup:(_,{attrs,slots})=>()=>vue.h('button',attrs,slots.default?.())}
-  const page=mount({setup:()=>({collector:vue.ref({id:'collector',name:'Collector',channelName:'Channel'}),channel:vue.ref(),batchEditor:{open},pointTools,inline:true,batchBusy:false,saving:false,pointLoading:false,ordering:false,batchEntryLabel:'编辑全部 · 17',draft:{hasCurrentChanges:vue.ref(false)},data:{loadPoints(){},trial(){}},enterBatch:()=>{open.value=true},addPoint(){}}),render:module.exports.render},{WorkspacePointTools:Tools,RuntimeCardMetrics:passthrough,WorkspaceStatus:passthrough,'j-permission-button':Action})
+  const More={props:['open'],emits:['update:open'],setup:(props,{slots,emit})=>()=>vue.h('div',[vue.h('span',{'data-more':true,onClick:()=>emit('update:open',!props.open)},slots.default?.()),props.open?slots.content?.():null])}
+  const page=mount({setup:()=>({collector:vue.ref({id:'collector',name:'Collector',channelName:'Channel'}),channel:vue.ref(),batchEditor:{open},pointTools,pointMore:vue.ref(false),points:[],pointTotal:0,view:'cards',selection:{},batch:{},batchBusy:false,saving:false,pointLoading:false,ordering:false,listReading:false,paused:false,batchEntryLabel:'编辑全部 · 17',draft:{hasCurrentChanges:vue.ref(false)},data:{trialState:vue.ref({running:false}),loadPoints(){},trial(){}},enterBatch:()=>{open.value=true},addPoint(){},startBatch(){}}),render:module.exports.render},{WorkspacePointTools:Tools,PointBatchToolbar:passthrough,'a-segmented':passthrough,'a-popover':More,'j-permission-button':Action})
   try {
     await settle()
     const tools=page.container.querySelector('[data-tools]'),instance=pointTools.value
     assert.equal(mounts,1);assert.equal(instance.batchAdapter,adapter)
+    mouse(page.container.querySelector('[data-more]'),'click');await settle()
     mouse([...page.container.querySelectorAll('button')].find(button=>button.textContent==='编辑全部 · 17'),'click');await settle()
-    assert.equal(open.value,true);assert.equal(page.container.querySelector('.cw-head-actions').style.display,'none')
+    assert.equal(open.value,true);assert.equal(page.container.querySelector('.cw-points-head'),null)
     assert.equal(pointTools.value,instance);assert.equal(pointTools.value.batchAdapter,adapter);assert.equal(page.container.querySelector('[data-tools]'),tools)
     open.value=false;await settle()
-    assert.notEqual(page.container.querySelector('.cw-head-actions').style.display,'none')
+    assert.ok(page.container.querySelector('.cw-points-head'))
     assert.equal(pointTools.value,instance);assert.equal(pointTools.value.batchAdapter,adapter);assert.equal(mounts,1);assert.equal(unmounts,0)
   }finally{page.close()}
 })
