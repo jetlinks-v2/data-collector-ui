@@ -20,7 +20,7 @@
             <PointBatchCellEditor v-if="column.plugin && grid.active.value?.key === row.key && grid.active.value.field === column.key" :ref="(value:unknown)=>grid.setPluginEditor(value,row.key,column.key)" v-model:value="grid.pluginInput.value" :column="column.plugin" :record="row.point" :collector="state.collector.value" @commit="grid.commit(row.key,column.key)" />
             <span v-else-if="grid.active.value?.key === row.key && grid.active.value.field === column.key" data-batch-editor>
               <a-tooltip v-if="column.field === 'codec' || column.field === 'byteLayout'" :title="grid.decoding.error.value ? state.message(grid.decoding.error.value) : undefined">
-                <ConfigSelect v-model:value="grid.input.value" size="small" :options="column.field === 'codec' ? activeCodecOptions : layoutOptions" :kind="column.field === 'codec' ? 'codec' : undefined" :loading="grid.decoding.loading.value" :disabled="grid.decoding.capabilities.value.autoCodec !== false || !!grid.decoding.error.value" show-search :get-popup-container="popupContainer" @change="grid.commit(row.key,column.key)" @blur="grid.commit(row.key,column.key)" />
+                <ConfigSelect v-model:value="grid.input.value" size="small" :options="column.field === 'codec' ? activeCodecOptions : layoutOptions" :kind="column.field === 'codec' ? 'codec' : undefined" :loading="grid.decoding.loading.value || column.field === 'byteLayout' && layouts.loading.value" :disabled="grid.decoding.capabilities.value.autoCodec !== false || !!grid.decoding.error.value" show-search :get-popup-container="popupContainer" @change="grid.commit(row.key,column.key)" @blur="grid.commit(row.key,column.key)" />
               </a-tooltip>
               <ConfigSelect v-else-if="column.field === 'accessModes'" v-model:value="grid.modes.value" size="small" mode="multiple" :options="modeOptions" kind="access" :max-tag-count="1" :get-popup-container="popupContainer" @dropdown-visible-change="(visible:boolean)=>!visible && grid.commit(row.key,column.key)" />
               <a-input v-else v-model:value="grid.input.value" size="small" :inputmode="column.field === 'interval' ? 'numeric' : undefined" :aria-label="column.title" @blur="grid.commit(row.key,column.key)" />
@@ -47,7 +47,7 @@ import { batchFieldValue, changedBatchRow } from '../../../../utils/pointBatchDr
 import { accessOption, byteOrderOption, codecOption } from '../../../../utils/configOptions'
 import { pointBatchColumnText, pointBatchColumnValue } from '../../../../utils/pointBatchColumns'
 import { batchCodecKey } from '../../../../utils/pointBatchFilter'
-import { byteLayoutOptions } from '../Config/data'
+import { useByteLayouts } from '../../hook/useByteLayouts'
 import type { PointBatchEditorState } from '../../hook/usePointBatchEditor'
 import type { BatchCellKey, BatchFilterColumn, PointBatchGridColumn, PointBatchRow } from '../../../../types/pointBatch'
 const props=defineProps<{state:PointBatchEditorState}>()
@@ -57,7 +57,8 @@ const columns=computed(()=>props.state.displayColumns.value.filter(column=>colum
 const tableWidth=computed(()=>36+196+42+36+columns.value.reduce((total,column)=>total+column.width,0))
 const codecOptions=computed(()=>props.state.codecCatalog.codecs.value.map(codec=>codecOption(codec,t)))
 const activeCodecOptions=computed(()=>grid.decoding.codecs.value.map(codec=>codecOption(codec,t)))
-const layoutOptions=computed(()=>byteLayoutOptions.map(option=>byteOrderOption(option.value,t)))
+const layouts=useByteLayouts(()=>props.state.rows.value.find(row=>row.key===grid.active.value?.key)?.point.managedConfiguration?.codec || props.state.collector.value?.managedConfiguration?.codec)
+const layoutOptions=computed(()=>layouts.options.value.map(option=>byteOrderOption(option.id,t,option.name)))
 const modeOptions=computed(()=>props.state.accessModes.value.map(value=>accessOption(value,undefined,t)))
 const filterCodecOptions=computed(()=>{const keys=new Set(props.state.rows.value.map(row=>batchCodecKey(row,props.state.adapter.value)));return [...codecOptions.value,...(keys.has('__auto__')?[{value:'__auto__',label:t('collectorBatch.automaticType'),icon:'ThunderboltOutlined'}]:[]),...(keys.has('__plugin__')?[{value:'__plugin__',label:t('collectorBatch.pluginType'),icon:'ApiOutlined'}]:[])]})
 const overlaps=computed(()=>{const counts=new Map<string,number>();for(const row of props.state.rows.value)if(row.address)counts.set(row.address,(counts.get(row.address)||0)+1);return new Set([...counts].filter(([,count])=>count>1).map(([address])=>address))})

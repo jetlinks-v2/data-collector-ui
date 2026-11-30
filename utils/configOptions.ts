@@ -16,9 +16,9 @@ export function sortCodecOptions<T extends { value?: unknown }>(options: T[]): T
   return [...options].sort((a,b) => rank(a) - rank(b))
 }
 
-export function byteOrderOption(value: string, t: (key: string) => string) {
-  const family = value.startsWith('AB') ? 'bigEndian' : value.startsWith('BA') ? 'byteSwap' : value.startsWith('CD') || value.startsWith('GH') ? 'wordSwap' : 'littleEndian'
-  return { value, label:value.replaceAll('_', ' '), icon:'SwapOutlined', description:t(`collectorOptions.${family}`) }
+export function byteOrderOption(value: string, t: (key: string) => string, name?: string) {
+  const family = ({AB:'bigEndian',AB_CD:'bigEndian',AB_CD_EF_GH:'bigEndian',BIG_ENDIAN:'bigEndian',BA:'byteSwap',BA_DC:'byteSwap',BA_DC_FE_HG:'byteSwap',WORD_REVERSE_2:'byteSwap',CD_AB:'wordSwap',GH_EF_CD_AB:'wordSwap',WORD_SWAP_2:'wordSwap',DC_BA:'littleEndian',HG_FE_DC_BA:'littleEndian',LITTLE_ENDIAN:'littleEndian'} as Record<string,string>)[value]
+  return { value, label:family ? value.replaceAll('_', ' ') : name || value, icon:'SwapOutlined', description:family ? t(`collectorOptions.${family}`) : name || value }
 }
 
 export function accessOption(value: string, text: string | undefined, t: (key: string) => string) {

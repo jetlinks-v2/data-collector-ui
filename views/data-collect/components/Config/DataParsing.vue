@@ -43,8 +43,10 @@
           <ConfigSelect
               v-model:value="formData.managedConfiguration.byteLayout"
               :placeholder="$t('DataCollect.index.400154-22')"
-              :options="memoryOptions.map(option => byteOrderOption(option.value, $t))"
+              :options="layouts.options.value.map(option => byteOrderOption(option.id, $t, option.name))"
+              :loading="layouts.loading.value"
           />
+          <a-button v-if="layouts.failed.value" type="link" size="small" @click="layouts.retry">{{ $t('collectorWorkspace.loadFailed') }}</a-button>
         </a-form-item>
       </a-col>
     </a-row>
@@ -56,7 +58,8 @@ import Collapsible from "./Collapsible/index.vue";
 import {queryCodecProvider} from "@data-collector-ui/api/data-collect/collector";
 import {DATA_COLLECTOR_CONFIG_TYPE, PLUGIN_DETAIL_SAVE_EVENTS} from "@data-collector-ui/views/data-collect/data";
 import {inject} from "vue";
-import {isEqual, byteLayoutOptions as memoryOptions} from "./data";
+import {isEqual} from "./data";
+import {useByteLayouts} from '../../hook/useByteLayouts'
 import {useI18n} from "vue-i18n";
 import ConfigSelect from '../../../../components/ConfigSelect.vue'
 import { codecOption, byteOrderOption } from '../../../../utils/configOptions'
@@ -76,6 +79,8 @@ const props = defineProps({
 
 const formData = inject('plugin-form', reactive({}))
 const collector = inject('point-form-collector', {})
+const inherited = inject('point-collector-configuration', {})
+const layouts = useByteLayouts(() => formData.managedConfiguration?.codec || inherited?.codec)
 const events = inject(PLUGIN_DETAIL_SAVE_EVENTS);
 const __configuration = inject('metadata-configuration', ref({}))
 
