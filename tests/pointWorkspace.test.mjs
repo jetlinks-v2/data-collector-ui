@@ -34,7 +34,7 @@ test('query builder shares channel, status, search, and stable sort across list 
  })
  const state={scopeType:'all',scopeId:'',pointType:'stopped',terms:[{column:'name',value:'pump'}],filters:{},sort:'interval',order:'asc'}
  const query=await buildPointListQuery(state)
- assert.equal(query.terms.length,4);assert.deepEqual(query.terms.at(-1),{column:'runningState',value:'running',termType:'not',type:'and'})
+ assert.equal(query.terms.length,4);assert.deepEqual(query.terms.at(-1),{column:'id',value:'stopped',termType:'point-effective-state',type:'and'})
  assert.deepEqual(query.sorts,[{name:'interval',order:'asc'},{name:'id',order:'asc'}])
  assert.equal((await buildPointListQuery(state,false)).terms.length,3)
  state.scopeType='collector';state.scopeId='k1';assert.ok((await buildPointListQuery(state)).terms.some(t=>t.column==='collectorId'&&t.value==='k1'))
@@ -43,6 +43,7 @@ test('current-page subscription releases old rows and ignores late events',async
  const callbacks=[],stopped=[]
  const {usePointValues}=load('components/Point/usePointValues.ts',{
   vue:{...vue,onActivated(){},onDeactivated(){}},
+  './data':load('components/Point/data.ts'),
   '../../../../api/data-collect/workspace':{observePointValues:rows=>({subscribe:callback=>{const ids=rows.map(row=>row.id).join(',');callbacks.push(callback);return {unsubscribe:()=>stopped.push(ids)}}})},
  })
  const scope=vue.effectScope(),rows=vue.ref([{id:'a',channelId:'c',collectorId:'k'}])
@@ -101,6 +102,7 @@ test('detail loads by route ID, serializes saves, protects leaving, and discards
   '@data-collector-ui/api/data-collect/collector':pointApi,
   '../../../data':{DATA_COLLECTOR_SAVE_TYPE:'saveType'},
   './detailContext':{POINT_PERSISTENCE:'persistence'},
+  '../../../hook/useCollectStateChanges':{useCollectStateChanges:()=>()=>{}},
   './pointDetailNavigation':load('components/Point/Detail/pointDetailNavigation.ts'),
  })
  const scope=vue.effectScope(),state=scope.run(()=>usePointDetail())
@@ -229,6 +231,7 @@ test('anomaly statistics toggle exclusively and reset pagination', () => {
  const {useCollectHeader}=load('components/useCollectHeader.ts',{
   vue:{...vue,inject:(_key,fallback)=>fallback},
   'vue-i18n':{useI18n:()=>({t:key=>key})},
+  '@jetlinks-web-core/store':{useAuthStore:()=>({hasPermission:()=>false})},
   '../hook/context':{useCollectContext:()=>({state})},
   '@data-collector-ui/views/data-collect/data':{ChannelState:{},COLLECTOR_DATA:'data',COLLECTOR_TYPE:'type',REFRESH_HANDLER:'refresh',getState(){}},
   '@data-collector-ui/views/data-collect/utils':{getCountList:async()=>[]},

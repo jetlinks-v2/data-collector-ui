@@ -45,7 +45,7 @@ test('selected points use ID-only enable and disable requests, while all uses th
     'vue-i18n': { useI18n: () => ({ t: key => key }) },
     'lodash-es': { cloneDeep },
     '@jetlinks-web/utils': { onlyMessage() {} },
-    '@jetlinks-web-core/store': { useMenuStore: () => ({}) },
+    '@jetlinks-web-core/store': { useMenuStore: () => ({}), useAuthStore: () => ({ hasPermission: () => true }) },
     '@data-collector-ui/api/data-collect/collector': {
       queryCodecProvider: async () => ({ success: true, result: [] }),
       enablePoints: send('enable'),
@@ -193,22 +193,20 @@ test('stopping a point drops the current sample and ignores late subscription fr
   const { usePointValues } = loadPointModule('usePointValues', {
     vue: { ...vue, onActivated() {}, onDeactivated() {} },
     './data': data,
-    '@jetlinks-web/core': {
-      wsClient: {
-        getWebSocket: (_key, _topic, options) => ({
-          subscribe(handler) {
-            const entry = { handler, options, closed: false }
-            subscriptions.push(entry)
-            return { unsubscribe() { entry.closed = true } }
-          },
-        }),
-      },
+    '../../../../api/data-collect/workspace': {
+      observePointValues: points => ({
+        subscribe(handler) {
+          const entry = { handler, points, closed: false }
+          subscriptions.push(entry)
+          return { unsubscribe() { entry.closed = true } }
+        },
+      }),
     },
   })
   const scope = vue.effectScope()
   try {
     const samples = scope.run(() => usePointValues(rows))
-    const incoming = (entry, parsedData) => entry.handler({ payload: { pointId: row.id, parsedData } })
+    const incoming = (entry, parsedData) => entry.handler.next([{ pointId: row.id, parsedData }])
     incoming(subscriptions[0], 110)
     assert.equal(samples.value.get(row.id).parsedData, 110)
 
