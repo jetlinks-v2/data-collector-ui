@@ -293,6 +293,7 @@
     "sort": "並べ替え",
     "filter": "絞り込み"
   },
+  "collectorPointView": {"raw": "生バイト", "noBytes": "バイトなし", "noSample": "サンプルなし"},
   "collectorValue": {
     "view": "表示方法",
     "value": "値",
