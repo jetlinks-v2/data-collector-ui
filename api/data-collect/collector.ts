@@ -3,6 +3,7 @@ import { getBaseApi } from '@jetlinks-web-core/utils';
 import { parseJsonResponseWithPrecision } from '@jetlinks-web-core/utils/json';
 import type { PointValueData } from '@data-collector-ui/utils/pointValue';
 import type { AxiosResponseRewrite } from '@jetlinks-web/types';
+import type { ByteLayoutInfo } from '../../utils/byteLayouts';
 
 import type { ExpressionFunction } from '@jetlinks-web-core/components/Expression';
 import type { ProcessorDocumentation } from '../../types/processorDocumentation';
@@ -73,6 +74,7 @@ export const _validateField = (id: string, data?: any) =>
     request.get(`/data-collect/point/${id}/_validate`, data);
 
 export const queryCodecProvider = () => request.get(`/things/collector/codecs`);
+export const queryByteLayouts = (): Promise<AxiosResponseRewrite<ByteLayoutInfo[]>> => request.get(`/things/collector/byte-layouts`);
 
 export const updatePoint = (id: string, data: any) =>
     request.put(`/data-collect/point/${id}`, data);
@@ -159,12 +161,12 @@ export const getCollectorError = () => request.get('/data-collect/collector/erro
 /**
  * 查询点位历史数据
  */
-export const queryPointHistory = (collectorId: string, data: any) => request.post(`/data-collect/collector/${collectorId}/data/_query`, data, pointValueResponse);
+export const queryPointHistory = (collectorId: string, data: any, signal?: AbortSignal) => request.post(`/data-collect/collector/${collectorId}/data/_query`, data, { ...pointValueResponse, signal });
 
 /**
  * 点位历史数据聚合
  */
-export const queryPointAggregation = (collectorId: string, data: any) => request.post(`/data-collect/collector/${collectorId}/data/_aggregation`, data, pointValueResponse);
+export const queryPointAggregation = (collectorId: string, data: any, signal?: AbortSignal) => request.post(`/data-collect/collector/${collectorId}/data/_aggregation`, data, { ...pointValueResponse, signal });
 export const queryAlarmLogList = (pointId: string, data: any) => request.post(`/alarm/history/collector/${pointId}/_query`, data)
 export const queryPointMetadata = (provider:any, data: any) => request.post(`/data-collect/point/${provider}/_metadata`, data)
 export const commandRequest = {
@@ -212,7 +214,7 @@ export const updatePoints = (data: any) => request.post(`/data-collect/point/bat
 /**
  * 获取点位数据类型
  */
-export const getPointDataType = (id: string) => request.get(`/things/collector/codecs/${id}/_detail`);
+export const getPointDataType = (id: string, signal?: AbortSignal) => request.get(`/things/collector/codecs/${id}/_detail`, undefined, { signal });
 
 /**
  * 查询设备列表

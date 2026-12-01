@@ -11,7 +11,7 @@
         <p v-if="!object.runtime?.available" class="cw-monitoring-empty">{{ $t(object.runtime ? 'collectorWorkspace.unavailable' : 'collectorMonitoring.waiting') }}</p>
         <template v-else>
           <div class="cw-monitoring-values">
-            <div v-for="item in visibleMetrics" :key="item.key" :title="`${$t(item.hint)}${hasValue(item.value) ? `\n${item.value} ${item.unit}` : ''}`"><span><AIcon :type="item.icon" />{{ $t(item.label) }}</span><strong v-if="hasValue(item.value)">{{ quantity(item).value }}<small v-if="quantity(item).unit">{{ quantity(item).unit }}</small></strong><a-tooltip v-else :title="$t('collectorMonitoring.empty.calculating')"><a-skeleton-input class="cw-metric-skeleton" active size="small" :aria-label="$t('collectorMonitoring.empty.calculating')" /></a-tooltip></div>
+            <div v-for="item in visibleMetrics" :key="item.key" :title="`${$t(item.hint)}${hasValue(item.value) ? `\n${item.value} ${item.unit}` : ''}`"><span><AIcon :type="item.icon" aria-hidden="true" />{{ $t(item.label) }}</span><strong v-if="hasValue(item.value)">{{ quantity(item).value }}<small v-if="quantity(item).unit">{{ quantity(item).unit }}</small></strong><a-tooltip v-else :title="$t('collectorMonitoring.empty.calculating')"><a-skeleton-input class="cw-metric-skeleton" active size="small" :aria-label="$t('collectorMonitoring.empty.calculating')" /></a-tooltip></div>
           </div>
           <RuntimePointSummary v-if="kind === 'collector'" :summary="object.monitoring?.pointSummary" compact />
           <RuntimeFailureNotice :object="object" attention-only />
@@ -20,26 +20,23 @@
       </div>
     </template>
     <div v-if="variant === 'navigation'" class="cw-nav-runtime" :class="tone" @keydown.esc.stop="open = false">
-      <span class="cw-nav-status" :class="{'is-open':open}" tabindex="0" :aria-label="`${object.name} · ${stateText}`" :aria-expanded="open" @click.stop>
+      <button class="cw-nav-status" :class="{'is-open':open}" :aria-label="navigationLabel" @click="activate">
         <a-skeleton-input v-if="!object.runtime" active size="small" class="cw-metric-skeleton cw-nav-skeleton" :aria-label="$t('collectorWorkspace.loading')" />
         <template v-else>
-          <i class="cw-dot" :class="tone" />
-          <template v-if="kind === 'channel' && keyMetrics.some(item=>hasValue(item.value))"><span v-for="item in keyMetrics.filter(item=>hasValue(item.value))" :key="item.key"><AIcon :type="item.icon" />{{ quantity(item).value }}<small>{{ quantity(item).unit }}</small></span></template>
-          <template v-else-if="indicators.length"><span v-for="item in indicators.slice(0,2)" :key="item.id" :class="item.tone"><AIcon :type="item.icon" />{{ item.id === 'state' ? stateText : $t(`collectorMonitoring.attentionShort.${item.id}`,{count:item.count}) }}</span></template>
-          <template v-else><span>{{ stateText }}</span><span v-if="object.runtime?.available && (object.monitoring?.collectionRate ?? object.monitoring?.sampleRate) != null"><AIcon type="LineChartOutlined" />{{ number(object.monitoring?.collectionRate ?? object.monitoring?.sampleRate) }}/s</span></template>
+          <span class="cw-nav-state-group"><template v-if="indicators.length"><span v-for="item in indicators.slice(0,2)" :key="item.id" class="cw-nav-attention" :class="item.tone" role="img" :aria-label="indicatorLabel(item)"><WorkspaceStatus v-if="item.id === 'state'" class="cw-nav-state" :object="object" icon-only /><AIcon v-else :type="item.icon" aria-hidden="true" /><span v-if="item.count != null">{{ item.count }}</span></span></template><WorkspaceStatus v-else class="cw-nav-state" :object="object" icon-only /></span>
+          <span v-for="item in navigationMetrics" :key="item.key" class="cw-nav-metric" :title="`${$t(item.label)} · ${$t(item.hint)}`"><AIcon :type="item.icon" aria-hidden="true" /><b>{{ quantity(item).value }}</b><small v-if="quantity(item).unit">{{ quantity(item).unit }}</small></span>
         </template>
-      </span>
-      <button class="cw-icon-button cw-nav-monitor" :class="tone" :aria-label="`${object.name} · ${label}`" :aria-expanded="open || detailsOpen" @click.stop="showDetails"><AIcon type="LineChartOutlined" /></button>
+      </button>
     </div>
-    <button v-else-if="variant === 'group'" class="cw-nav-runtime cw-nav-channel-runtime" :class="tone" :aria-label="`${object.name} · ${label}${indicators.length ? '' : ` · ${stateText}`}`" :aria-expanded="open || detailsOpen" @click.stop="showDetails" @keydown.esc.stop="open = false">
+    <button v-else-if="variant === 'group'" class="cw-nav-runtime cw-nav-channel-runtime" :class="tone" :aria-label="`${object.name} · ${label}${indicators.length ? '' : ` · ${stateText}`}`" @click="activate" @keydown.esc.stop="open = false">
       <a-skeleton-avatar v-if="!object.runtime" active shape="circle" :size="6" :aria-label="$t('collectorWorkspace.loading')" />
-      <i v-else class="cw-dot" :class="tone" />
+      <WorkspaceStatus v-else class="cw-nav-state" :object="object" icon-only />
     </button>
-    <component v-else :is="variant === 'values' ? 'span' : 'button'" class="cw-runtime-indicators" :class="{ 'cw-runtime-values': variant === 'values', 'cw-runtime-status': variant === 'status' }" :aria-label="variant === 'values' ? undefined : label" :aria-expanded="variant === 'values' ? undefined : open || detailsOpen" @click.stop="variant !== 'values' && showDetails()" @keydown.esc.stop="open = false">
-      <WorkspaceStatus v-if="variant === 'status'" :object="object" />
+    <component v-else :is="variant === 'values' ? 'span' : 'button'" class="cw-runtime-indicators" :class="{ 'cw-runtime-values': variant === 'values', 'cw-runtime-status': variant === 'status', 'cw-runtime-entry': enterOnClick }" :aria-label="variant === 'values' ? undefined : enterOnClick ? navigationLabel : label" :aria-expanded="variant === 'values' || enterOnClick ? undefined : open || detailsOpen" @click="activate" @keydown.esc.stop="open = false">
+      <WorkspaceStatus v-if="variant === 'status' && (!enterOnClick || !indicators.length)" :object="object" :icon-only="kind === 'point' || enterOnClick" />
       <span v-if="variant !== 'status' && (kind === 'point' || kind === 'channel') && keyMetrics.length" class="cw-runtime-key-values"><span v-for="item in keyMetrics" :key="item.key" :title="`${$t(item.label)} · ${item.unit}\n${$t(item.hint)}${hasValue(item.value) ? `\n${item.value} ${item.unit}` : ''}`"><AIcon :type="item.icon" /><small v-if="kind === 'point'" class="cw-runtime-metric-label">{{ $t(item.label) }}</small><template v-if="hasValue(item.value)">{{ quantity(item).value }}<small>{{ quantity(item).unit }}</small></template><a-tooltip v-else :title="$t('collectorMonitoring.empty.calculating')"><a-skeleton-input class="cw-metric-skeleton" active size="small" :aria-label="$t('collectorMonitoring.empty.calculating')" /></a-tooltip></span></span>
-      <span v-for="item in variant === 'status' || variant === 'values' ? [] : indicators" :key="item.id" :class="item.tone"><AIcon :type="item.icon" /><small v-if="item.count != null">{{ item.count }}</small></span>
-      <AIcon v-if="variant !== 'values'" type="LineChartOutlined" />
+      <span v-for="item in (variant === 'status' && !enterOnClick) || variant === 'values' ? [] : indicators" :key="item.id" :class="item.tone" role="img" :aria-label="indicatorLabel(item)"><WorkspaceStatus v-if="item.id === 'state'" :object="object" icon-only /><AIcon v-else :type="item.icon" aria-hidden="true" /><small v-if="item.count != null">{{ item.count }}</small></span>
+      <AIcon v-if="variant !== 'values' && variant !== 'status'" type="LineChartOutlined" />
     </component>
   </a-popover>
   <RuntimeMetricDetails v-if="detailsOpen" :open="detailsOpen" :object="object" :kind="kind" :nodes="metricNodes" :loading="metadata.loading.value" :metadata-error="metadata.error.value" @close="detailsOpen = false" @diagnostic-visibility="setDiagnosticVisible"><template v-if="$slots.diagnostic" #diagnostic><slot name="diagnostic" /></template></RuntimeMetricDetails>
@@ -59,7 +56,7 @@ import RuntimeDataFlow from './RuntimeDataFlow.vue'
 import RuntimeFailureNotice from './RuntimeFailureNotice.vue'
 const RuntimeMetricDetails=defineAsyncComponent(()=>import('./RuntimeMetricDetails.vue'))
 
-const props=defineProps<{object:CollectorObject; kind:EntityKind; variant?:'summary'|'navigation'|'group'|'status'|'values'}>()
+const props=defineProps<{object:CollectorObject; kind:EntityKind; variant?:'summary'|'navigation'|'group'|'status'|'values'; enterOnClick?:boolean}>()
 const emit=defineEmits<{diagnosticVisibility:[visible:boolean]}>()
 const {t,te,locale}=useI18n()
 const open=ref(false),detailsOpen=ref(false)
@@ -71,14 +68,25 @@ function setDiagnosticVisible(visible:boolean) {
 // 悬浮只读已有摘要；完整浏览打开后才解析全部指标和请求说明。
 const metadata=useRuntimeMetricMetadata(()=>props.kind,detailsOpen,()=>props.object)
 function showDetails(){open.value=false;detailsOpen.value=true}
+function activate(event:MouseEvent){
+  open.value=false
+  if(props.enterOnClick || props.variant === 'navigation' || props.variant === 'group')return
+  event.stopPropagation()
+  if(props.variant !== 'values')showDetails()
+}
 watch(detailsOpen,visible=>{if(!visible)setDiagnosticVisible(false)})
 onBeforeUnmount(()=>setDiagnosticVisible(false))
 const indicators=computed(()=>runtimeIndicators(props.object,props.kind))
 const tone=computed(()=>!props.object.runtime ? 'gray' : indicators.value.some(item=>item.tone === 'bad') ? 'bad' : indicators.value.some(item=>item.tone === 'warn') ? 'warn' : objectTone(props.object))
-const stateText=computed(()=>!props.object.runtime ? t('collectorRuntime.states.pending') : !props.object.runtime.available ? t('collectorWorkspace.unavailable') : objectStateText(props.object,state=>te(`collectorRuntime.states.${state}`) ? t(`collectorRuntime.states.${state}`) : undefined))
-const label=computed(()=>[t('collectorMonitoring.monitoring'),...indicators.value.map(item=>item.id === 'state'
-  ? objectStateText(props.object,state=>te(`collectorRuntime.states.${state}`) ? t(`collectorRuntime.states.${state}`) : undefined)
-  : t(item.id === 'disconnected' ? 'collectorMonitoring.disconnected' : `collectorMonitoring.attention.${item.id}`,{count:item.count}))].join(' · '))
+const stateText=computed(()=>objectStateText(props.object,state=>{
+  if(state === 'disabled')return t('collectorWorkspace.disabled')
+  if(state === 'unavailable')return t('collectorWorkspace.unavailable')
+  return te(`collectorRuntime.states.${state}`) ? t(`collectorRuntime.states.${state}`) : undefined
+}) || t('collectorWorkspace.unknown'))
+function indicatorLabel(item:{id:string;count?:number}) {
+  return item.id === 'state' ? stateText.value : t(item.id === 'disconnected' ? 'collectorMonitoring.disconnected' : `collectorMonitoring.attention.${item.id}`,{count:item.count})
+}
+const label=computed(()=>[t('collectorMonitoring.monitoring'),...indicators.value.map(indicatorLabel)].join(' · '))
 const sampledAt=computed(()=>props.object.monitoring?.timestamp ? dayjs(props.object.monitoring.timestamp).format('HH:mm:ss') : t('collectorMonitoring.empty.waiting'))
 const numberFormat=computed(()=>new Intl.NumberFormat(locale.value,{maximumFractionDigits:2}))
 const number=(value?:number)=>value != null ? numberFormat.value.format(value) : '—'
@@ -98,12 +106,14 @@ const metrics=computed(()=>{
     ...runtimePrimaryMetrics(props.object,props.kind),
     {key:'duration',icon:'ClockCircleOutlined',label:'collectorMonitoring.duration',hint:props.kind === 'point' ? 'collectorMonitoring.pointDurationHint' : 'collectorMonitoring.durationHint',value:monitoring?.durationNanos != null ? monitoring.durationNanos / 1e6 : undefined,unit:'ms',ids:[props.kind === 'point' ? 'lastCollectionTimeNanos' : 'lastTaskTimeNanos']},
   ]
-  if(!values.some(item=>item.ids.includes('receivedSamples')))values.splice(2,0,{key:'received',icon:'DotChartOutlined',label:'collectorMonitoring.data',hint:'collectorMonitoring.sampleRateHint',value:monitoring?.sampleRate,unit:'/s',ids:['receivedSamples']})
+  if(!values.some(item=>item.ids.includes('receivedSamples')))values.splice(2,0,{key:'received',icon:'DownloadOutlined',label:'collectorMonitoring.data',hint:'collectorMonitoring.sampleRateHint',value:monitoring?.sampleRate,unit:'/s',ids:['receivedSamples']})
   if(props.kind === 'collector')values.push({key:'pending',icon:'BarsOutlined',label:'collectorMonitoring.pending',hint:'collectorMonitoring.pendingHint',value:monitoring?.pending,unit:'',ids:['pending']})
   return values
 })
 const visibleMetrics=computed(()=>metrics.value.filter(item=>showRuntimeMetric(props.object,item.value,item.ids)))
 const keyMetrics=computed(()=>metrics.value.slice(0,2).filter(item=>showRuntimeMetric(props.object,item.value,item.ids)))
+const navigationMetrics=computed(()=>keyMetrics.value.filter(item=>hasValue(item.value)))
+const navigationLabel=computed(()=>[props.object.name,stateText.value,label.value,...navigationMetrics.value.map(item=>`${t(item.label)} ${quantity(item).value}${quantity(item).unit}`)].join(' · '))
 const metricNodes=computed(()=>{
   if(!detailsOpen.value)return []
   const values=props.object.monitoring?.nodes || (props.object.runtime ? [props.object.runtime] : [])

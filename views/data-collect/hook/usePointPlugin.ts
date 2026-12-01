@@ -20,6 +20,7 @@ export function usePointPluginContext(model: CollectorObject, collector: Collect
   const template = { ...collector, ...cloneDeep(collector.configuration?.template || {}) }
   provide('plugin-form', model)
   provide('point-form-collector', template)
+  provide('point-collector-configuration', collector.managedConfiguration)
   provide(DATA_COLLECTOR_SAVE_TYPE, 'point')
   provide('metadata-configuration', capabilities)
   async function loadMetadata(provider: string, configuration?: PluginConfiguration) {

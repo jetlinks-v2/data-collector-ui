@@ -1,7 +1,6 @@
 import { cloneDeep, get, set } from 'lodash-es'
 import { setBatchField } from './pointBatchDraft'
 import { pluginColumnFor } from './pointBatchColumns'
-import { byteLayoutOptions } from '../views/data-collect/components/Config/data'
 import type { BatchCellKey, PointBatchAdapter, PointBatchPluginColumn, PointBatchRow } from '../types/pointBatch'
 
 /** Both grid edits and spreadsheets normalize against an isolated row before replacing local state. */
@@ -23,7 +22,6 @@ export function setPointBatchCell(row:PointBatchRow,key:BatchCellKey,input:unkno
       row.point=point
     } else {
       const value=Array.isArray(input)?input.join(','):String(input ?? '')
-      if(key==='byteLayout' && !byteLayoutOptions.some(option=>option.value===value))throw new Error('invalidByteLayout')
       if(key==='codec' && !adapter?.setCodec && !adapter?.isAutoCodec?.(row.point)) (row.point.managedConfiguration ||= {}).codec=value
       else setBatchField(row,key as Exclude<BatchCellKey,`plugin:${string}`>,value,adapter)
       if(row.fieldErrors?.[key])throw new Error(row.fieldErrors[key])
