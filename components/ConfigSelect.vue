@@ -34,7 +34,7 @@ const displayOptions = computed(() => {
   const label = String(option[props.fieldNames?.label || 'label'] ?? option.value ?? '')
   const value = props.fieldNames?.value ? option[props.fieldNames.value] : option.value
   const presentation = props.kind === 'codec' ? codecOption({ id:String(value), name:label }, t)
-    : props.kind === 'byteOrder' ? byteOrderOption(String(value), t)
+    : props.kind === 'byteOrder' ? byteOrderOption(String(value), t, label)
     : props.kind === 'access' ? accessOption(String(value), label, t) : {}
   const item = { ...option, ...presentation, value, label:'label' in presentation ? String(presentation.label) : label }
   return { ...item, title:item.label, display: h('span', { class: 'collector-config-selection' }, [h(Icon, { type: item.icon || 'UnorderedListOutlined' }), h('span', item.label)]) }

@@ -3,6 +3,7 @@ import { getBaseApi } from '@jetlinks-web-core/utils';
 import { parseJsonResponseWithPrecision } from '@jetlinks-web-core/utils/json';
 import type { PointValueData } from '@data-collector-ui/utils/pointValue';
 import type { AxiosResponseRewrite } from '@jetlinks-web/types';
+import type { ByteLayoutInfo } from '../../utils/byteLayouts';
 
 import type { ExpressionFunction } from '@jetlinks-web-core/components/Expression';
 import type { ProcessorDocumentation } from '../../types/processorDocumentation';
@@ -73,6 +74,7 @@ export const _validateField = (id: string, data?: any) =>
     request.get(`/data-collect/point/${id}/_validate`, data);
 
 export const queryCodecProvider = () => request.get(`/things/collector/codecs`);
+export const queryByteLayouts = (): Promise<AxiosResponseRewrite<ByteLayoutInfo[]>> => request.get(`/things/collector/byte-layouts`);
 
 export const updatePoint = (id: string, data: any) =>
     request.put(`/data-collect/point/${id}`, data);

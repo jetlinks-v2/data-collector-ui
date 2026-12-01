@@ -375,7 +375,7 @@ test('grid summaries distinguish default, missing and inapplicable settings whil
   const row={key:'p',point,address:'',baseline:structuredClone(point)},rows=vue.ref([row])
   const grid={window:rows,top:vue.ref(0),bottom:vue.ref(0),start:vue.ref(0),selected:vue.ref(new Set()),allVisible:vue.ref(false),someVisible:vue.ref(false),active:vue.ref(),editable:()=>true,decoding:{codecs:vue.ref([]),error:vue.ref(''),loading:vue.ref(false),capabilities:vue.ref({})},scroll(){},paste(){},keyboard(){}}
   const stub={__esModule:true,default:passthrough}
-  const load=loader({'../../hook/usePointBatchGrid':{usePointBatchGrid:()=>grid},'../../../../components/ConfigSelect.vue':stub,'./PointBatchColumnFilter.vue':stub,'./PointBatchCellEditor.vue':stub})
+  const load=loader({'../../hook/usePointBatchGrid':{usePointBatchGrid:()=>grid},'../../hook/useByteLayouts':{useByteLayouts:()=>({options:vue.ref([]),loading:vue.ref(false)})},'../../../../components/ConfigSelect.vue':stub,'./PointBatchColumnFilter.vue':stub,'./PointBatchCellEditor.vue':stub})
   const {pointBatchGridColumns}=load('utils/pointBatchColumns.ts')
   const state={rows,visibleRows:rows,columns:vue.ref(pointBatchGridColumns(undefined,t)),adapter:vue.ref(),codecCatalog:{codecs:vue.ref([])},accessModes:vue.ref(['read']),issues:vue.ref(new Map([['p',[]]])),filters:vue.ref({}),saving:vue.ref(false),message:error=>'error: '+error}
   state.displayColumns=state.columns
