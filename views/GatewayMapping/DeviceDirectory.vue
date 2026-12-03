@@ -1,6 +1,6 @@
 <template>
   <a-popover v-model:open="expanded" trigger="click" placement="bottomLeft">
-    <a-button class="device-trigger" :disabled="disabled" :loading="loading && !value" :aria-label="t('GatewayBatch.switchDevice')" :title="value?.id" :aria-expanded="expanded">
+    <a-button type="text" class="device-trigger" :disabled="disabled" :loading="loading && !value" :aria-label="t('GatewayBatch.switchDevice')" :title="value?.id" :aria-expanded="expanded">
       <span class="device-trigger-name">{{ value?.name || t('GatewayBatch.pickDevice') }}</span>
       <j-badge-status v-if="value?.state" :status="stateKey(value)" :text="stateText(value)" :status-names="{ online:'success', offline:'error', notActive:'warning' }" />
       <AIcon type="DownOutlined" />
@@ -134,7 +134,7 @@ onMounted(() => load(0));
 onBeforeUnmount(() => { version++; });
 </script>
 <style scoped>
-.device-trigger { display:flex; align-items:center; gap:10px; width:100%; height:32px; padding-inline:12px; text-align:start; }
+.device-trigger { display:flex; align-items:center; gap:10px; width:100%; height:32px; padding-inline:10px; text-align:start; font-size:15px; font-weight:500; }
 .device-trigger-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .device-trigger > .anticon { color:var(--ant-color-text-quaternary,#bfbfbf); font-size:12px; }
 .device-directory { display:grid; align-content:start; gap:10px; width:min(24rem,calc(100vw - 48px)); min-width:0; }

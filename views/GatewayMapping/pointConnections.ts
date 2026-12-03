@@ -1,5 +1,5 @@
 import type { ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter/types';
-import { pageQuery, type Adapter, type Binding, type DeviceProperty, type Entry, type ValueType, type Verdict } from './model';
+import { pageQuery, type Adapter, type Binding, type DeviceProperty, type Entry, type ValueType } from './model';
 export interface PointRow extends Entry {
     linked: Entry[];
     target?: Entry;
@@ -8,10 +8,6 @@ export interface PointRow extends Entry {
 }
 export interface PropertyRow extends PointRow {
     field?: DeviceProperty;
-}
-export interface Connection {
-    pointId: string;
-    propertyId: string;
 }
 const validId = (id?: string) => !!id && /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(id);
 const suggestedId = (p: Entry) => validId(p.pointKey) ? p.pointKey! : 'pt_' + p.id.replace(/-/g, '_');
@@ -34,7 +30,7 @@ export function pointPlanner(api: Pick<Adapter, 'bindings'>, device: string, col
             }
         return rows;
     }
-    // 只查本页点位要展示的绑定，不为候选属性另查来源。跨页提交只用 match。
+    // 本页绑定用于识别已连接的属性，避免将已有连接再次列为待调整或新属性。
     async function page(points: Entry[]) {
         const rows = match(points);
         if (!rows.length) {
@@ -52,20 +48,13 @@ export function pointPlanner(api: Pick<Adapter, 'bindings'>, device: string, col
             if (!r.target) {
                 continue;
             }
-            const source = byProperty.get(r.target.id);
-            if (source?.pointId === r.id) {
-                r.target = undefined;
-                r.hint = undefined;
-            }
-            else {
-                r.source = source;
-            }
+            r.source = byProperty.get(r.target.id);
         }
         return rows;
     }
     return { match, page };
 }
-// 只有新建属性的预览才需要解析编解码器和点位类型。
+// 自动匹配中，只有缺失属性的点位需要解析编解码器和数据类型。
 export function propertyPlanner(api: Pick<Adapter, 'bindings' | 'page' | 'points'>, device: string, collector: string, properties: Entry[], t: (key: string) => string, gatewayId: string) {
     const planner = pointPlanner(api, device, collector, properties, gatewayId);
     let source: Entry | undefined, codecs: Map<string, ValueType> | undefined;
@@ -112,16 +101,6 @@ export async function* pointPages(api: Pick<Adapter, 'page'>, collector: string,
         yield part;
         if (!part.data.length || (page + 1) * 200 >= part.total) {
             return;
-        }
-    }
-}
-export async function applyConnections(api: Pick<Adapter, 'batch'>, device: string, collector: string, choices: Connection[], active: () => boolean, t: (key: string) => string, onBatch: (results: Verdict[], processed: number) => void) {
-    for (let i = 0; active() && i < choices.length; i += 200) {
-        const part = choices.slice(i, i + 200);
-        const results = await api.batch(part.map(({ pointId, propertyId }) => ({ deviceId: device, collectorId: collector, pointId, propertyId })), true);
-        onBatch(results, i + results.length);
-        if (results.length !== part.length) {
-            throw Error(t('GatewayBatch.incomplete'));
         }
     }
 }

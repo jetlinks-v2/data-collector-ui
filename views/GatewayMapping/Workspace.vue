@@ -1,5 +1,5 @@
 <template>
-  <section class="mapping-workspace" :class="{'has-pending':drafts.size}" :style="tableHost ? {'--mapping-table-top': `${Math.max(0, tableTop)}px`} : undefined">
+  <section class="mapping-workspace" :class="{'has-pending':reviewing}" :style="tableHost ? {'--mapping-table-top': `${Math.max(0, tableTop)}px`} : undefined">
     <div class="mapping-layout">
       <header class="mapping-context">
         <div v-if="!device" class="context-field target-field">
@@ -10,11 +10,15 @@
         <AIcon v-if="!device" class="context-link" type="LinkOutlined" />
         <div class="context-field source-field">
           <span class="context-label">{{ t('GatewayBatch.sourceCollector') }}</span>
-          <CatalogField :key="gatewayId" :value="currentCollector" kind="collector" :api="api" :gateway-id="gatewayId" :placeholder="t('GatewayBatch.pickCollector')" :disabled="!activeDevice" @update:value="chooseCollector" />
+          <CatalogField :key="gatewayId" :value="currentCollector" :bordered="false" kind="collector" :api="api" :gateway-id="gatewayId" :placeholder="t('GatewayBatch.pickCollector')" :disabled="!activeDevice" @update:value="chooseCollector" />
         </div>
+        <a-tooltip :title="t('GatewayBatch.editBindingsHint')">
+          <a-button class="match-action" :type="reviewing ? 'default' : 'primary'" :disabled="!currentCollector || !modelReady || loading || savingLinks || unbinding" :loading="matching" @click="matchPoints"><template #icon><AIcon type="ThunderboltOutlined" /></template>{{ t('GatewayBatch.matchPoints') }}</a-button>
+        </a-tooltip>
       </header>
       <section v-if="activeDevice" class="connections">
         <div class="tools">
+          <a-segmented v-if="reviewing" v-model:value="reviewFilter" class="match-filter" :options="reviewOptions" :disabled="savingLinks || matching" />
           <ConditionFilter v-if="!emptyDevice" :key="activeDevice" v-model="propertyDraft" class="search" :fields="propertyFields" :disabled="unbinding || matching || savingLinks"
             :placeholder="t('GatewayBatch.searchProperty')" @change="filterProperties" />
           <div v-if="unbinding" class="buttons" role="status">
@@ -27,16 +31,7 @@
             <a-button @click="clearSelection">{{ t('GatewayBatch.cancelSelection') }}</a-button>
           </div>
           <div v-else class="buttons">
-            <a-tooltip :title="t('GatewayBatch.editBindingsHint')">
-              <a-button :type="drafts.size ? 'default' : 'primary'" :disabled="!currentCollector || loading || savingLinks || !filtered.length" :loading="matching" @click="matchPoints"><template #icon><AIcon type="ThunderboltOutlined" /></template>{{ t('GatewayBatch.matchPoints') }}</a-button>
-            </a-tooltip>
-            <a-dropdown :trigger="['click']">
-              <a-button :disabled="savingLinks || loading || matching">{{ t('GatewayBatch.batchActions') }}<AIcon type="DownOutlined" /></a-button>
-              <template #overlay><a-menu>
-                <a-menu-item v-if="api.addProperties" key="create" :disabled="!modelReady || !canCreate" :title="!canCreate ? t('GatewayBatch.createInactiveHint') : undefined" @click="creating = true"><AIcon type="PlusOutlined" /> {{ t('GatewayBatch.createFields') }}</a-menu-item>
-                <a-menu-item key="import" @click="openFile"><AIcon type="ImportOutlined" /> {{ t('GatewayBatch.excel') }}</a-menu-item>
-              </a-menu></template>
-            </a-dropdown>
+            <a-button type="text" :disabled="savingLinks || loading || matching" @click="openFile"><template #icon><AIcon type="ImportOutlined" /></template>{{ t('GatewayBatch.excel') }}</a-button>
             <a-tooltip v-if="!emptyDevice" :title="t('GatewayBatch.refresh')"><a-button :aria-label="t('GatewayBatch.refresh')" :loading="loading" @click="loadDevice"><template #icon><AIcon type="ReloadOutlined" /></template></a-button></a-tooltip>
           </div>
         </div>
@@ -44,56 +39,84 @@
           <a-alert v-if="streamError" type="warning" show-icon :message="streamError" />
           <a-alert v-if="error || selectionError || editError" type="error" :message="error || selectionError || editError" show-icon />
           <a-empty v-if="emptyDevice" class="mapping-empty" :image="Empty.PRESENTED_IMAGE_SIMPLE" :description="t('GatewayBatch.noAttributesYet')">
-            <p>{{ t(canCreate ? 'GatewayBatch.createFieldsHint' : api.createWhenInactiveOnly ? 'GatewayBatch.emptyEdge' : 'GatewayBatch.noModelSave') }}</p>
+            <p>{{ t('GatewayBatch.emptyMappingHint') }}</p>
           </a-empty>
           <a-spin v-else-if="!modelReady && modelLoading" class="model-loading" />
           <j-pro-table v-else-if="modelReady" ref="tableRef" mode="TABLE" row-key="key" class="property-table" size="small" table-layout="fixed"
             :columns="columns" :request="queryProperties" :params="tableParams" :pagination="{disabled:unbinding || savingLinks}" :scroll="{x:compact ? 650 : 840}"
             :body-style="{padding:0}" :alert-show="false">
             <template #headerCell="{column}">
-              <a-checkbox v-if="column.key==='selected'" :aria-label="t('GatewayBatch.selectPageLinks')" :title="t('GatewayBatch.selectPageLinks')" :checked="!!bindings?.length && onPageSelected === bindings.length" :indeterminate="onPageSelected > 0 && onPageSelected < (bindings?.length || 0)" :disabled="!bindings?.length || loading || counting || unbinding || savingLinks" @change="togglePage($event.target.checked)" />
+              <template v-if="column.key==='selected'">
+                <a-checkbox v-if="reviewing" :aria-label="t('GatewayBatch.selectPageFields')" :title="t('GatewayBatch.selectPageFields')" :checked="!!pageNewRows.length && pageNewSelected === pageNewRows.length" :indeterminate="pageNewSelected > 0 && pageNewSelected < pageNewRows.length" :disabled="!pageNewRows.length || savingLinks || matching || !canCreate" @change="selectNewRows(pageNewRows, $event.target.checked)" />
+                <a-checkbox v-else :aria-label="t('GatewayBatch.selectPageLinks')" :title="t('GatewayBatch.selectPageLinks')" :checked="!!bindings?.length && onPageSelected === bindings.length" :indeterminate="onPageSelected > 0 && onPageSelected < (bindings?.length || 0)" :disabled="!bindings?.length || loading || counting || unbinding || savingLinks" @change="togglePage($event.target.checked)" />
+              </template>
               <span v-else-if="column.key==='sample'" :title="t('GatewayBatch.valueHint.' + api.valueSource)">{{ t('GatewayBatch.value.' + api.valueSource) }}</span>
               <template v-else>{{ column.title }}</template>
             </template>
-            <template #selected="{row:r}"><a-checkbox v-if="bound[r.id]" :aria-label="t('GatewayBatch.chooseUnbind', {name:r.name})" :checked="selected.has(r.id)" :disabled="loading || counting || unbinding || savingLinks" @change="toggle(bound[r.id], $event.target.checked)" /></template>
+            <template #selected="{row:r}">
+              <a-checkbox v-if="r.addition" :aria-label="t('GatewayBatch.chooseNewProperty',{name:r.name})" :checked="!!rowDraft(r)" :disabled="!r.addition.point.field || !canCreate || savingLinks || matching" @change="selectNewRow(r, $event.target.checked)" />
+              <a-checkbox v-else-if="bound[r.id] && !reviewing" :aria-label="t('GatewayBatch.chooseUnbind', {name:r.name})" :checked="selected.has(r.id)" :disabled="loading || counting || unbinding || savingLinks" @change="toggle(bound[r.id], $event.target.checked)" />
+            </template>
             <template #attribute="{row:r}">
-              <span class="cell-text" :title="r.name + ' · ' + r.id">{{ r.name }}</span></template>
+              <span class="cell-text" :title="r.name + ' · ' + propertyId(r)">{{ r.name }}</span>
+              <div v-if="r.addition" class="new-property-meta"><a-tag :color="rowDraft(r) ? 'processing' : undefined">{{ t(rowDraft(r) ? 'GatewayBatch.newPropertyPending' : r.addition.point.field ? 'GatewayBatch.newProperty' : 'GatewayBatch.unmatchedPoint') }}</a-tag><small>{{ r.addition.point.field?.valueType.type }}</small></div>
+            </template>
+            <template #identifier="{row:r}"><span class="cell-text secondary" :title="propertyId(r)">{{ propertyId(r) }}</span></template>
             <template #collector="{row:r}">
-              <span class="cell-text" :title="sourceTitle(r.id, 'collector')">{{ (isGatewaySource(bound[r.id]) && collectorLabels.get(bound[r.id].collectorId)) || bound[r.id]?.collectorId || '—' }}</span>
-              <span v-if="drafts.has(r.id)" class="cell-text proposed-source" :title="drafts.get(r.id)?.collector.id">{{ drafts.get(r.id)?.collector.name }}</span></template>
+              <span v-if="r.addition" class="cell-text" :title="r.addition.collector.id">{{ r.addition.collector.name }}</span>
+              <template v-else>
+                <span class="cell-text" :class="{'previous-source':drafts.has(r.id)}" :title="sourceTitle(r.id, 'collector')">{{ (isGatewaySource(bound[r.id]) && collectorLabels.get(bound[r.id].collectorId)) || bound[r.id]?.collectorId || '—' }}</span>
+                <span v-if="drafts.has(r.id)" class="cell-text proposed-source" :title="drafts.get(r.id)?.collector.id">{{ drafts.get(r.id)?.collector.name }}</span>
+              </template>
+            </template>
             <template #point="{row:r}">
-              <span v-if="bound[r.id]" class="cell-text" :title="sourceTitle(r.id, 'point')">{{ pointFor(bound[r.id])?.name || bound[r.id].pointId }}</span>
-              <span v-else class="cell-text secondary">{{ bindings ? t('GatewayBatch.noSource') : '—' }}</span>
-              <div v-if="drafts.has(r.id)" class="draft-point"><span class="cell-text proposed-source" :title="drafts.get(r.id)?.point.id">{{ drafts.get(r.id)?.point.name }}</span><a-tag color="processing" :closable="!savingLinks" @close="drafts.delete(r.id)">{{ t('GatewayBatch.pendingSave') }}</a-tag></div></template>
+              <span v-if="r.addition" class="cell-text" :title="r.addition.point.id">{{ r.addition.point.name }}</span>
+              <template v-else>
+                <span v-if="bound[r.id]" class="cell-text" :class="{'previous-source':drafts.has(r.id)}" :title="sourceTitle(r.id, 'point')">{{ pointFor(bound[r.id])?.name || bound[r.id].pointId }}</span>
+                <span v-else class="cell-text secondary">{{ bindings ? t('GatewayBatch.noSource') : '—' }}</span>
+                <div v-if="drafts.has(r.id)" class="draft-point"><span class="cell-text proposed-source" :title="drafts.get(r.id)?.point.id">{{ drafts.get(r.id)?.point.name }}</span><a-tag color="processing">{{ t('GatewayBatch.pendingSave') }}</a-tag></div>
+              </template>
+            </template>
             <template #sample="{row:r}">
                 <span v-if="latest.has(r.id)" class="cell-text sample" :title="latest.get(r.id)?.text">{{ latest.get(r.id)?.text }}</span>
                 <span v-else class="cell-text secondary" :title="bound[r.id] ? t('GatewayBatch.valueHint.' + api.valueSource) : undefined">{{ bound[r.id] ? t('GatewayBatch.noValue.' + api.valueSource) : '—' }}</span></template>
             <template #time="{row:r}">
               <time class="sample secondary" :title="latest.get(r.id)?.fullTime">{{ latest.get(r.id)?.time || '—' }}</time></template>
             <template #actions="{row:r}">
-              <TableActions>
-                <TableActionsItem v-if="can(pointFor(bound[r.id]),'read')" common>
+              <template v-if="r.addition">
+                <a-button v-if="rowDraft(r)" type="link" size="small" :disabled="savingLinks" @click="cancelDraft(r)">{{ t('GatewayBatch.cancelAdjustment') }}</a-button>
+                <span v-else-if="newPropertyHint(r)" class="new-property-hint" :title="newPropertyHint(r)">{{ newPropertyHint(r) }}</span>
+              </template>
+              <TableActions v-else>
+                <TableActionsItem v-if="can(pointFor(bound[r.id]),'read')" :common="!drafts.has(r.id)">
                   <a-button size="small" type="text" :aria-label="t('GatewayBatch.readPoint')" :title="t('GatewayBatch.readPoint')" :loading="reading.has(r.id)" @click="readValue(r.id)"><template v-if="!compact" #icon><AIcon type="SyncOutlined" /></template><span>{{ t('GatewayBatch.readPoint') }}</span></a-button>
                 </TableActionsItem>
-                <TableActionsItem v-if="can(pointFor(bound[r.id]),'write')" common>
+                <TableActionsItem v-if="can(pointFor(bound[r.id]),'write')" :common="!drafts.has(r.id)">
                   <a-button size="small" type="text" :disabled="unbinding" :aria-label="t('GatewayBatch.writePoint')" :title="t('GatewayBatch.writePoint')" :loading="opening===r.id" @click="openWrite(r.id)"><template v-if="!compact" #icon><AIcon type="FormOutlined" /></template><span>{{ t('GatewayBatch.writePoint') }}</span></a-button>
                 </TableActionsItem>
-                <TableActionsItem :common="!bound[r.id] || !can(pointFor(bound[r.id]),'read') && !can(pointFor(bound[r.id]),'write')">
-                  <a-button type="text" size="small" :disabled="loading || savingLinks || unbinding || !bindings" @click="pickProperty(r)"><template #icon><AIcon :type="bound[r.id] ? 'SwapOutlined' : 'LinkOutlined'" /></template>{{ t(bound[r.id] ? 'GatewayBatch.changePoint' : 'GatewayBatch.pickPoint') }}</a-button>
+                <TableActionsItem :common="drafts.has(r.id) || !bound[r.id] || !can(pointFor(bound[r.id]),'read') && !can(pointFor(bound[r.id]),'write')">
+                  <a-button type="text" size="small" :title="drafts.has(r.id) ? t('GatewayBatch.pickPointFor',{name:r.name}) : undefined" :disabled="loading || savingLinks || unbinding || !bindings" @click="pickProperty(r)"><template v-if="!drafts.has(r.id)" #icon><AIcon :type="bound[r.id] ? 'SwapOutlined' : 'LinkOutlined'" /></template>{{ t(drafts.has(r.id) ? 'GatewayBatch.adjustPoint' : bound[r.id] ? 'GatewayBatch.changePoint' : 'GatewayBatch.pickPoint') }}</a-button>
+                </TableActionsItem>
+                <TableActionsItem v-if="drafts.has(r.id)" common>
+                  <a-button type="link" size="small" :disabled="savingLinks" @click="cancelDraft(r)">{{ t('GatewayBatch.cancelAdjustment') }}</a-button>
                 </TableActionsItem>
               </TableActions></template>
             <template #emptyText><a-empty :image="Empty.PRESENTED_IMAGE_SIMPLE" :description="t(loading ? 'GatewayBatch.loading' : 'GatewayBatch.noResults')" /></template>
           </j-pro-table>
         </div>
-        <StickyActionBar v-if="drafts.size" position="bottom" class="pending-actions" :hint="t('GatewayBatch.pendingBindings', {n:drafts.size})">
+        <StickyActionBar v-if="reviewing" position="bottom" class="pending-actions">
+          <template #hint>
+            <div class="pending-summary">
+              <span>{{ drafts.size ? t('GatewayBatch.pendingChanges', {bindings:drafts.size - newCount, added:newCount}) : t('GatewayBatch.selectNewHint') }}</span>
+              <a-button v-if="newRows.length > size" type="link" size="small" :disabled="savingLinks || matching || !canCreate" @click="selectNewRows(newRows, true)">{{ t('GatewayBatch.selectNewProperties') }}</a-button>
+            </div>
+          </template>
           <a-button :disabled="savingLinks" @click="clearDrafts">{{ t('GatewayBatch.clearCandidates') }}</a-button>
-          <a-button type="primary" :disabled="matching || unbinding" :loading="savingLinks" @click="saveDrafts">{{ t('GatewayBatch.saveBindings', {n:drafts.size}) }}</a-button>
+          <a-button type="primary" :disabled="!drafts.size || matching || unbinding || !!newCount && !canCreate" :loading="savingLinks" @click="saveDrafts">{{ t('GatewayBatch.saveBindings', {n:drafts.size}) }}</a-button>
         </StickyActionBar>
       </section>
       <a-empty v-else-if="!directoryLoading" class="mapping-empty" :image="Empty.PRESENTED_IMAGE_SIMPLE" :description="t('GatewayBatch.pickDevice')" />
     </div>
-    <CreateProperties v-if="creating && activeDevice" :api="api" :gateway-id="gatewayId" :device="activeDevice" :target="target" :can-create="canCreate"
-      :properties="properties" :initial-source="currentCollector" :saving="savingLinks" :revision="mappingRevision" :run-write="runMappingWrite" @source="chooseCollector" @close="creating = false" />
     <CatalogSelect v-if="picking" :key="picking.property.id" :api="api" :device-id="activeDevice" :device-name="target?.name" :property="picking.property" :collector="picking.collector" :current="picking.source" :draft="picking.pending"
       :title="t('GatewayBatch.pickPointFor',{name:picking.property.name})" :on-select="savePoint" @close="picking=undefined" />
     <WritePoint v-if="writing" :key="writing.id" :title="t('GatewayBatch.writeTitle',{name:writing.name})" :data="writing" :send="writeMapped" :permission="api.writePermission" @close="writing=undefined" @save="writing=undefined" />
@@ -128,9 +151,8 @@ import { usePropertyFilter } from './search';
 import CatalogField from './CatalogField.vue';
 import CatalogSelect from './CatalogSelect.vue';
 import Preview from './Preview.vue';
-import CreateProperties from './CreateProperties.vue';
-import { pointPages, pointPlanner } from './pointConnections';
-import { bindingsFor, disconnectSelected, errorText, catalogLabels, pageQuery, tablePage, type RunMappingWrite, type MappingWrite, type TableQuery, sheet, sheetFields, type Adapter, type Binding, type Choice, type Entry } from './model';
+import { pointPages, pointPlanner, propertyPlanner, type PropertyRow } from './pointConnections';
+import { bindingsFor, disconnectSelected, errorText, catalogLabels, pageQuery, tablePage, type RunMappingWrite, type MappingWrite, type TableQuery, sheet, sheetFields, type Adapter, type Binding, type Choice, type DeviceProperty, type Entry } from './model';
 import { readPointImport } from '../../utils/pointBatchImport';
 const props = defineProps<{
     gatewayId: string;
@@ -146,11 +168,15 @@ const reading = ref(new Set<string>());
 const target = computed(() => props.device || selectedDevice.value);
 const activeDevice = computed(() => target.value?.id || '');
 const deviceInactive = computed(() => { const state = target.value?.state; return (typeof state === 'string' ? state : state?.value) === 'notActive'; });
-const directoryLoading = ref(!props.device), creating = ref(false), modelReady = ref(false);
+const directoryLoading = ref(!props.device), modelReady = ref(false);
 const selectedCollector = shallowRef<Entry>(), matching = ref(false), editError = ref('');
-type BindingDraft = { point: Entry; collector: Entry; manual?: boolean };
+type BindingDraft = { point: Entry; collector: Entry; manual?: boolean; field?: DeviceProperty };
+type Addition = { point: PropertyRow; collector: Entry };
+type MappingRow = Entry & { addition?: Addition };
 const drafts = shallowRef(shallowReactive(new Map<string, BindingDraft>()));
 const draftsByDevice = new Map<string, Map<string, BindingDraft>>(), sourcesByDevice = new Map<string, Entry>();
+const additions = shallowRef<Addition[]>([]), additionsByDevice = new Map<string, Addition[]>();
+const reviewFilter = ref<'all' | 'pending' | 'new'>('all');
 let matchVersion = 0;
 const picking = shallowRef<{
     property: Entry;
@@ -198,26 +224,53 @@ const size = ref(12), page = ref(1);
 const columns = computed(() => [
     { key: 'selected', width: 38, align: 'center', scopedSlots: true },
     { key: 'attribute', title: t('GatewayBatch.attribute'), scopedSlots: true },
-    ...(!compact.value ? [{ key: 'identifier', dataIndex: ['row', 'id'], title: t('GatewayBatch.column.propertyId'), ellipsis: true, className: 'property-id' }] : []),
+    ...(!compact.value ? [{ key: 'identifier', title: t('GatewayBatch.column.propertyId'), scopedSlots: true }] : []),
     { key: 'collector', title: t('GatewayBatch.edgeCollector'), width: compact.value ? '20%' : '17%', scopedSlots: true },
     { key: 'point', title: t('GatewayBatch.sourcePoint'), scopedSlots: true },
     { key: 'sample', title: t('GatewayBatch.value.' + props.api.valueSource), width: compact.value ? 86 : '13%', scopedSlots: true },
     { key: 'time', title: t('GatewayBatch.sampleTime'), width: compact.value ? 88 : 102, scopedSlots: true },
-    { key: 'actions', title: t('GatewayBatch.actions'), width: compact.value ? 136 : 184, scopedSlots: true },
+    { key: 'actions', title: t('GatewayBatch.actions'), width: compact.value ? 160 : 190, scopedSlots: true },
 ]);
 const { fields: propertyFields, draft: propertyDraft, match: matchProperty, apply: filterProperties, clear: clearPropertyFilter } = usePropertyFilter();
 const filtered = computed(() => matchProperty.value ? properties.value.filter(matchProperty.value) : properties.value);
-const pageProperties = computed(() => filtered.value.slice((page.value - 1) * size.value, page.value * size.value));
+const additionRows = computed<MappingRow[]>(() => additions.value
+    .filter(({ point }) => !point.field || !propertyNames.value.has(point.field.id))
+    .map(addition => ({ id: `new:${addition.collector.id}:${addition.point.id}`, name: addition.point.field?.name || addition.point.name, addition })));
+const newRows = computed(() => additionRows.value.filter(row => !matchProperty.value || matchProperty.value({ ...row, id: propertyId(row) })));
+const reviewing = computed(() => !!drafts.value.size || !!additionRows.value.length);
+const newCount = computed(() => [...drafts.value.values()].filter(draft => draft.field).length);
+const displayRows = computed<MappingRow[]>(() => {
+    const rows = reviewFilter.value === 'new' ? newRows.value : [...filtered.value, ...newRows.value];
+    return reviewFilter.value === 'pending' ? rows.filter(row => rowDraft(row)) : rows;
+});
+const pageRows = computed(() => displayRows.value.slice((page.value - 1) * size.value, page.value * size.value));
+const newFieldCounts = computed(() => {
+    const counts = new Map<string, number>();
+    for (const row of newRows.value) {
+        if (row.addition?.point.field) {
+            const id = row.addition.point.field.id;
+            counts.set(id, (counts.get(id) || 0) + 1);
+        }
+    }
+    return counts;
+});
+const pageNewRows = computed(() => pageRows.value.filter(row => row.addition?.point.field && (newFieldCounts.value.get(propertyId(row)) === 1 || rowDraft(row))));
+const pageNewSelected = computed(() => pageNewRows.value.filter(row => rowDraft(row)).length);
+const reviewOptions = computed(() => [
+    { value: 'all', label: t('GatewayBatch.allProperties') },
+    { value: 'pending', label: t('GatewayBatch.pendingCount', {n:drafts.value.size}) },
+    { value: 'new', label: t('GatewayBatch.newCount', {n:newRows.value.length}) },
+]);
 const modelLoading = ref(false), rowsLoading = ref(false), loading = computed(() => modelLoading.value || rowsLoading.value);
 const error = ref(''), dialogError = ref(''), preparing = ref(false), fileOpen = ref(false);
 const fileMulti = ref(false), fileDevice = computed(() => fileMulti.value ? '' : activeDevice.value);
-const emptyDevice = computed(() => modelReady.value && !properties.value.length && !error.value);
+const emptyDevice = computed(() => modelReady.value && !properties.value.length && !additionRows.value.length && !error.value);
 const preview = shallowRef<{
     title: string;
     rows: Choice[];
 }>();
 const selected = ref(new Map<string, Binding>()), counting = ref(false), unbinding = ref(false);
-const savingLinks = ref(false), mappingRevision = ref(0);
+const savingLinks = ref(false);
 const completed = ref(0), requested = ref(0), stopping = ref(false), selectionError = ref('');
 const onPageSelected = computed(() => bindings.value?.filter(b => selected.value.has(b.metadataId)).length || 0);
 const visible = ref(true), streamError = ref('');
@@ -345,8 +398,8 @@ async function unbindMappings(chosen: Binding[]) {
 }
 async function queryProperties(query: TableQuery) {
     size.value = query.pageSize;
-    page.value = Math.min(query.pageIndex + 1, Math.ceil(filtered.value.length / size.value) || 1);
-    const result = tablePage(pageProperties.value, filtered.value.length, { ...query, pageIndex: page.value - 1 });
+    page.value = Math.min(query.pageIndex + 1, Math.ceil(displayRows.value.length / size.value) || 1);
+    const result = tablePage(pageRows.value, displayRows.value.length, { ...query, pageIndex: page.value - 1 });
     await loadPage();
     return result;
 }
@@ -391,7 +444,7 @@ async function sourceEntries(rows: Binding[], sources: string[]) {
     return new Map(data.map(p => [p.id, p]));
 }
 async function loadPage() {
-    const current = ++pageVersion, ids = pageProperties.value.map(p => p.id), key = JSON.stringify([activeDevice.value, ids]);
+    const current = ++pageVersion, ids = pageRows.value.filter(row => !row.addition).map(p => p.id), key = JSON.stringify([activeDevice.value, ids]);
     if (key !== scope) {
         bindings.value = undefined;
         scope = key;
@@ -440,16 +493,18 @@ watch(() => props.gatewayId, () => {
     selectedDevice.value = undefined;
     draftsByDevice.clear();
     sourcesByDevice.clear();
+    additionsByDevice.clear();
 });
 watch([activeDevice, () => props.gatewayId], ([id]) => {
     modelReady.value = false;
     rowsLoading.value = false;
-    creating.value = false;
     resetMatching();
     drafts.value = draftsByDevice.get(id) || shallowReactive(new Map<string, BindingDraft>());
     if (id) {
         draftsByDevice.set(id, drafts.value);
     }
+    additions.value = additionsByDevice.get(id) || [];
+    reviewFilter.value = 'all';
     selectedCollector.value = sourcesByDevice.get(id);
     picking.value = undefined;
     error.value = '';
@@ -470,6 +525,12 @@ watch([activeDevice, () => props.gatewayId], ([id]) => {
     loadDevice();
 }, { immediate: true });
 watch(matchProperty, () => { clearSelection(); tableParams.value = {}; }, { flush: 'sync' });
+watch(reviewFilter, () => { tableParams.value = {}; });
+watch(reviewing, active => {
+    if (!active) {
+        reviewFilter.value = 'all';
+    }
+});
 onBeforeUnmount(() => { mounted = false; matchVersion++; selectionVersion++; generation++; pageVersion++; });
 async function readValue(id: string) {
     const b = bound.value[id], current = pageVersion, pending = reading.value;
@@ -592,9 +653,6 @@ const runMappingWrite: RunMappingWrite = async (device, operation) => {
                 else {
                     await loadPage();
                 }
-                if (job.active() && device === activeDevice.value && creating.value) {
-                    mappingRevision.value++;
-                }
             }
         }
         finally {
@@ -620,24 +678,93 @@ function chooseCollector(collector?: Entry) {
 function clearDrafts() {
     resetMatching();
     drafts.value.clear();
+    additions.value = [];
+    additionsByDevice.delete(activeDevice.value);
+    reviewFilter.value = 'all';
+    tableParams.value = {};
+}
+function propertyId(row: MappingRow) {
+    return row.addition ? row.addition.point.field?.id || row.addition.point.pointKey || '—' : row.id;
+}
+function rowDraft(row: MappingRow) {
+    const draft = drafts.value.get(propertyId(row));
+    if (!row.addition || draft?.point.id === row.addition.point.id && draft.collector.id === row.addition.collector.id) {
+        return draft;
+    }
+}
+function newPropertyHint(row: MappingRow) {
+    if (!canCreate.value) {
+        return t(props.api.createWhenInactiveOnly ? 'GatewayBatch.createInactiveHint' : 'GatewayBatch.noModelSave');
+    }
+    const point = row.addition!.point;
+    if (point.field && drafts.value.has(point.field.id)) {
+        return t('GatewayBatch.fieldIdSelected');
+    }
+    if (point.field && newFieldCounts.value.get(point.field.id)! > 1) {
+        return t('GatewayBatch.chooseOneField');
+    }
+    return point.hint ? t('GatewayBatch.' + point.hint) : '';
+}
+function selectNewRow(row: MappingRow, checked: boolean) {
+    const { point, collector } = row.addition!;
+    if (checked) {
+        drafts.value.set(point.field!.id, { point, collector, field: point.field });
+    }
+    else if (rowDraft(row)) {
+        drafts.value.delete(point.field!.id);
+    }
+    if (reviewFilter.value === 'pending') {
+        tableParams.value = {};
+    }
+}
+function selectNewRows(rows: MappingRow[], checked: boolean) {
+    const choices = new Map<string, MappingRow | null>();
+    for (const row of rows) {
+        const field = row.addition?.point.field;
+        if (field) {
+            choices.set(field.id, choices.has(field.id) ? null : row);
+        }
+    }
+    for (const row of rows) {
+        const field = row.addition?.point.field;
+        if (field && (!checked || choices.get(field.id) === row && !drafts.value.has(field.id))) {
+            selectNewRow(row, checked);
+        }
+    }
+}
+function cancelDraft(row: MappingRow) {
+    drafts.value.delete(propertyId(row));
+    if (reviewFilter.value === 'pending') {
+        tableParams.value = {};
+    }
 }
 async function matchPoints() {
     const collector = currentCollector.value!;
     const current = ++matchVersion;
     const targets = filtered.value;
-    const planner = pointPlanner(props.api, activeDevice.value, collector.id, targets, props.gatewayId);
-    const candidates = new Map<string, Entry | null>();
+    const plan = canCreate.value
+        ? propertyPlanner(props.api, activeDevice.value, collector.id, properties.value, t, props.gatewayId)
+        : pointPlanner(props.api, activeDevice.value, collector.id, properties.value, props.gatewayId).page;
+    const candidates = new Map<string, PropertyRow | null>();
+    const missing: Addition[] = [];
     clearSelection();
     matching.value = true;
     editError.value = '';
     try {
-        for await (const part of pointPages(props.api, collector.id, [])) {
+        for await (const part of pointPages(props.api, collector.id, [], canCreate.value)) {
             if (current !== matchVersion) {
                 return;
             }
-            for (const row of planner.match(part.data)) {
+            const rows: PropertyRow[] = await plan(part.data);
+            if (current !== matchVersion) {
+                return;
+            }
+            for (const row of rows) {
                 if (row.target) {
                     candidates.set(row.target.id, !candidates.has(row.target.id) && !row.hint ? row : null);
+                }
+                else if (!row.linked.length) {
+                    missing.push({ point: row, collector });
                 }
             }
         }
@@ -647,7 +774,7 @@ async function matchPoints() {
                 continue;
             }
             const point = candidates.get(property.id);
-            if (point) {
+            if (point && point.source?.pointId !== point.id) {
                 drafts.value.set(property.id, { point, collector });
                 added++;
             }
@@ -655,7 +782,13 @@ async function matchPoints() {
                 drafts.value.delete(property.id);
             }
         }
-        message.info(t(added ? 'GatewayBatch.matchedDrafts' : 'GatewayBatch.noNewMatches', {n:added}));
+        const retained = additions.value.filter(addition => addition.collector.id !== collector.id && drafts.value.get(addition.point.field?.id || '')?.point.id === addition.point.id);
+        additions.value = [...retained, ...missing];
+        additionsByDevice.set(activeDevice.value, additions.value);
+        tableParams.value = {};
+        if (!added && !missing.length) {
+            message.info(t('GatewayBatch.noNewMatches'));
+        }
     }
     catch (e) {
         if (current === matchVersion) {
@@ -673,6 +806,16 @@ async function saveDrafts() {
     editError.value = '';
     try {
         await runMappingWrite(device, async (job) => {
+            const fields = choices.flatMap(([, draft]) => draft.field ? [draft.field] : []);
+            if (fields.length) {
+                job.modelChanged = true;
+                await props.api.addProperties!(device, fields);
+                for (const [property, draft] of choices) {
+                    if (draft.field) {
+                        pending.set(property, { ...draft, field: undefined });
+                    }
+                }
+            }
             let failure = '';
             for (let i = 0; job.active() && i < choices.length; i += 200) {
                 const part = choices.slice(i, i + 200);
@@ -779,12 +922,16 @@ async function importFile(file: File) {
 <style scoped>
 .mapping-workspace { container:mapping / inline-size; --mapping-gap:12px; --mapping-head-height:36px; --mapping-pane-height:clamp(15rem,calc(100dvh - var(--mapping-table-top,23rem) - 2rem - var(--mapping-footer-height,0px)),100dvh); min-width:0; padding-block:4px 12px; }
 .mapping-workspace.has-pending { --mapping-footer-height:56px; }
-.mapping-layout { display:grid; align-items:start; gap:16px; min-width:0; }
-.mapping-context { display:flex; align-items:center; gap:16px; padding:12px 16px; border:1px solid var(--ant-color-border-secondary,#e8ebef); border-radius:8px; background:var(--ant-color-fill-quaternary,#fafbfc); }
-.context-field { display:flex; align-items:center; gap:12px; min-width:0; flex:1 1 0; }
-.context-field > :last-child { flex:1; min-width:0; }
-.context-label { flex:none; font-size:13px; font-weight:500; color:var(--ant-color-text-secondary,#667085); }
+.mapping-layout { display:grid; align-items:start; gap:12px; min-width:0; }
+.mapping-context { display:flex; align-items:center; gap:18px; padding-block:0 4px; }
+.context-field { display:grid; align-content:start; gap:2px; min-width:0; flex:0 1 20rem; }
+.context-field > :last-child { min-width:0; }
+.context-label { padding-inline:10px; font-size:12px; color:var(--ant-color-text-secondary,#667085); }
+.context-field :deep(.ant-select-selector) { padding-inline:10px; font-size:15px; font-weight:500; }
+.context-field :deep(.ant-select:not(.ant-select-disabled):hover) { background:var(--ant-color-fill-quaternary,#fafbfc); border-radius:6px; }
 .context-link { color:var(--ant-color-text-tertiary,#8793a1); font-size:14px; }
+.match-action { margin-inline-start:auto; flex:none; }
+.match-filter { flex:none; padding:3px; background:var(--ant-color-fill-quaternary,#f5f7f9); }
 .connections { display:grid; align-content:start; gap:var(--mapping-gap); min-width:0; }
 .mapping-results { min-width:0; }
 .mapping-results > .ant-alert { margin-bottom:var(--mapping-gap); }
@@ -796,8 +943,15 @@ async function importFile(file: File) {
 .draft-point { display:flex; align-items:center; gap:4px; min-width:0; margin-top:3px; }
 .draft-point .ant-tag { flex:none; margin:0; }
 .proposed-source { color:var(--ant-color-primary,#1677ff); font-size:12px; line-height:22px; }
-.pending-actions { min-height:44px; border-radius:6px; }
+.previous-source { color:var(--ant-color-text-tertiary,#8793a1); font-size:12px; text-decoration:line-through; }
+.new-property-meta { display:flex; align-items:center; gap:6px; color:var(--ant-color-text-tertiary,#8793a1); }
+.new-property-meta .ant-tag { margin:0; font-size:11px; line-height:16px; }
+.new-property-hint { display:block; color:var(--ant-color-text-tertiary,#8793a1); font-size:12px; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pending-actions { min-height:44px; padding:8px 0; box-shadow:none; }
+.pending-summary { display:flex; align-items:center; gap:4px 12px; flex-wrap:wrap; }
+.pending-summary .ant-btn { padding-inline:0; }
 .search { flex:1 1 16rem; max-width:34rem; min-width:0; }
+.has-pending .search { flex-basis:12rem; }
 .secondary,.template > span,.property-table :deep(td.property-id) { color:var(--ink-3,#667085); }
 .cell-text { display:block; }
 .sample { white-space:nowrap; font-variant-numeric:tabular-nums; }
@@ -813,7 +967,7 @@ async function importFile(file: File) {
 .file-panel :deep(.ant-upload-drag) { padding:14px 8px; }
 @container mapping (max-width:48rem) {
   .mapping-context { flex-wrap:wrap; }
-  .context-field { flex:1 1 18rem; }
+  .context-field { flex:1 1 14rem; }
   .context-link { display:none; }
 }
 @container mapping (max-width:36rem) {
