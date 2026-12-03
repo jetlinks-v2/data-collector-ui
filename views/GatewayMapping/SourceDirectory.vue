@@ -21,73 +21,110 @@
   </nav>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { Empty } from 'ant-design-vue'
-import { useVirtualList } from '@vueuse/core'
-import { useI18n } from 'vue-i18n'
-import ConditionFilter, { type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
-import WorkspaceIcon from '../data-collect/components/workspace/WorkspaceIcon.vue'
-import { catalogLabels, directoryEntries, errorText, pageQuery, type Adapter, type Entry, type SourceScope } from './model'
-import { useMappingFields } from './search'
-
-const props = defineProps<{ api:Adapter; scope:SourceScope; allowAll?:boolean }>()
-const emit = defineEmits<{ select:[scope:SourceScope] }>()
-const { t } = useI18n(), view = ref<'collector'|'channel'>('collector'), folder = shallowRef<Entry>()
-const views = computed(() => (['collector','channel'] as const).map(value => ({value, label:t('GatewayBatch.'+value)})))
-const kind = computed(() => folder.value ? 'collector' : view.value)
-const filterKey = computed(() => `${view.value}:${folder.value?.id || ''}`)
-const channelFields = useMappingFields({name:'channelName',id:'channelId'}), collectorFields = useMappingFields({name:'collectorName',id:'collectorId'})
-const terms = shallowRef<ConditionFilterTerm[]>([]), items = shallowRef<Entry[]>([]), channels = shallowRef(new Map<string,Entry>())
-const channelLabels = computed(() => catalogLabels([...channels.value.values()]))
-const itemLabels = computed(() => catalogLabels(items.value))
-const currentId = computed(()=>kind.value==='channel' ? props.scope.channel?.id || props.scope.collector?.channelId : props.scope.collector?.id)
-const loading = ref(false), error = ref(''), rowHeight = 48, size = 30
-const { list, containerProps, wrapperProps } = useVirtualList(items,{itemHeight:rowHeight,overscan:3})
-let version = 0, page = 0, total = 0, initial = true
-function changeView(next:'channel'|'collector') { view.value = next; browse() }
-function browse(channel?:Entry) { folder.value = channel; terms.value = [] }
-function detail(item:Entry) { return kind.value === 'collector' && !folder.value && item.channelId ? channelLabels.value.get(item.channelId) || item.channelId : item.id }
-function pick(item:Entry) {
-  if (kind.value === 'channel') {
-    const keep = !props.allowAll && props.scope.collector?.channelId === item.id
-    emit('select',{channel:item, collector:keep ? props.scope.collector : undefined})
-  } else emit('select',{collector:item, channel:folder.value || channels.value.get(item.channelId!)})
-}
-async function load(index:number) {
-  const run = ++version, type = kind.value
-  loading.value = true; error.value = ''; page = index
-  if (!index) { items.value = []; channels.value = new Map() }
-  try {
-    const result = await props.api.page(type,pageQuery(type,'',index,size,{channelId:folder.value?.id,terms:terms.value}))
-    if (run !== version) return
-    if (type === 'collector') {
-      const ids = result.data.map(c => c.channelId)
-      if (initial) ids.push(props.scope.collector?.channelId)
-      const extra = folder.value ? [folder.value] : await directoryEntries(props.api,'channel',ids.filter(id=>!channels.value.has(id!)))
-      if (run !== version) return
-      channels.value = new Map([...channels.value,...extra.map(c=>[c.id,c] as const)])
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { Empty } from 'ant-design-vue';
+import { useVirtualList } from '@vueuse/core';
+import { useI18n } from 'vue-i18n';
+import ConditionFilter, { type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter';
+import WorkspaceIcon from '../data-collect/components/workspace/WorkspaceIcon.vue';
+import { catalogLabels, directoryEntries, errorText, pageQuery, type Adapter, type Entry, type SourceScope } from './model';
+import { useMappingFields } from './search';
+const props = defineProps<{
+    api: Adapter;
+    scope: SourceScope;
+    allowAll?: boolean;
+}>();
+const emit = defineEmits<{
+    select: [
+        scope: SourceScope
+    ];
+}>();
+const { t } = useI18n(), view = ref<'collector' | 'channel'>('collector'), folder = shallowRef<Entry>();
+const views = computed(() => (['collector', 'channel'] as const).map(value => ({ value, label: t('GatewayBatch.' + value) })));
+const kind = computed(() => folder.value ? 'collector' : view.value);
+const filterKey = computed(() => `${view.value}:${folder.value?.id || ''}`);
+const channelFields = useMappingFields({ name: 'channelName', id: 'channelId' }), collectorFields = useMappingFields({ name: 'collectorName', id: 'collectorId' });
+const terms = shallowRef<ConditionFilterTerm[]>([]), items = shallowRef<Entry[]>([]), channels = shallowRef(new Map<string, Entry>());
+const channelLabels = computed(() => catalogLabels([...channels.value.values()]));
+const itemLabels = computed(() => catalogLabels(items.value));
+const currentId = computed(() => kind.value === 'channel' ? props.scope.channel?.id || props.scope.collector?.channelId : props.scope.collector?.id);
+const loading = ref(false), error = ref(''), rowHeight = 48, size = 30;
+const { list, containerProps, wrapperProps } = useVirtualList(items, { itemHeight: rowHeight, overscan: 3 });
+let version = 0, page = 0, total = 0, initial = true;
+function changeView(next: 'channel' | 'collector') { view.value = next; browse(); }
+function browse(channel?: Entry) { folder.value = channel; terms.value = []; }
+function detail(item: Entry) { return kind.value === 'collector' && !folder.value && item.channelId ? channelLabels.value.get(item.channelId) || item.channelId : item.id; }
+function pick(item: Entry) {
+    if (kind.value === 'channel') {
+        const keep = !props.allowAll && props.scope.collector?.channelId === item.id;
+        emit('select', { channel: item, collector: keep ? props.scope.collector : undefined });
     }
-    items.value = index ? [...items.value,...result.data] : result.data; total = result.total
-    if (initial && type === 'collector' && !folder.value && !terms.value.length) {
-      const source = props.scope.collector || (!props.allowAll && result.data[0])
-      if (source) emit('select',{collector:source, channel:channels.value.get(source.channelId!)})
+    else {
+        emit('select', { collector: item, channel: folder.value || channels.value.get(item.channelId!) });
     }
-    if (!props.allowAll && folder.value && !terms.value.length && !index && result.total === 1 && !props.scope.collector && props.scope.channel?.id === folder.value.id) {
-      emit('select',{channel:folder.value,collector:result.data[0]})
+}
+async function load(index: number) {
+    const run = ++version, type = kind.value;
+    loading.value = true;
+    error.value = '';
+    page = index;
+    if (!index) {
+        items.value = [];
+        channels.value = new Map();
     }
-    initial = false
-  } catch (cause) { if (run === version) error.value = errorText(cause,t('GatewayBatch.networkError')) }
-  finally { if (run === version) loading.value = false }
+    try {
+        const result = await props.api.page(type, pageQuery(type, '', index, size, { channelId: folder.value?.id, terms: terms.value }));
+        if (run !== version) {
+            return;
+        }
+        if (type === 'collector') {
+            const ids = result.data.map(c => c.channelId);
+            if (initial) {
+                ids.push(props.scope.collector?.channelId);
+            }
+            const extra = folder.value ? [folder.value] : await directoryEntries(props.api, 'channel', ids.filter(id => !channels.value.has(id!)));
+            if (run !== version) {
+                return;
+            }
+            channels.value = new Map([...channels.value, ...extra.map(c => [c.id, c] as const)]);
+        }
+        items.value = index ? [...items.value, ...result.data] : result.data;
+        total = result.total;
+        if (initial && type === 'collector' && !folder.value && !terms.value.length) {
+            const source = props.scope.collector || (!props.allowAll && result.data[0]);
+            if (source) {
+                emit('select', { collector: source, channel: channels.value.get(source.channelId!) });
+            }
+        }
+        if (!props.allowAll && folder.value && !terms.value.length && !index && result.total === 1 && !props.scope.collector && props.scope.channel?.id === folder.value.id) {
+            emit('select', { channel: folder.value, collector: result.data[0] });
+        }
+        initial = false;
+    }
+    catch (cause) {
+        if (run === version) {
+            error.value = errorText(cause, t('GatewayBatch.networkError'));
+        }
+    }
+    finally {
+        if (run === version) {
+            loading.value = false;
+        }
+    }
 }
-function more(e:Event) {
-  const el = e.currentTarget as HTMLElement
-  if (!loading.value && !error.value && items.value.length < total && el.scrollHeight - el.scrollTop - el.clientHeight < rowHeight * 2) load(page+1)
+function more(e: Event) {
+    const el = e.currentTarget as HTMLElement;
+    if (!loading.value && !error.value && items.value.length < total && el.scrollHeight - el.scrollTop - el.clientHeight < rowHeight * 2) {
+        load(page + 1);
+    }
 }
-watch(()=>props.scope,next=>{
-  if (view.value==='channel' && !folder.value && next.channel) browse(next.channel)
-})
-watch([filterKey,terms],()=>load(0),{immediate:true})
-onBeforeUnmount(()=>{version++})
+watch(() => props.scope, next => {
+    if (view.value === 'channel' && !folder.value && next.channel) {
+        browse(next.channel);
+    }
+});
+watch([filterKey, terms], () => load(0), { immediate: true });
+onBeforeUnmount(() => { version++; });
 </script>
 <style scoped>
 .sources { display:grid; gap:8px; align-content:start; min-width:0; }

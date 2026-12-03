@@ -1,63 +1,51 @@
 <template>
-  <a-select class="target-select" :value="null" :dropdown-match-select-width="320" :dropdown-style="{maxWidth:'calc(100vw - 24px)'}" show-search :filter-option="false" :options="options" :disabled="disabled" :loading="loading"
-    :aria-label="t('GatewayBatch.targetFor',{name:row.name})" :placeholder="t(row.linked.length ? 'GatewayBatch.linkAnother' : 'GatewayBatch.pickAttribute')"
-    @dropdown-visible-change="open" @search="search" @popup-scroll="more" @select="(_, option) => emit('pick', option.connection)">
-    <template #notFoundContent><a-spin v-if="loading" size="small" /><span v-else>{{ error || t('GatewayBatch.noResults') }}</span></template>
+  <a-select v-if="hasAlternatives" class="target-select" size="small" :value="null" :bordered="false" :dropdown-match-select-width="320" :dropdown-style="{maxWidth:'calc(100vw - 24px)'}"
+    show-search option-filter-prop="searchText" :options="options" :disabled="disabled" :loading="saving" :aria-label="t('GatewayBatch.targetFor',{name:row.name || row.id})"
+    @dropdown-visible-change="v => open = v" @select="(_, option) => emit('pick',option.property)">
+    <template #placeholder><span class="picker-label">{{ t(row.linked.length ? 'GatewayBatch.linkAnother' : 'GatewayBatch.chooseAndConnect') }}</span></template>
+    <template #notFoundContent>{{ t('GatewayBatch.noResults') }}</template>
   </a-select>
+  <a-button v-else-if="preferred" class="single-action" size="small" type="link" :disabled="disabled" :loading="saving" :title="preferred.label" @click="emit('pick',preferred.property)">{{ preferred.label }}</a-button>
+  <span v-else class="no-action">—</span>
 </template>
 <script setup lang="ts">
-import { onBeforeUnmount, ref, shallowRef } from 'vue'
-import { useI18n } from 'vue-i18n'
-import { bindingsFor, errorText, type Adapter, type Entry } from './model'
-import type { Connection, PointRow } from './pointConnections'
-
-const props = defineProps<{api:Adapter; device:string; properties:Entry[]; row:PointRow; disabled:boolean}>()
-const emit = defineEmits<{pick:[choice:Connection]}>()
-const {t}=useI18n()
-interface Option {value:string; label:string; title?:string; connection:Connection}
-const options=shallowRef<Option[]>([]), loading=ref(false), error=ref('')
-let candidates:Entry[]=[], offset=0, version=0, timer:ReturnType<typeof setTimeout>
-function open(visible:boolean) {
-  clearTimeout(timer); version++; loading.value=false
-  if (visible) filter('')
-  else {options.value=[]; candidates=[]}
+import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import type { Entry } from './model';
+import type { PointRow } from './pointConnections';
+const props = defineProps<{
+    properties: Entry[];
+    row: PointRow;
+    disabled: boolean;
+    saving: boolean;
+}>();
+const emit = defineEmits<{
+    pick: [
+        property: Entry
+    ];
+}>();
+const { t } = useI18n(), open = ref(false);
+function option(property: Entry, recommended = false) {
+    const name = property.name || property.id, searchText = name + ' (' + property.id + ')';
+    const source = recommended ? props.row.source : undefined;
+    const label = recommended ? t(source ? 'GatewayBatch.replaceLinkNamed' : 'GatewayBatch.linkNamed', { name }) : searchText;
+    return { value: property.id, label, searchText, property };
 }
-function search(value:string) {
-  clearTimeout(timer); version++; options.value=[]; loading.value=true
-  timer=setTimeout(()=>filter(value),180)
-}
-function filter(value:string) {
-  const needle=value.trim().toLowerCase(), linked=new Set(props.row.linked.map(p=>p.id))
-  const matches=(p:Entry)=>!needle || p.id.toLowerCase().includes(needle) || p.name?.toLowerCase().includes(needle)
-  candidates=props.properties.filter(p=>!linked.has(p.id) && matches(p)); offset=0; error.value=''
-  const addition=props.row.addition
-  options.value=addition && matches(addition) ? [{value:addition.id,label:t('GatewayBatch.createLinkNamed',{name:addition.name}),connection:{pointId:props.row.id,propertyId:addition.id,addition}}] : []
-  load()
-}
-// 下拉只查将要显示的属性。替换提交携带用户在选项里看到的旧来源，不用点击后读到的新来源去覆盖它。
-async function load() {
-  const run=++version, part=candidates.slice(offset,offset+40)
-  if (!part.length) {loading.value=false;return}
-  loading.value=true
-  try {
-    const rows=await bindingsFor(props.api,props.device,part.map(p=>p.id))
-    if (run!==version) return
-    const bindings=new Map(rows.map(b=>[b.metadataId,b]))
-    options.value=[...options.value,...part.map(p=>{
-      const old=bindings.get(p.id), name=`${p.name || p.id} (${p.id})`
-      return {value:p.id,label:old ? t('GatewayBatch.assignedOption',{name}) : name,
-        title:old ? `${t('GatewayBatch.currentSource')}: ${old.collectorId} / ${old.pointId}` : name,
-        connection:{pointId:props.row.id,propertyId:p.id,expectedCollectorId:old?.collectorId,expectedPointId:old?.pointId}}
-    })]; offset+=part.length
-  } catch(e) { if (run===version) {error.value=errorText(e,t('GatewayBatch.networkError')); options.value=[]} }
-  finally { if (run===version) loading.value=false }
-}
-function more(event:Event) {
-  const el=event.target as HTMLElement
-  if (!loading.value && !error.value && offset<candidates.length && el.scrollHeight-el.scrollTop-el.clientHeight<40) load()
-}
-onBeforeUnmount(()=>{clearTimeout(timer); version++})
+const preferred = computed(() => props.row.target && option(props.row.target, true));
+const linkedIds = computed(() => new Set(props.row.linked.map(p => p.id)));
+const isAlternative = (p: Entry) => !linkedIds.value.has(p.id) && p.id !== props.row.target?.id;
+const hasAlternatives = computed(() => props.properties.some(isAlternative));
+const options = computed(() => {
+    if (!open.value) {
+        return [];
+    }
+    const others = props.properties.filter(isAlternative).map(p => option(p));
+    return preferred.value ? [preferred.value, ...others] : others;
+});
 </script>
 <style scoped>
-.target-select { width:9rem; max-width:100%; }
+.target-select { width:11em; max-width:100%; }
+.target-select:not(.ant-select-disabled) .picker-label { color:var(--ant-color-link,#1677ff); }
+.single-action.ant-btn { max-width:100%; height:auto; padding:0; text-align:start; white-space:normal; }
+.no-action { color:var(--ant-color-text-tertiary,#8793a1); }
 </style>

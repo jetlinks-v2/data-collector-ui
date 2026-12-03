@@ -30,59 +30,105 @@
   </nav>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { Empty } from 'ant-design-vue'
-import { useVirtualList } from '@vueuse/core'
-import { useI18n } from 'vue-i18n'
-import ConditionFilter, { type ConditionFilterChangePayload, type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
-import { errorText, pageQuery, type Adapter, type Entry } from './model'
-import { useMappingFields } from './search'
-
-const props = defineProps<{ api: Adapter; gatewayId: string; value?: Entry; disabled: boolean }>()
-const emit = defineEmits<{ select: [device: Entry | undefined]; loading: [value: boolean] }>()
-const { t } = useI18n(), fields = useMappingFields({ name: 'deviceName', id: 'deviceId' })
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { Empty } from 'ant-design-vue';
+import { useVirtualList } from '@vueuse/core';
+import { useI18n } from 'vue-i18n';
+import ConditionFilter, { type ConditionFilterChangePayload, type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter';
+import { errorText, pageQuery, type Adapter, type Entry } from './model';
+import { useMappingFields } from './search';
+const props = defineProps<{
+    api: Adapter;
+    gatewayId: string;
+    value?: Entry;
+    disabled: boolean;
+}>();
+const emit = defineEmits<{
+    select: [
+        device: Entry | undefined
+    ];
+    loading: [
+        value: boolean
+    ];
+}>();
+const { t } = useI18n(), fields = useMappingFields({ name: 'deviceName', id: 'deviceId' });
 const stateLabels = computed<Record<string, string>>(() => ({
-  online: t('Device.index.911422-9'), offline: t('Device.index.911422-8'), notActive: t('Device.index.911422-7'),
-}))
-const stateKey = (d: Entry) => typeof d.state === 'string' ? d.state : d.state?.value || ''
-const stateText = (d: Entry) => (typeof d.state === 'object' && d.state.text) || stateLabels.value[stateKey(d)] || stateKey(d)
-const items = shallowRef<Entry[]>([]), terms = shallowRef<ConditionFilterTerm[]>([]), total = ref(0)
-const error = ref(''), loading = ref(true), appending = ref(false), expanded = ref(false)
-const size = 30, rowHeight = 44
-const { list, containerProps, wrapperProps, scrollTo } = useVirtualList(items, {itemHeight:rowHeight, overscan:4})
-let version = 0, nextPage = 0
-function choose({ key }: { key: string | number }) {
-  const device = list.value.find(row => row.data.id === key)?.data
-  if (device) { emit('select', device); expanded.value = false }
+    online: t('Device.index.911422-9'), offline: t('Device.index.911422-8'), notActive: t('Device.index.911422-7'),
+}));
+const stateKey = (d: Entry) => typeof d.state === 'string' ? d.state : d.state?.value || '';
+const stateText = (d: Entry) => (typeof d.state === 'object' && d.state.text) || stateLabels.value[stateKey(d)] || stateKey(d);
+const items = shallowRef<Entry[]>([]), terms = shallowRef<ConditionFilterTerm[]>([]), total = ref(0);
+const error = ref(''), loading = ref(true), appending = ref(false), expanded = ref(false);
+const size = 30, rowHeight = 44;
+const { list, containerProps, wrapperProps, scrollTo } = useVirtualList(items, { itemHeight: rowHeight, overscan: 4 });
+let version = 0, nextPage = 0;
+function choose({ key }: {
+    key: string | number;
+}) {
+    const device = list.value.find(row => row.data.id === key)?.data;
+    if (device) {
+        emit('select', device);
+        expanded.value = false;
+    }
 }
-function search(filter: ConditionFilterChangePayload) { terms.value = filter.terms; load(0) }
+function search(filter: ConditionFilterChangePayload) { terms.value = filter.terms; load(0); }
 function more(e: Event) {
-  const el = e.currentTarget as HTMLElement
-  if (nextPage && !loading.value && !appending.value && !error.value && el.scrollHeight - el.scrollTop - el.clientHeight < rowHeight * 2) load(nextPage)
+    const el = e.currentTarget as HTMLElement;
+    if (nextPage && !loading.value && !appending.value && !error.value && el.scrollHeight - el.scrollTop - el.clientHeight < rowHeight * 2) {
+        load(nextPage);
+    }
 }
 async function load(index: number) {
-  const current = ++version
-  error.value = ''
-  if (!index) {
-    loading.value = true; appending.value = false; nextPage = 0; emit('loading', true)
-    if (containerProps.ref.value) scrollTo(0)
-    items.value = []; total.value = 0
-  } else appending.value = true
-  try {
-    const result = await props.api.page('device', pageQuery('device', props.gatewayId, index, size, {terms:terms.value}))
-    if (current !== version) return
-    items.value = index ? [...items.value, ...result.data] : result.data
-    total.value = result.total
-    nextPage = result.data.length && (index+1)*size < result.total ? index+1 : 0
-    if (!index) emit('select', result.data.find(d => d.id === props.value?.id) || result.data[0])
-  } catch (e) {
-    if (current === version) { error.value = errorText(e,t('GatewayBatch.networkError')); if (!index) emit('select', undefined) }
-  } finally {
-    if (current === version) { if (!index) { loading.value = false; emit('loading', false) } else appending.value = false }
-  }
+    const current = ++version;
+    error.value = '';
+    if (!index) {
+        loading.value = true;
+        appending.value = false;
+        nextPage = 0;
+        emit('loading', true);
+        if (containerProps.ref.value) {
+            scrollTo(0);
+        }
+        items.value = [];
+        total.value = 0;
+    }
+    else {
+        appending.value = true;
+    }
+    try {
+        const result = await props.api.page('device', pageQuery('device', props.gatewayId, index, size, { terms: terms.value }));
+        if (current !== version) {
+            return;
+        }
+        items.value = index ? [...items.value, ...result.data] : result.data;
+        total.value = result.total;
+        nextPage = result.data.length && (index + 1) * size < result.total ? index + 1 : 0;
+        if (!index) {
+            emit('select', result.data.find(d => d.id === props.value?.id) || result.data[0]);
+        }
+    }
+    catch (e) {
+        if (current === version) {
+            error.value = errorText(e, t('GatewayBatch.networkError'));
+            if (!index) {
+                emit('select', undefined);
+            }
+        }
+    }
+    finally {
+        if (current === version) {
+            if (!index) {
+                loading.value = false;
+                emit('loading', false);
+            }
+            else {
+                appending.value = false;
+            }
+        }
+    }
 }
-onMounted(() => load(0))
-onBeforeUnmount(() => { version++ })
+onMounted(() => load(0));
+onBeforeUnmount(() => { version++; });
 </script>
 <style scoped>
 .device-directory { display:grid; align-content:start; gap:var(--mapping-gap); min-width:0; padding-inline-end:var(--space-3,12px); border-inline-end:1px solid var(--line,#e8ebef); }

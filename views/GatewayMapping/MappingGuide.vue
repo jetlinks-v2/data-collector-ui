@@ -20,14 +20,27 @@
   </section>
 </template>
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
-import SourceDirectory from './SourceDirectory.vue'
-import type { Adapter, Entry, SourceScope } from './model'
-const props=defineProps<{api:Adapter; scope:SourceScope; deviceName?:string; deviceId:string; property?:Entry; allowAll?:boolean}>()
-const emit=defineEmits<{select:[scope:SourceScope]}>()
-const {t}=useI18n(), expanded=ref(false)
-watch(()=>props.scope.collector?.id,id=>{ if(id) expanded.value=false })
+import { ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import SourceDirectory from './SourceDirectory.vue';
+import type { Adapter, Entry, SourceScope } from './model';
+const props = defineProps<{
+    api: Adapter;
+    scope: SourceScope;
+    deviceName?: string;
+    deviceId: string;
+    property?: Entry;
+    allowAll?: boolean;
+}>();
+const emit = defineEmits<{
+    select: [
+        scope: SourceScope
+    ];
+}>();
+const { t } = useI18n(), expanded = ref(false);
+watch(() => props.scope.collector?.id, id => { if (id) {
+    expanded.value = false;
+} });
 </script>
 <style scoped>
 .guide { container:source-guide / inline-size; min-width:0; }

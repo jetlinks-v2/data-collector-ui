@@ -26,52 +26,103 @@
   </component>
 </template>
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
-import { Empty, Modal } from 'ant-design-vue'
-import { useI18n } from 'vue-i18n'
-import ConditionFilter, { type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
-import { pointSearchColumns, useMappingFields } from './search'
-import MappingGuide from './MappingGuide.vue'
-import { catalogLabels, directoryEntries, errorText, pageQuery, tablePage, type TableQuery, type Adapter, type Entry, type SourceScope } from './model'
-
-const props = defineProps<{ inline?:boolean; api:Adapter; title:string; deviceId:string; deviceName?:string; property:Entry; collector?:Entry;
-  current?:{pointId:string; collectorId:string; pointName?:string; collectorName?:string}; onSelect?:(point:Entry, source:Entry)=>Promise<void> }>()
-const emit = defineEmits<{ 'update:value':[point:Entry, source:Entry]; close:[] }>()
-const { t } = useI18n(), saving = ref(''), pending = ref(false), error = ref('')
-const terms = shallowRef<ConditionFilterTerm[]>([]), scope = shallowRef<SourceScope>({collector:props.collector})
-const collectors = shallowRef<Entry[]>([]), channels = shallowRef<Entry[]>([])
-const collectorLabels = computed(()=>catalogLabels(collectors.value)), channelLabels = computed(()=>catalogLabels(channels.value))
-const fields = useMappingFields(pointSearchColumns)
-const params = computed(()=>({collectorId:scope.value.collector?.id,channelId:scope.value.collector ? undefined : scope.value.channel?.id,terms:terms.value}))
-const columns = computed(()=>[
-  {key:'point',title:t('GatewayBatch.edgePoint'),scopedSlots:true},
-  ...(!scope.value.collector ? [{key:'source',title:t('GatewayBatch.collector'),scopedSlots:true}] : [{key:'code',title:t('GatewayBatch.column.pointKey'),scopedSlots:true,ellipsis:true}]),
-])
-async function queryPoints(query:TableQuery,{signal}:{signal:AbortSignal}) {
-  const {collectorId,channelId,terms} = params.value
-  pending.value=true; error.value=''
-  try {
-    const {data,total}=await props.api.page('point',pageQuery('point',collectorId || '',query.pageIndex,query.pageSize,{channelId,terms}))
-    if (!collectorId && !signal.aborted) {
-      const [sources,paths]=await Promise.all([directoryEntries(props.api,'collector',data.map(p=>p.collectorId)),channelId ? [] : directoryEntries(props.api,'channel',data.map(p=>p.channelId))])
-      if (!signal.aborted) {collectors.value=sources; channels.value=paths}
+import { computed, ref, shallowRef } from 'vue';
+import { Empty, Modal } from 'ant-design-vue';
+import { useI18n } from 'vue-i18n';
+import ConditionFilter, { type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter';
+import { pointSearchColumns, useMappingFields } from './search';
+import MappingGuide from './MappingGuide.vue';
+import { catalogLabels, directoryEntries, errorText, pageQuery, tablePage, type TableQuery, type Adapter, type Entry, type SourceScope } from './model';
+const props = defineProps<{
+    inline?: boolean;
+    api: Adapter;
+    title: string;
+    deviceId: string;
+    deviceName?: string;
+    property: Entry;
+    collector?: Entry;
+    current?: {
+        pointId: string;
+        collectorId: string;
+        pointName?: string;
+        collectorName?: string;
+    };
+    onSelect?: (point: Entry, source: Entry) => Promise<void>;
+}>();
+const emit = defineEmits<{
+    'update:value': [
+        point: Entry,
+        source: Entry
+    ];
+    close: [
+    ];
+}>();
+const { t } = useI18n(), saving = ref(''), pending = ref(false), error = ref('');
+const terms = shallowRef<ConditionFilterTerm[]>([]), scope = shallowRef<SourceScope>({ collector: props.collector });
+const collectors = shallowRef<Entry[]>([]), channels = shallowRef<Entry[]>([]);
+const collectorLabels = computed(() => catalogLabels(collectors.value)), channelLabels = computed(() => catalogLabels(channels.value));
+const fields = useMappingFields(pointSearchColumns);
+const params = computed(() => ({ collectorId: scope.value.collector?.id, channelId: scope.value.collector ? undefined : scope.value.channel?.id, terms: terms.value }));
+const columns = computed(() => [
+    { key: 'point', title: t('GatewayBatch.edgePoint'), scopedSlots: true },
+    ...(!scope.value.collector ? [{ key: 'source', title: t('GatewayBatch.collector'), scopedSlots: true }] : [{ key: 'code', title: t('GatewayBatch.column.pointKey'), scopedSlots: true, ellipsis: true }]),
+]);
+async function queryPoints(query: TableQuery, { signal }: {
+    signal: AbortSignal;
+}) {
+    const { collectorId, channelId, terms } = params.value;
+    pending.value = true;
+    error.value = '';
+    try {
+        const { data, total } = await props.api.page('point', pageQuery('point', collectorId || '', query.pageIndex, query.pageSize, { channelId, terms }));
+        if (!collectorId && !signal.aborted) {
+            const [sources, paths] = await Promise.all([directoryEntries(props.api, 'collector', data.map(p => p.collectorId)), channelId ? [] : directoryEntries(props.api, 'channel', data.map(p => p.channelId))]);
+            if (!signal.aborted) {
+                collectors.value = sources;
+                channels.value = paths;
+            }
+        }
+        return tablePage(data, total, query);
     }
-    return tablePage(data,total,query)
-  } catch(e) { if(!signal.aborted) error.value=errorText(e,t('GatewayBatch.networkError')); return tablePage([],0,query) }
-  finally { if(!signal.aborted) pending.value=false }
+    catch (e) {
+        if (!signal.aborted) {
+            error.value = errorText(e, t('GatewayBatch.networkError'));
+        }
+        return tablePage([], 0, query);
+    }
+    finally {
+        if (!signal.aborted) {
+            pending.value = false;
+        }
+    }
 }
-function isCurrent(row:Entry) { return props.current?.pointId === row.id && props.current?.collectorId === row.collectorId }
-async function selectRow(row:Entry) {
-  if (pending.value || saving.value || !row.collectorId || isCurrent(row)) return
-  const collector=scope.value.collector || collectors.value.find(c=>c.id===row.collectorId) || {id:row.collectorId,name:row.collectorId,channelId:row.channelId}
-  // 文件内选点只更新预览行；正式连接才调用保存接口。
-  if (props.inline) {emit('update:value',row,collector); return}
-  saving.value=row.id; error.value=''
-  try { await props.onSelect!(row,collector); emit('close') }
-  catch(e) { error.value=errorText(e,t('GatewayBatch.networkError')) }
-  finally { saving.value='' }
+function isCurrent(row: Entry) { return props.current?.pointId === row.id && props.current?.collectorId === row.collectorId; }
+async function selectRow(row: Entry) {
+    if (pending.value || saving.value || !row.collectorId || isCurrent(row)) {
+        return;
+    }
+    const collector = scope.value.collector || collectors.value.find(c => c.id === row.collectorId) || { id: row.collectorId, name: row.collectorId, channelId: row.channelId };
+    // 文件内选点只更新预览行；正式连接才调用保存接口。
+    if (props.inline) {
+        emit('update:value', row, collector);
+        return;
+    }
+    saving.value = row.id;
+    error.value = '';
+    try {
+        await props.onSelect!(row, collector);
+        emit('close');
+    }
+    catch (e) {
+        error.value = errorText(e, t('GatewayBatch.networkError'));
+    }
+    finally {
+        saving.value = '';
+    }
 }
-function pointRow({row}:{row:Entry}) { return {onClick:()=>selectRow(row), class:isCurrent(row) ? 'picked-point' : ''} }
+function pointRow({ row }: {
+    row: Entry;
+}) { return { onClick: () => selectRow(row), class: isCurrent(row) ? 'picked-point' : '' }; }
 </script>
 <style scoped>
 .point-picker { display:grid; gap:14px; min-width:0; }
