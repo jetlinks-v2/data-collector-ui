@@ -1,161 +1,300 @@
 <template>
-  <component :is="source ? 'section' : Modal" v-bind="source ? {'aria-label': t('GatewayBatch.auto')} : {open: true, centered: true, title: t('GatewayBatch.previewTitle'), width: 'min(62rem, calc(100vw - 2rem))', footer: null, closable: !working, maskClosable: false, keyboard: !working}" @cancel="emit('close')">
-    <div class="preview-body">
-      <slot name="context" :busy="working" />
-      <div v-if="noMatches" class="match-hint" role="status"><AIcon type="InfoCircleOutlined" /><span>{{ t('GatewayBatch.noneMatched', {name: source!.name, rule: t(matchBy === 'id' ? 'GatewayBatch.byKey' : 'GatewayBatch.byName')}) }}</span></div>
-      <div class="preview-toolbar"><a-space wrap><a-tag v-for="(n,key) in counts" :key="key" :color="colors[key]">{{ t('GatewayBatch.'+key) }} {{ n }}</a-tag></a-space>
-        <a-space wrap><a-checkbox v-model:checked="onlyIssues">{{ t('GatewayBatch.onlyIssues') }}</a-checkbox>
-          <a-button v-if="!source" size="small" :disabled="working" @click="download"><template #icon><AIcon type="DownloadOutlined" /></template>{{ t('GatewayBatch.exportResult') }}</a-button></a-space></div>
-      <a-progress v-if="working && statusRows.length > 200" :percent="progress" size="small" />
-      <a-alert v-if="failure" type="error" show-icon :message="failure"><template #action><a-button size="small" @click="retry">{{ t('GatewayBatch.retry') }}</a-button></template></a-alert>
-      <a-table row-key="index" size="small" :data-source="pageRows" :pagination="false" :scroll="{x: 560}" :loading="working && statusRows.length <= 200">
-        <a-table-column v-if="!source" :title="t('GatewayBatch.line')" data-index="index" :width="66" />
-        <a-table-column :title="t('GatewayBatch.attribute')"><template #default="{record:r}">
-          {{ propertyNames?.[r.row.propertyId] || r.row.propertyId || '—' }}<small>{{ source ? r.row.propertyId : r.row.deviceId }}</small>
-        </template></a-table-column>
-        <a-table-column :title="t('GatewayBatch.point')"><template #default="{record:r}">
-          <template v-if="r.result.pointName">{{ r.result.pointName }}</template>
-          <span v-else-if="needsPoint(r)" class="muted">{{ t('GatewayBatch.notMatched') }}</span>
-          <template v-else>{{ r.row.pointName || r.row.pointKey || r.row.pointId || '—' }}</template>
-          <small v-if="!source || r.row.collectorId !== source.id">{{ r.collector?.name || r.row.collectorId }}</small>
-        </template></a-table-column>
-        <a-table-column :title="t('GatewayBatch.result')"><template #default="{record:r}">
-          <template v-if="needsPoint(r)">{{ t(r.result.reason === 'ambiguous' ? 'GatewayBatch.multipleMatches' : matchBy === 'id' ? 'GatewayBatch.noKeyMatch' : 'GatewayBatch.noNameMatch') }}</template>
-          <template v-else><a-tag :color="colors[r.result.status]">{{ t('GatewayBatch.' + r.result.status) }}</a-tag>
-            <small v-if="r.result.reason">{{ reasonText(r.row, r.result.reason) }}</small></template>
-          <small v-if="r.result.status === 'conflict'">{{ t('GatewayBatch.previousPoint') }}：{{ r.result.oldCollectorId }} / {{ r.result.oldPointId }}</small>
-        </template></a-table-column>
-        <a-table-column v-if="source || canRepair" :title="t('GatewayBatch.actions')" :width="108"><template #default="{record:r}">
-          <CatalogSelect v-if="(source && r.result.status !== 'applied' && r.result.status !== 'invalid') || repairable(r.result)" kind="point" button-type="link" :api="api" :gateway-id="gatewayId" :disabled="working || !ready"
-            :collector="r.collector || (source?.id === r.row.collectorId ? source : {id:r.row.collectorId, name:r.row.collectorId})" :title="t('GatewayBatch.pickPointFor', {name: propertyNames?.[r.row.propertyId] || r.row.propertyId})"
-            :button-text="t(r.result.pointId ? 'GatewayBatch.changePoint' : 'GatewayBatch.pickPoint')" @update:value="(point, collector) => correct(r.position, point, collector!)" />
-        </template></a-table-column>
-        <template #emptyText><a-empty :image="Empty.PRESENTED_IMAGE_SIMPLE" :description="t('GatewayBatch.noIssues')" /></template>
-      </a-table>
-      <a-pagination v-if="visible.length > 10" v-model:current="page" :page-size="10" :total="visible.length" :show-size-changer="false" class="pager" />
-      <div class="preview-footer"><a-checkbox v-if="counts.conflict" v-model:checked="replace" :disabled="working">{{ t('GatewayBatch.replaceChoice', {count: counts.conflict}) }}</a-checkbox>
-        <a-space><a-button :disabled="working" @click="emit('close')">{{ t(source ? 'GatewayBatch.backToBindings' : 'GatewayBatch.close') }}</a-button>
-          <a-button v-if="counts.new || counts.conflict" type="primary" :loading="working" :disabled="!ready || !applicable" @click="run(true)">{{ t('GatewayBatch.apply') }} ({{ applicable }})</a-button></a-space>
+  <a-modal open centered :width="pickRow ? 'min(62rem, calc(100vw - 24px))' : 'min(54rem, calc(100vw - 24px))'" :title="pickRow ? t('GatewayBatch.pickPointFor',{name:attr(pickRow)}) : editing ? t('GatewayBatch.editTarget') : title" :closable="!saving" :keyboard="!saving" :mask-closable="false" @cancel="back">
+    <CatalogSelect v-if="pickRow" inline :api="api" :device-id="pickRow.data.deviceId" :device-name="deviceName(pickRow)" :property="{id:pickRow.data.propertyId,name:attr(pickRow)}"
+      :collector="rowSource(pickRow)" :current="fileSource(pickRow)" :title="t('GatewayBatch.point')" @close="pickRow=undefined" @update:value="chooseInList" />
+    <template v-else-if="editing"><div class="target-form"><label v-if="!locked">{{ t('GatewayBatch.device') }}<CatalogField :value="editDevice" kind="device" :api="api" :gateway-id="gatewayId" :placeholder="t('GatewayBatch.pickDevice')" @update:value="setEditDevice" /></label>
+        <label>{{ t('GatewayBatch.attribute') }}<a-select v-model:value="editProperty" show-search :aria-label="t('GatewayBatch.attribute')" :placeholder="t('GatewayBatch.pickAttribute')" :disabled="!editDevice || fetchingModel" :loading="fetchingModel" :options="editOptions" :filter-option="filterProperty" /></label></div></template>
+    <div v-show="!pickRow && !editing" class="choices">
+      <div v-if="items.length > 12 || progress" class="list-tools">
+        <ConditionFilter v-if="items.length > 12" v-model="filterDraft" class="preview-search" :fields="fields" :disabled="busy"
+          :placeholder="t('GatewayBatch.searchChoices')" @change="applyFilter" />
+        <span v-if="progress" class="secondary" aria-live="polite">{{ progress }}</span>
       </div>
+      <a-alert v-if="error" show-icon type="error" :message="error"><template #action><a-button type="link" size="small" :disabled="busy" @click="retry">{{ t('GatewayBatch.retry') }}</a-button></template></a-alert>
+      <j-pro-table class="table-frame" mode="TABLE" row-key="key" size="small" table-layout="fixed" :columns="columns" :request="queryPreview" :params="tableParams"
+        :body-style="{padding:0}" :pagination="{disabled:busy}" :alert-show="false" :loading="busy && checkingRow === undefined" :scroll="{x:false,y:'min(43dvh,25rem)'}">
+        <template #headerCell="{column}"><template v-if="column.key==='selected'"><a-checkbox v-if="selectable.length" :checked="allChecked" :indeterminate="someChecked && !allChecked" :disabled="busy || !!error" :aria-label="t('GatewayBatch.selectAll')" :title="t('GatewayBatch.selectAll')" @change="toggleAll($event.target.checked)" /></template><template v-else>{{ column.title }}<span v-if="column.key==='attribute'" class="mobile-label"> / {{ t('GatewayBatch.dataPoint') }}</span></template></template>
+        <template #selected="{row:r}"><a-checkbox v-if="eligible(r)" :checked="r.checked" :disabled="busy || !!error" :aria-label="t('GatewayBatch.chooseRow', {name: attr(r), n:r.data.line || r.key + 1})" @change="toggle(r, $event.target.checked)" /></template>
+        <template #attribute="{row:r}">
+          <div class="cell-line"><span class="name" :title="r.data.propertyId">{{ attr(r) }}</span>
+            <a-button type="link" size="small" class="edit-target" :disabled="busy || !!error" :aria-label="t('GatewayBatch.editTarget')" :title="t('GatewayBatch.editTarget')" @click="edit(r)"><AIcon type="EditOutlined" /></a-button></div>
+          <small :title="r.data.deviceId">{{ t('GatewayBatch.fileLine', {n:r.data.line}) + (locked ? '' : ' · ' + deviceName(r)) }}</small>
+        </template>
+        <template #point="{row:r}">
+          <div class="point-cell"><div class="point-info"><span class="name">{{ pointLabel(r) || '—' }}</span><small>{{ detail(r) }}</small></div><a-button type="link" size="small" :disabled="busy" @click="pickRow=r">{{ t(pointLabel(r) ? 'GatewayBatch.change' : 'GatewayBatch.pickPoint') }}</a-button></div>
+        </template>
+        <template #emptyText><a-empty :image="Empty.PRESENTED_IMAGE_SIMPLE" :description="t('GatewayBatch.noResults')" /></template>
+      </j-pro-table>
     </div>
-  </component>
+    <template #footer><div v-if="editing" class="actions"><a-button @click="editing=undefined">{{ t('GatewayBatch.backList') }}</a-button><a-button type="primary" :disabled="!editProperty || fetchingModel" @click="useTarget">{{ t('GatewayBatch.useTarget') }}</a-button></div><div v-else-if="!pickRow" class="actions">
+      <div class="summary"><a-button type="link" :disabled="busy" :aria-label="t('GatewayBatch.exportResult')" :title="t('GatewayBatch.exportResult')" @click="download"><template #icon><AIcon type="DownloadOutlined" /></template><span class="export-label">{{ t('GatewayBatch.exportResult') }}</span></a-button>
+      <span v-if="replacements" class="replace-count">{{ t('GatewayBatch.replacing', {n:replacements}) }}</span></div>
+      <a-button :disabled="saving" @click="emit('close',true)">{{ t(selected.length ? 'GatewayBatch.cancel' : 'GatewayBatch.done') }}</a-button>
+      <a-button v-if="selected.length" type="primary" :disabled="busy || !!error" :loading="saving" @click="save">{{ t('GatewayBatch.saveSelected', {n:selected.length}) }}</a-button>
+    </div></template>
+
+  </a-modal>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, triggerRef, watch } from 'vue'
-import { Empty, Modal } from 'ant-design-vue'
+import { reactive, computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { Empty, message } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
+import ConditionFilter from '@jetlinks-web-core/components/ConditionFilter'
+import { useLocalMappingFilter } from './search'
+import CatalogField from './CatalogField.vue'
 import CatalogSelect from './CatalogSelect.vue'
-import { sheet, type Adapter, type Draft, type Entry, type Verdict } from './model'
-const props = defineProps<{api: Adapter; rows: Draft[]; gatewayId: string; locked?: string; source?: Entry; matchBy?: 'id'|'name'; propertyNames?: Record<string, string>; chosen?: Record<string, Entry & {source: Entry}>}>()
-const emit = defineEmits<{ close: []; saved: [rows: Draft[]]; busy: [value: boolean]; corrected: [property: string, point: Entry, collector: Entry] }>()
-const { t } = useI18n()
-interface Item {index: number; position: number; row: Draft; result: Verdict; collector?: Entry}
-const statusRows = shallowRef<Item[]>(props.rows.map((row, i) => ({index: row.line ?? i+1, position: i, row, result: {status:'pending'}, collector: props.chosen?.[row.propertyId]?.source})))
-const needsPoint = (item: Item) => !!props.source && !item.row.pointId && item.result.status === 'invalid' && (item.result.reason === 'point' || item.result.reason === 'ambiguous')
-const counts = computed(() => {
-  const total: Record<string, number> = {}
-  for (const item of statusRows.value) {
-    const key = needsPoint(item) ? 'needsPoint' : item.result.status
-    total[key] = (total[key] || 0) + 1
-  }
-  return total
-})
-const working=ref(false),ready=ref(false),onlyIssues=ref(false),replace=ref(false),progress=ref(0),failure=ref('')
-const colors:Record<string,string>={needsPoint:'gold',invalid:'red',conflict:'orange',applied:'green',new:'blue',replace:'orange'}
-const repairable = (v: Verdict) => v.status === 'invalid' && ['point','ambiguous','type'].includes(v.reason || '')
-const canRepair = computed(() => statusRows.value.some(e => repairable(e.result)))
-const noMatches = computed(() => props.source && ready.value && statusRows.value.length && statusRows.value.every(e => e.result.reason === 'point' && !e.row.pointId))
-const visible=computed(()=>onlyIssues.value?statusRows.value.filter(r=>['invalid','conflict','pending'].includes(r.result.status)):statusRows.value)
-const page=ref(1)
-const pageRows=computed(()=>{
-  // 只交给表格当前页，批次状态替换也要触发表格重新渲染。
-  const rows=onlyIssues.value?visible.value:statusRows.value
-  return rows.slice((page.value-1)*10,page.value*10).map(entry=>({...entry}))
-})
-watch(onlyIssues,()=>page.value=1)
-watch(() => visible.value.length, n => { page.value = Math.min(page.value, Math.ceil(n / 10) || 1) })
-const applicable=computed(()=>(counts.value.new||0)+(replace.value?(counts.value.conflict||0):0))
-function missingFields(row: Draft) {
-  const fields: string[] = []
-  if (!row.deviceId) fields.push('deviceId')
-  if (!row.propertyId) fields.push('propertyId')
-  if (!row.collectorId) fields.push('collectorId')
-  if (!row.pointId && !row.pointKey && !row.pointName) fields.push('pointId / pointKey / pointName')
-  return fields
+import { errorText, pageQuery, tablePage, type TableQuery, sheet, type Adapter, type Choice, type Draft, type Entry, type Verdict } from './model'
+
+interface Item { key: number; data: Choice; result?: Verdict; checked: boolean; duplicate: boolean; preference?: boolean }
+const props = defineProps<{ api: Adapter; gatewayId: string; locked?: string; lockedName?:string; rows: Choice[]; title?: string; properties: Entry[] }>()
+const emit = defineEmits<{ close: [finished?: boolean]; saved: [] }>()
+const { t } = useI18n(), busy = ref(false), saving = ref(false), error = ref('')
+const items = ref<Item[]>(props.rows.map((data,key) => ({data:{...data}, key, checked:false, duplicate:false})))
+const pickRow=ref<Item>(), checkingRow=ref<number>()
+function back(){ if(pickRow.value)pickRow.value=undefined;else if(editing.value)editing.value=undefined;else emit('close') }
+function chooseInList(p:Entry,c:Entry){const row=pickRow.value!;pickRow.value=undefined;pickPoint(row,p,c)}
+const progress = ref(''), page = ref(1), pageSize = ref(12)
+const models = reactive(new Map<string,Map<string,Entry>>()), fetching = new Map<string,Promise<Entry[]>>()
+function deviceModel(id: string): Promise<Entry[]> {
+  if (models.has(id)) return Promise.resolve([...models.get(id)!.values()])
+  const cached = fetching.get(id)
+  if (cached) return cached
+  const next = props.api.model(id).then(data => { models.set(id,new Map(data.map(p => [p.id,p]))); return data }).finally(() => fetching.delete(id))
+  fetching.set(id,next); return next
 }
-function reasonText(row: Draft, reason?: string) {
-  if (reason === 'missing') return t('GatewayBatch.reason.missing', {fields: missingFields(row).join(', ')})
-  return reason ? t('GatewayBatch.reason.' + reason) : ''
+const attr = (r: Item) => r.data.propertyName || models.get(r.data.deviceId)?.get(r.data.propertyId)?.name || r.data.propertyId || t('GatewayBatch.pickAttribute')
+const catalog = {device:reactive(new Map<string, Entry>()),collector:reactive(new Map<string,Entry>()),point:reactive(new Map<string,Entry>())}
+const deviceName = (r: Item) => (r.data.deviceId === props.locked && props.lockedName) || catalog.device.get(r.data.deviceId)?.name || r.data.deviceName || r.data.deviceId
+function pointLabel(r: Item) { return r.result?.pointName || catalog.point.get(r.data.pointId || '')?.name || r.data.pointName || r.data.pointKey || r.data.pointId || '' }
+function rowSource(r: Item): Entry | undefined {
+  const id = r.data.collectorId
+  return id ? catalog.collector.get(id) || {id,name:r.data.collectorName || id} : undefined
 }
-const keyOf=(row:Draft)=>JSON.stringify([row.deviceId,row.propertyId])
-let disposed = false
-onBeforeUnmount(() => { disposed = true })
-async function run(apply: boolean, corrected?: Item){
-  const entries=statusRows.value
-  if(!apply && !corrected){
-    const seen=new Set<string>(), duplicate=new Set<string>()
-    for(const {row} of entries){const key=keyOf(row); if(seen.has(key)) duplicate.add(key); seen.add(key)}
-    for(const entry of entries){
-      const r=entry.row
-      const reason=missingFields(r).length ? 'missing'
-        : props.locked && r.deviceId!==props.locked ? 'differentDevice' : duplicate.has(keyOf(r)) ? 'duplicate' : ''
-      if(reason) entry.result={status:'invalid',reason}
+function fileSource(r:Item) {
+  const pointId = r.result?.pointId || r.data.pointId
+  if (r.data.collectorId && pointId) return {collectorId:r.data.collectorId, pointId, collectorName:rowSource(r)?.name, pointName:pointLabel(r)}
+}
+const attributeFields = {propertyName: attr, propertyId: (r: Item) => r.data.propertyId}
+const { fields, draft: filterDraft, match, apply: applyFilter, clear: clearFilter } = useLocalMappingFilter<Item>({
+  ...attributeFields, deviceName, deviceId: r => r.data.deviceId,
+  pointName: pointLabel, pointKey: r => r.data.pointKey, pointId: r => r.result?.pointId || r.data.pointId,
+})
+const visible = computed(() => match.value ? items.value.filter(match.value) : items.value)
+const shown = computed(() => visible.value.slice((page.value - 1)*pageSize.value, page.value*pageSize.value))
+const tableParams = shallowRef({})
+watch(visible, () => { tableParams.value = {} })
+const columns = computed(() => [
+  {key:'selected',width:44,align:'center',scopedSlots:true},
+  {key:'attribute',title:t('GatewayBatch.attribute'),scopedSlots:true},
+  {key:'point',title:t('GatewayBatch.dataPoint'),scopedSlots:true},
+])
+let revealRow: number | undefined
+async function queryPreview(query:TableQuery) {
+  pageSize.value=query.pageSize
+  const pageIndex=revealRow===undefined ? query.pageIndex : Math.floor(revealRow/query.pageSize)
+  revealRow=undefined; page.value=pageIndex+1
+  return tablePage(shown.value,visible.value.length,{...query,pageIndex})
+}
+// 只为当前页批量取显示名称，导入几万行也不逐行查询设备或点位。
+const ids = (values: (string | undefined)[]) => [...new Set(values.filter((v): v is string => !!v))]
+const pageIds = computed(() => ({
+  device: props.locked ? [] : ids(shown.value.map(r => r.data.deviceId)),
+  collector: ids(shown.value.flatMap(r => [r.data.collectorId, r.result?.oldCollectorId])),
+  point: ids(shown.value.flatMap(r => [r.result?.oldPointId, !r.result?.pointName ? r.data.pointId : undefined])),
+}))
+let labelVersion = 0
+watch(() => JSON.stringify(pageIds.value), async () => {
+  const current = ++labelVersion
+  try { await Promise.all((['device','collector','point'] as const).map(async kind => {
+    const missing = pageIds.value[kind].filter(id => !catalog[kind].has(id))
+    if (!missing.length) return
+    const {data} = await props.api.page(kind,pageQuery(kind,kind === 'point' ? '' : props.gatewayId,0,missing.length,{ids:missing}))
+    if (current === labelVersion) data.forEach(entry => catalog[kind].set(entry.id,entry))
+  }))
+    if (!props.locked && current === labelVersion) {
+      const devices = pageIds.value.device.filter(id => catalog.device.has(id) && !models.has(id))
+      for (let i=0; i<devices.length && current === labelVersion; i+=3) await Promise.all(devices.slice(i,i+3).map(deviceModel))
     }
+  } catch (e) { if (current === labelVersion) message.error(errorText(e,t('GatewayBatch.networkError'))) }
+}, {immediate:true})
+const selected = computed(() => items.value.filter(r => r.checked)), replacements = computed(() => selected.value.filter(r => r.result?.status === 'conflict').length)
+const writable = (r: Item) => r.result?.status === 'new' || r.result?.status === 'conflict'
+const eligible = (r: Item) => writable(r) || r.duplicate && !r.result
+const selectable = computed(() => visible.value.filter(r => r.result?.status === 'new' && !r.duplicate))
+const allChecked = computed(() => !!selectable.value.length && selectable.value.every(r => r.checked))
+const someChecked = computed(() => selectable.value.some(r => r.checked))
+function toggleAll(on: boolean) {
+  for (const r of selectable.value) { r.checked = on; r.preference = on }
+}
+const sameTarget = (r: Item) => JSON.stringify([r.data.deviceId,r.data.propertyId])
+function indexTargets() {
+  const counts = new Map<string,number>()
+  for (const r of items.value) { const k = sameTarget(r); counts.set(k,(counts.get(k) || 0) + 1) }
+  for (const r of items.value) {
+    r.duplicate = !!r.data.deviceId && !!r.data.propertyId && counts.get(sameTarget(r))! > 1
+    if (r.duplicate && r.preference !== true) r.checked = false
   }
-  const candidates=corrected ? [corrected] : entries.filter(({result})=>apply
-    ? result.status==='new' || (result.status==='conflict' && replace.value) : result.status==='pending')
-  working.value=true; emit('busy', true); progress.value=0; failure.value=''
-  const saved: Draft[] = []
+}
+function problem(r: Item) {
+  const reason = r.result?.reason
+  if (!reason) return ''
+  return t('GatewayBatch.reason.' + reason)
+}
+function rowHint(r: Item) {
+  if (problem(r)) return problem(r)
+  if (r.result?.status === 'conflict') {
+    const {oldCollectorId,oldPointId} = r.result
+    return t('GatewayBatch.willReplace', {point:[catalog.collector.get(oldCollectorId!)?.name || oldCollectorId, catalog.point.get(oldPointId!)?.name || oldPointId].filter(Boolean).join(' / ')})
+  }
+  if (r.duplicate && !r.checked) return t('GatewayBatch.duplicateChoice')
+  if (r.result?.status === 'unchanged' || r.result?.status === 'applied') return t('GatewayBatch.' + r.result.status)
+  return ''
+}
+function detail(r: Item) {
+  const from = rowSource(r)?.name
+  return [from, rowHint(r)].filter(Boolean).join(' · ')
+}
+function requestRow(r: Item, apply: boolean): Draft {
+  const {deviceId,propertyId,collectorId,pointId,pointKey,pointName} = r.data
+  return {deviceId,propertyId,collectorId,pointId: apply ? r.result?.pointId : pointId, pointKey,pointName,
+    ...(apply && r.result?.status === 'conflict' ? {expectedPointId:r.result.oldPointId, expectedCollectorId:r.result.oldCollectorId} : {})}
+}
+let version = 0
+onBeforeUnmount(() => { version++; labelVersion++ })
+async function check(group: Item[], singleDuplicate = false) {
+  const current = ++version
+  checkingRow.value = singleDuplicate && group.length === 1 ? group[0].key : undefined
+  busy.value = true; error.value = ''
   try {
-    for(let i=0;i<candidates.length;i+=200){
-      if (disposed) return
-      const group=candidates.slice(i,i+200)
-      const rows=group.map(({row,result})=>{
-        const {line, ...binding}=row
-        return {...binding,pointId:apply?result.pointId:row.pointId,...(apply && result.status==='conflict'
-          ? {expectedPointId:result.oldPointId,expectedCollectorId:result.oldCollectorId} : {})}
-      })
-      const results=await props.api.batch(rows,apply)
-      if(results.length!==group.length) throw Error(t('GatewayBatch.incomplete'))
-      results.forEach((v,j)=>{group[j].result=v; if(v.status==='applied') saved.push({...group[j].row, pointId: v.pointId})})
-      progress.value=Math.round(100*Math.min(i+200,candidates.length)/candidates.length)
-      triggerRef(statusRows)
+    const candidates = group.filter(r => {
+      r.checked = false; r.result = undefined
+      const d = r.data, reason = props.locked && d.deviceId && props.locked !== d.deviceId ? 'differentDevice'
+        : !d.deviceId || !d.propertyId ? 'missingTarget' : !d.collectorId || !(d.pointId || d.pointKey || d.pointName) ? 'missingPoint' : ''
+      if (reason) r.result = {status:'invalid',reason}
+      return !reason && (!r.duplicate || singleDuplicate)
+    })
+    for (let start = 0; start < candidates.length; start += 200) {
+      if (candidates.length > 200) progress.value = t('GatewayBatch.checking',{n:start, total:candidates.length})
+      const batch = candidates.slice(start, start + 200)
+      const results = await props.api.batch(batch.map(r => requestRow(r,false)), false)
+      if (current !== version) return
+      if (results.length !== batch.length) throw Error(t('GatewayBatch.incomplete'))
+      batch.forEach((r,i) => { r.result = results[i]; r.checked = r.result.status === 'new' && (r.preference ?? !r.duplicate) })
     }
-    ready.value=true; if (apply) replace.value=false
-  } catch(err) {
-    failure.value=t('GatewayBatch.interrupted')+' '+(err instanceof Error?err.message:''); ready.value=false
-  } finally {
-    working.value=false; triggerRef(statusRows); if (!disposed) { emit('busy', false); if(saved.length) emit('saved', saved) }
+    return true
+  } catch (e) { if (current === version) error.value = errorText(e,t('GatewayBatch.networkError')) }
+  finally { if (current === version) { busy.value = false; checkingRow.value = undefined; progress.value = '' } }
+}
+async function toggle(r: Item, on: boolean) {
+  if (on && r.duplicate) {
+    const firstCheck = !r.result
+    if (firstCheck) await check([r],true)
+    // 首次查出已有来源时，先展示原点位，不能把选重复行当成同意覆盖。
+    if (!writable(r) || firstCheck && r.result?.status !== 'new') return
+    for (const other of items.value) if (other.key !== r.key && sameTarget(other) === sameTarget(r)) { other.checked = false; other.preference = false }
   }
+  r.checked = on; r.preference = on
 }
-function correct(position: number, point: Entry, collector: Entry) {
-  const entry = statusRows.value[position]
-  entry.row = {...entry.row, collectorId: collector.id, pointId: point.id, pointName: point.name, pointKey: undefined}
-  entry.collector = collector; entry.result = {status: 'pending'}; replace.value = false
-  if (props.source) emit('corrected', entry.row.propertyId, point, collector)
-  run(false, entry)
+async function pickPoint(r: Item, p: Entry, c: Entry) {
+  // 手动换点已表达选择意图；只有预览时看到的旧来源仍相同，才预选替换。
+  const prior = r.result?.status === 'unchanged' ? [r.data.collectorId,r.result.pointId]
+    : r.result?.status === 'conflict' ? [r.result.oldCollectorId,r.result.oldPointId] : undefined
+  Object.assign(r.data,{pointId:p.id, pointKey:undefined, pointName:p.name, collectorId:c.id, collectorName:c.name})
+  r.preference = undefined
+  await check([r], true)
+  if (r.result?.status === 'new' || (prior && r.result?.status === 'conflict' && prior[0] === r.result.oldCollectorId && prior[1] === r.result.oldPointId)) await toggle(r,true)
 }
-function retry(){
-  for(const entry of statusRows.value){
-    if(entry.result.status!=='applied') entry.result={status:'pending'}
-  }
-  replace.value=false; run(false)
+function retry() {
+  for (const r of items.value) if (r.result?.status === 'conflict') r.preference = false
+  check(items.value.filter(r => r.result?.status !== 'applied'))
 }
-async function download(){
-  const rows=visible.value.map(({row:r,result:v,index})=>[String(index),r.collectorId,v.pointId||r.pointId||'',r.pointKey||'',
-    v.pointName||r.pointName||'',r.deviceId,r.propertyId,t('GatewayBatch.'+v.status),reasonText(r, v.reason)])
-  try { await sheet(t('GatewayBatch.result'),['row','collectorId','pointId','pointKey','pointName','deviceId','propertyId','status','reason'],rows) }
-  catch(err){ failure.value=String(err) }
+async function save() {
+  const rows = selected.value.slice(); let saved = 0, skipped = 0, firstSkipped = 0
+  saving.value = busy.value = true; error.value = ''
+  try {
+    for (let i=0; i<rows.length; i+=200) {
+      const batch = rows.slice(i,i+200), results = await props.api.batch(batch.map(r => requestRow(r,true)),true)
+      if (results.length !== batch.length) throw Error(t('GatewayBatch.incomplete'))
+      results.forEach((result,j) => {
+        const r = batch[j]; r.result = result; r.checked = false; r.preference = undefined
+        if (result.status === 'applied' || result.status === 'unchanged') saved++; else { if (!skipped) firstSkipped = r.key; skipped++ }
+      })
+    }
+    if (skipped) { clearFilter(); revealRow=firstSkipped; tableParams.value={}; message.warning(t('GatewayBatch.partial',{saved, n:skipped})) }
+    else { message.success(t('GatewayBatch.savedCount',{n:saved})); emit('close',true) }
+  } catch (e) { error.value = t('GatewayBatch.interrupted') + ' ' + errorText(e,t('GatewayBatch.networkError')) }
+  finally { saving.value = busy.value = false; emit('saved') }
 }
-onMounted(()=>run(false))
+const editing = ref<Item>(), editDevice = ref<Entry>(), editProperty = ref<string>(), editProperties = shallowRef<Entry[]>([]), fetchingModel = ref(false)
+const editOptions = computed(() => editProperties.value.map(p => ({value:p.id,label:`${p.name} (${p.id})`})))
+const filterProperty = (input: string, option?: {label?: unknown}) => String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+let modelVersion = 0
+async function setEditDevice(d?: Entry) {
+  const current = ++modelVersion
+  editDevice.value = d; editProperty.value = undefined; editProperties.value = []; fetchingModel.value = !!d
+  if (!d) return
+  try { const model = d.id === props.locked ? props.properties : await deviceModel(d.id); if (current === modelVersion) editProperties.value = model }
+  catch (e) { if (current === modelVersion) message.error(errorText(e,t('GatewayBatch.networkError'))) }
+  finally { if (current === modelVersion) fetchingModel.value = false }
+}
+async function edit(r: Item) {
+  editing.value = r
+  const id = props.locked || r.data.deviceId
+  await setEditDevice(props.locked ? {id,name:id} : catalog.device.get(id))
+  if (editing.value?.key === r.key && editProperties.value.some(p => p.id === r.data.propertyId)) editProperty.value = r.data.propertyId
+}
+function useTarget() {
+  const r = editing.value!, d = editDevice.value!, p = editProperties.value.find(p => p.id === editProperty.value)!
+  const previous = sameTarget(r)
+  Object.assign(r.data,{deviceId:d.id, deviceName:d.name, propertyId:p.id, propertyName:p.name})
+  r.preference = undefined; editing.value = undefined; indexTargets()
+  check(items.value.filter(item => sameTarget(item) === previous || sameTarget(item) === sameTarget(r)))
+}
+async function download() {
+  try { await sheet(t('GatewayBatch.result'), ['row','collectorId','pointId','pointKey','pointName','deviceId','propertyId','selected','result'], items.value.map(r => [String(r.data.line || r.key+1),r.data.collectorId,r.result?.pointId || r.data.pointId || '',r.data.pointKey || '',r.result?.pointName || r.data.pointName || '',r.data.deviceId,r.data.propertyId,r.checked ? t('GatewayBatch.selected') : '',rowHint(r)])) }
+  catch (e) { message.error(errorText(e,t('GatewayBatch.networkError'))) }
+}
+onMounted(() => { indexTargets(); check(items.value) })
 </script>
 <style scoped>
-.preview-body { display: grid; gap: 16px; min-width: 0; }
-.preview-toolbar, .preview-footer { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
-.preview-footer > :last-child { margin-inline-start: auto; }
-.match-hint { display:flex; align-items:baseline; gap:8px; color:var(--ant-color-text-secondary, #595959); }
-.match-hint .anticon { color:var(--ant-color-primary, #1677ff); }
-.muted { color:var(--ant-color-text-secondary, #595959); }
-.preview-body small { display: block; margin-top: 3px; font-size: 12px; color: var(--ant-color-text-secondary, #595959); overflow-wrap: anywhere; }
-.pager { justify-self: end; }
+.choices, .target-form, .target-form label { display: grid; gap: 10px; min-width: 0; }
+.choices { padding-top: 4px; }
+.choices .catalog-field { width:100%; }
+.list-tools, .actions, .cell-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.list-tools { justify-content: space-between; flex-wrap: wrap; min-height: 24px; }
+.list-tools .secondary { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.preview-search { flex: 1 1 18rem; min-width: 0; }
+.point-cell { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; }
+.point-info { min-width:0; }
+.point-info .name { display:block; }
+.cell-line .name, .point-info .name, .choices small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cell-line :deep(.ant-btn) { flex: none; }
+.choices small { display: block; min-height: 16px; font-size: 12px; }
+.secondary, .choices small { color: var(--ant-color-text-secondary, #667085); }
+.choices .warning, .replace-count { color: var(--ant-color-warning-text, #925400); }
+.table-frame { height:auto; min-width:0; }
+.choices :deep(.ant-table-tbody > tr > td) { padding-block: 6px; }
+.choices :deep(.ant-table-row) { height: 54px; }
+.edit-target { padding-inline: 3px; }
+.actions { justify-content: flex-end; flex-wrap: wrap; }
+.actions :deep(.ant-btn + .ant-btn) { margin-inline-start: 0; }
+.summary { display:flex; align-items:center; gap:6px; margin-inline-end:auto; min-width:0; }
+.mobile-label { display:none; }
+.target-form .ant-select { width: 100%; }
+@media (max-width: 600px) {
+  .actions { flex-wrap:nowrap; gap:4px; }
+  .summary .ant-btn { padding-inline:4px; }
+  .summary .export-label { display:none; }
+  .replace-count { font-size:12px; }
+  .mobile-label { display:inline; }
+  .table-frame :deep(table), .table-frame :deep(thead), .table-frame :deep(tbody) { display:block; }
+  .table-frame :deep(colgroup) { display:none; }
+  .table-frame :deep(thead tr), .table-frame :deep(.ant-table-row) { display:grid; grid-template-columns:32px minmax(0,1fr); height:auto; }
+  .table-frame :deep(thead th:nth-child(3)) { display:none; }
+  .table-frame :deep(.ant-table-row > td:first-child) { grid-row:span 2; align-content:center; }
+  .table-frame :deep(.ant-table-row > td:nth-child(2)) { border-bottom:0; padding-bottom:0; }
+  .table-frame :deep(.ant-table-row > td:nth-child(3)) { padding-top:2px; }
+  .point-info small { white-space:normal; line-height:16px; }
+  .table-frame :deep(.ant-table-placeholder > td) { display:block; }
+}
 </style>
