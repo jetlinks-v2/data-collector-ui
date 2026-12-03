@@ -134,9 +134,10 @@ onMounted(() => load(0));
 onBeforeUnmount(() => { version++; });
 </script>
 <style scoped>
-.device-trigger { display:flex; align-items:center; gap:10px; width:100%; height:32px; padding-inline:10px; text-align:start; font-size:15px; font-weight:500; }
+.device-trigger { display:flex; align-items:center; gap:8px; width:100%; height:32px; padding-inline:10px; text-align:start; font-size:14px; font-weight:500; }
 .device-trigger-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.device-trigger > .anticon { color:var(--ant-color-text-quaternary,#bfbfbf); font-size:12px; }
+.device-trigger :deep(.ant-badge-status-text) { font-size:12px; font-weight:400; }
+.device-trigger > .anticon { flex:none; color:var(--ant-color-text-quaternary,#bfbfbf); font-size:12px; }
 .device-directory { display:grid; align-content:start; gap:10px; width:min(24rem,calc(100vw - 48px)); min-width:0; }
 .directory-heading,.device-line,.directory-columns { display:flex; align-items:center; gap:8px; min-width:0; }
 .directory-heading { min-height:24px; }

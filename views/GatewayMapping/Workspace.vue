@@ -2,15 +2,17 @@
   <section class="mapping-workspace" :class="{'has-pending':reviewing}" :style="tableHost ? {'--mapping-table-top': `${Math.max(0, tableTop)}px`} : undefined">
     <div class="mapping-layout">
       <header class="mapping-context">
-        <div v-if="!device" class="context-field target-field">
-          <span class="context-label">{{ t('GatewayBatch.targetDevice') }}</span>
-          <DeviceDirectory :key="gatewayId" :api="api" :gateway-id="gatewayId" :value="selectedDevice" :disabled="unbinding"
-            @select="d => selectedDevice = d" @loading="v => directoryLoading = v" />
-        </div>
-        <AIcon v-if="!device" class="context-link" type="LinkOutlined" />
-        <div class="context-field source-field">
-          <span class="context-label">{{ t('GatewayBatch.sourceCollector') }}</span>
-          <CatalogField :key="gatewayId" :value="currentCollector" :bordered="false" kind="collector" :api="api" :gateway-id="gatewayId" :placeholder="t('GatewayBatch.pickCollector')" :disabled="!activeDevice" @update:value="chooseCollector" />
+        <div class="context-selectors" :class="{'single-source':device}">
+          <div v-if="!device" class="context-field target-field">
+            <span class="context-label">{{ t('GatewayBatch.device') }}</span>
+            <DeviceDirectory :key="gatewayId" :api="api" :gateway-id="gatewayId" :value="selectedDevice" :disabled="unbinding"
+              @select="d => selectedDevice = d" @loading="v => directoryLoading = v" />
+          </div>
+          <AIcon v-if="!device" class="context-link" type="LinkOutlined" />
+          <div class="context-field source-field">
+            <span class="context-label">{{ t('GatewayBatch.collector') }}</span>
+            <CatalogField :key="gatewayId" :value="currentCollector" :bordered="false" kind="collector" :api="api" :gateway-id="gatewayId" :placeholder="t('GatewayBatch.pickCollector')" :disabled="!activeDevice" @update:value="chooseCollector" />
+          </div>
         </div>
         <a-tooltip :title="t('GatewayBatch.editBindingsHint')">
           <a-button class="match-action" :type="reviewing ? 'default' : 'primary'" :disabled="!currentCollector || !modelReady || loading || savingLinks || unbinding" :loading="matching" @click="matchPoints"><template #icon><AIcon type="ThunderboltOutlined" /></template>{{ t('GatewayBatch.matchPoints') }}</a-button>
@@ -108,11 +110,12 @@
           <template #hint>
             <div class="pending-summary">
               <span>{{ drafts.size ? t('GatewayBatch.pendingChanges', {bindings:drafts.size - newCount, added:newCount}) : t('GatewayBatch.selectNewHint') }}</span>
-              <a-button v-if="newRows.length > size" type="link" size="small" :disabled="savingLinks || matching || !canCreate" @click="selectNewRows(newRows, true)">{{ t('GatewayBatch.selectNewProperties') }}</a-button>
+              <a-button v-if="newRows.length && reviewFilter !== 'new'" type="link" size="small" :disabled="savingLinks || matching" @click="reviewFilter='new'"><template #icon><AIcon type="PlusOutlined" /></template>{{ t('GatewayBatch.newCount', {n:newRows.length}) }}</a-button>
+              <a-button v-else-if="newRows.length" type="link" size="small" :disabled="savingLinks || matching || !canCreate" @click="selectNewRows(newRows, true)">{{ t('GatewayBatch.selectNewProperties') }}</a-button>
             </div>
           </template>
           <a-button :disabled="savingLinks" @click="clearDrafts">{{ t('GatewayBatch.clearCandidates') }}</a-button>
-          <a-button type="primary" :disabled="!drafts.size || matching || unbinding || !!newCount && !canCreate" :loading="savingLinks" @click="saveDrafts">{{ t('GatewayBatch.saveBindings', {n:drafts.size}) }}</a-button>
+          <a-button type="primary" :disabled="!drafts.size || matching || unbinding || !!newCount && !canCreate" :loading="savingLinks" @click="saveDrafts">{{ newCount ? t('GatewayBatch.createAndBind') : t('GatewayBatch.saveBindings', {n:drafts.size}) }}</a-button>
         </StickyActionBar>
       </section>
       <a-empty v-else-if="!directoryLoading" class="mapping-empty" :image="Empty.PRESENTED_IMAGE_SIMPLE" :description="t('GatewayBatch.pickDevice')" />
@@ -923,13 +926,16 @@ async function importFile(file: File) {
 .mapping-workspace { container:mapping / inline-size; --mapping-gap:12px; --mapping-head-height:36px; --mapping-pane-height:clamp(15rem,calc(100dvh - var(--mapping-table-top,23rem) - 2rem - var(--mapping-footer-height,0px)),100dvh); min-width:0; padding-block:4px 12px; }
 .mapping-workspace.has-pending { --mapping-footer-height:56px; }
 .mapping-layout { display:grid; align-items:start; gap:12px; min-width:0; }
-.mapping-context { display:flex; align-items:center; gap:18px; padding-block:0 4px; }
-.context-field { display:grid; align-content:start; gap:2px; min-width:0; flex:0 1 20rem; }
-.context-field > :last-child { min-width:0; }
-.context-label { padding-inline:10px; font-size:12px; color:var(--ant-color-text-secondary,#667085); }
-.context-field :deep(.ant-select-selector) { padding-inline:10px; font-size:15px; font-weight:500; }
-.context-field :deep(.ant-select:not(.ant-select-disabled):hover) { background:var(--ant-color-fill-quaternary,#fafbfc); border-radius:6px; }
-.context-link { color:var(--ant-color-text-tertiary,#8793a1); font-size:14px; }
+.mapping-context { display:flex; align-items:center; gap:16px; padding-block:0 4px; }
+.context-selectors { display:flex; align-items:center; flex:0 1 52rem; min-width:0; gap:4px; padding:4px; border:1px solid var(--ant-color-border-secondary,#e8ebef); border-radius:8px; background:var(--ant-color-bg-container,#fff); }
+.context-selectors.single-source { flex-basis:26rem; }
+.context-field { display:flex; align-items:center; gap:4px; min-width:0; flex:1 1 0; border-radius:4px; }
+.context-field:hover { background:var(--ant-color-fill-quaternary,#fafbfc); }
+.context-field:focus-within { background:var(--ant-color-primary-bg,#e6f4ff); }
+.context-field > :last-child { flex:1; min-width:0; }
+.context-label { flex:none; padding-inline-start:8px; font-size:12px; white-space:nowrap; color:var(--ant-color-text-secondary,#667085); }
+.context-field :deep(.ant-select-selector) { font-size:14px; font-weight:500; }
+.context-link { flex:none; margin-inline:4px; color:var(--ant-color-text-tertiary,#8793a1); font-size:14px; }
 .match-action { margin-inline-start:auto; flex:none; }
 .match-filter { flex:none; padding:3px; background:var(--ant-color-fill-quaternary,#f5f7f9); }
 .connections { display:grid; align-content:start; gap:var(--mapping-gap); min-width:0; }
@@ -967,10 +973,13 @@ async function importFile(file: File) {
 .file-panel :deep(.ant-upload-drag) { padding:14px 8px; }
 @container mapping (max-width:48rem) {
   .mapping-context { flex-wrap:wrap; }
-  .context-field { flex:1 1 14rem; }
-  .context-link { display:none; }
+  .context-selectors { flex:1 1 28rem; }
 }
 @container mapping (max-width:36rem) {
+  .context-selectors { flex-wrap:wrap; }
+  .context-field { flex-basis:100%; }
+  .context-link { display:none; }
+  .target-field + .context-link + .source-field { border-top:1px solid var(--ant-color-border-secondary,#e8ebef); }
   .tools { align-items:flex-start; }
   .tools .search { flex-basis:100%; max-width:none; }
   .tools > .buttons { margin-inline-start:0; gap:4px; }
