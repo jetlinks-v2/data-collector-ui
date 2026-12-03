@@ -3,22 +3,14 @@
     <div class="mapping-layout">
       <header class="mapping-context">
         <div v-if="!device" class="context-field target-field">
-          <span class="context-label"><AIcon type="CloudOutlined" />{{ t('GatewayBatch.targetDevice') }}</span>
+          <span class="context-label">{{ t('GatewayBatch.targetDevice') }}</span>
           <DeviceDirectory :key="gatewayId" :api="api" :gateway-id="gatewayId" :value="selectedDevice" :disabled="unbinding"
             @select="d => selectedDevice = d" @loading="v => directoryLoading = v" />
         </div>
         <AIcon v-if="!device" class="context-link" type="LinkOutlined" />
         <div class="context-field source-field">
-          <span class="context-label"><AIcon type="DeploymentUnitOutlined" />{{ t('GatewayBatch.sourceCollector') }}</span>
+          <span class="context-label">{{ t('GatewayBatch.sourceCollector') }}</span>
           <CatalogField :key="gatewayId" :value="currentCollector" kind="collector" :api="api" :gateway-id="gatewayId" :placeholder="t('GatewayBatch.pickCollector')" :disabled="!activeDevice" @update:value="chooseCollector" />
-        </div>
-        <div class="context-actions">
-          <a-tooltip :title="t('GatewayBatch.editBindingsHint')">
-            <a-button :type="drafts.size ? 'default' : 'primary'" :disabled="!currentCollector || loading || savingLinks || unbinding || !filtered.length" :loading="matching" @click="matchPoints"><template #icon><AIcon type="ThunderboltOutlined" /></template>{{ t('GatewayBatch.matchPoints') }}</a-button>
-          </a-tooltip>
-          <a-tooltip v-if="api.addProperties" :title="!canCreate && activeDevice ? t('GatewayBatch.createInactiveHint') : t('GatewayBatch.createFields')">
-            <a-button :disabled="savingLinks || !modelReady || !canCreate" @click="creating = true"><template #icon><AIcon type="PlusOutlined" /></template>{{ t('GatewayBatch.addModel') }}</a-button>
-          </a-tooltip>
         </div>
       </header>
       <section v-if="activeDevice" class="connections">
@@ -35,7 +27,16 @@
             <a-button @click="clearSelection">{{ t('GatewayBatch.cancelSelection') }}</a-button>
           </div>
           <div v-else class="buttons">
-            <a-button type="text" :disabled="savingLinks || loading" @click="openFile"><template #icon><AIcon type="ImportOutlined" /></template>{{ t('GatewayBatch.excel') }}</a-button>
+            <a-tooltip :title="t('GatewayBatch.editBindingsHint')">
+              <a-button :type="drafts.size ? 'default' : 'primary'" :disabled="!currentCollector || loading || savingLinks || !filtered.length" :loading="matching" @click="matchPoints"><template #icon><AIcon type="ThunderboltOutlined" /></template>{{ t('GatewayBatch.matchPoints') }}</a-button>
+            </a-tooltip>
+            <a-dropdown :trigger="['click']">
+              <a-button :disabled="savingLinks || loading || matching">{{ t('GatewayBatch.batchActions') }}<AIcon type="DownOutlined" /></a-button>
+              <template #overlay><a-menu>
+                <a-menu-item v-if="api.addProperties" key="create" :disabled="!modelReady || !canCreate" :title="!canCreate ? t('GatewayBatch.createInactiveHint') : undefined" @click="creating = true"><AIcon type="PlusOutlined" /> {{ t('GatewayBatch.createFields') }}</a-menu-item>
+                <a-menu-item key="import" @click="openFile"><AIcon type="ImportOutlined" /> {{ t('GatewayBatch.excel') }}</a-menu-item>
+              </a-menu></template>
+            </a-dropdown>
             <a-tooltip v-if="!emptyDevice" :title="t('GatewayBatch.refresh')"><a-button :aria-label="t('GatewayBatch.refresh')" :loading="loading" @click="loadDevice"><template #icon><AIcon type="ReloadOutlined" /></template></a-button></a-tooltip>
           </div>
         </div>
@@ -779,12 +780,11 @@ async function importFile(file: File) {
 .mapping-workspace { container:mapping / inline-size; --mapping-gap:12px; --mapping-head-height:36px; --mapping-pane-height:clamp(15rem,calc(100dvh - var(--mapping-table-top,23rem) - 2rem - var(--mapping-footer-height,0px)),100dvh); min-width:0; padding-block:4px 12px; }
 .mapping-workspace.has-pending { --mapping-footer-height:56px; }
 .mapping-layout { display:grid; align-items:start; gap:16px; min-width:0; }
-.mapping-context { display:flex; align-items:flex-end; gap:12px; padding-bottom:16px; border-bottom:1px solid var(--ant-color-border-secondary,#e8ebef); }
-.context-field { display:grid; gap:6px; min-width:12rem; flex:0 1 19rem; }
-.target-field { flex-basis:23rem; min-width:14rem; }
-.context-label { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ant-color-text-secondary,#667085); }
-.context-link { align-self:flex-end; display:grid; place-items:center; height:32px; color:var(--ant-color-text-tertiary,#8793a1); }
-.context-actions { display:flex; gap:8px; margin-inline-start:auto; flex:none; }
+.mapping-context { display:flex; align-items:center; gap:16px; padding:12px 16px; border:1px solid var(--ant-color-border-secondary,#e8ebef); border-radius:8px; background:var(--ant-color-fill-quaternary,#fafbfc); }
+.context-field { display:flex; align-items:center; gap:12px; min-width:0; flex:1 1 0; }
+.context-field > :last-child { flex:1; min-width:0; }
+.context-label { flex:none; font-size:13px; font-weight:500; color:var(--ant-color-text-secondary,#667085); }
+.context-link { color:var(--ant-color-text-tertiary,#8793a1); font-size:14px; }
 .connections { display:grid; align-content:start; gap:var(--mapping-gap); min-width:0; }
 .mapping-results { min-width:0; }
 .mapping-results > .ant-alert { margin-bottom:var(--mapping-gap); }
@@ -813,9 +813,8 @@ async function importFile(file: File) {
 .file-panel :deep(.ant-upload-drag) { padding:14px 8px; }
 @container mapping (max-width:48rem) {
   .mapping-context { flex-wrap:wrap; }
-  .context-field { flex:1 1 14rem; min-width:0; }
+  .context-field { flex:1 1 18rem; }
   .context-link { display:none; }
-  .context-actions { margin-inline-start:0; }
 }
 @container mapping (max-width:36rem) {
   .tools { align-items:flex-start; }

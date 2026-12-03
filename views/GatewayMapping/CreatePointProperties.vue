@@ -4,10 +4,7 @@
       <ConditionFilter class="point-search" :fields="fields" :disabled="saving" :placeholder="t('GatewayBatch.search.point')" @change="filter => changeFilter(filter.terms)" />
       <div class="actions">
         <a-button v-if="total > size" type="link" size="small" :disabled="loading || saving" :loading="scanning" @click="selectScope">{{ t(terms.length ? 'GatewayBatch.selectFilteredFields' : 'GatewayBatch.selectCollectorFields') }}</a-button>
-        <span v-if="status || selected.size" role="status">{{ status || t('GatewayBatch.fieldsSelected',{n:selected.size}) }}</span>
         <a-button v-if="selected.size" type="link" size="small" :disabled="busy" @click="selected = new Map()">{{ t('GatewayBatch.clearFieldSelection') }}</a-button>
-        <a-button type="primary" :disabled="busy || !selected.size" :loading="submitting === 'create'" @click="submit('create')">{{ t('GatewayBatch.onlyCreate') }}</a-button>
-        <a-button :disabled="busy || !selected.size" :loading="submitting === 'bind'" @click="submit('bind')">{{ t('GatewayBatch.createAndBind') }}</a-button>
       </div>
     </div>
     <a-alert v-if="readError || actionError" type="error" show-icon :message="actionError || readError">
@@ -25,11 +22,12 @@
       <template #point="{row}"><strong :title="row.name">{{ row.name || row.id }}</strong><small :title="row.pointKey || row.id">{{ row.pointKey || row.id }}</small></template>
       <template #field="{row}">
         <template v-if="row.field">
-          <strong :title="row.field.name">{{ row.field.name }}</strong><small :title="row.field.id">{{ row.field.id }} · {{ row.field.valueType.type }}</small>
+          <strong :title="row.field.name">{{ row.field.name }}</strong><small :title="row.field.id">{{ row.field.id }}</small>
           <small v-if="taken(row) || pageFields.get(row.field.id) === null" class="reason">{{ t(taken(row) ? 'GatewayBatch.fieldIdSelected' : 'GatewayBatch.chooseOneField') }}</small>
         </template>
         <span v-else class="secondary">{{ unavailable(row) }}</span>
       </template>
+      <template #type="{row}"><a-tag v-if="row.field" class="type-tag">{{ row.field.valueType.type }}</a-tag><span v-else class="secondary">—</span></template>
       <template #emptyText><a-empty v-if="!loading && !readError" :image="Empty.PRESENTED_IMAGE_SIMPLE" :description="t(terms.length ? 'GatewayBatch.noPoints' : 'GatewayBatch.emptyCollectorPoints')" /></template>
     </j-pro-table>
   </section>
@@ -62,14 +60,17 @@ const tableRef = ref<{
 const loading = ref(false), scanning = ref(false), submitting = ref<'create' | 'bind'>(), status = ref(''), readError = ref(''), actionError = ref('');
 const busy = computed(() => loading.value || scanning.value || !!submitting.value || props.saving);
 const columns = computed(() => [
-    { key: 'select', width: 40, scopedSlots: true }, { key: 'point', title: t('GatewayBatch.edgePoint'), width: '42%', scopedSlots: true },
-    { key: 'field', title: t('GatewayBatch.propertyToCreate'), scopedSlots: true },
+    { key: 'select', width: 40, scopedSlots: true }, { key: 'point', title: t('GatewayBatch.sourcePoint'), scopedSlots: true },
+    { key: 'field', title: t('GatewayBatch.attribute'), scopedSlots: true },
+    { key: 'type', title: t('GatewayBatch.propertyType'), width: 100, scopedSlots: true },
 ]);
 interface Choice {
     pointId: string;
     field: DeviceProperty;
 }
 const selected = shallowRef(new Map<string, Choice>());
+const selectionCount = computed(() => selected.value.size);
+defineExpose({ selectionCount, busy, submitting, status, submit });
 function collectFields(map: Map<string, Choice | null>, items: PropertyRow[]) {
     for (const { id, field } of items)
         if (field) {
@@ -263,12 +264,15 @@ async function submit(mode: 'create' | 'bind') {
 }
 </script>
 <style scoped>
-.create-points { display:grid; gap:10px; min-width:0; }
+.create-points { display:grid; align-content:start; gap:12px; min-width:0; }
 .tools,.actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; min-width:0; }
 .tools { justify-content:space-between; min-height:32px; }
 .plan-table { min-width:0; height:auto; }
-.point-search { flex:1 1 16rem; max-width:34rem; min-width:0; }
-.secondary,.actions span[role=status],small { color:var(--ant-color-text-secondary,#58677a); }
+.point-search { flex:1 1 16rem; min-width:0; }
+.secondary,small { color:var(--ant-color-text-secondary,#667085); }
+.plan-table :deep(.ant-table.ant-table-small .ant-table-tbody > tr > td) { padding:10px 12px; }
+.plan-table :deep(.ant-table.ant-table-small .ant-table-thead > tr > th) { padding:8px 12px; }
+.type-tag { margin:0; color:var(--ant-color-text-secondary,#667085); background:var(--ant-color-fill-quaternary,#fafbfc); }
 strong,small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 strong { font-weight:500; }
 small { font-size:12px; }
