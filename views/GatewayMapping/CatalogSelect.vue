@@ -8,7 +8,7 @@
           :body-style="{padding:0}" :alert-show="false" :scroll="{x:false, y:'clamp(7rem,30dvh,18rem)'}">
           <template #point="{row}"><div class="point-title">
             <a-button type="link" size="small" :disabled="pending || !!saving || isCurrent(row)" :loading="saving === row.id" @click.stop="selectRow(row)">{{ row.name || row.id }}</a-button>
-            <a-tag v-if="isCurrent(row)">{{ t(inline ? 'GatewayBatch.fileSource' : 'GatewayBatch.connected') }}</a-tag>
+            <a-tag v-if="isCurrent(row)">{{ t(inline ? 'GatewayBatch.fileSource' : draft ? 'GatewayBatch.selectedPoint' : 'GatewayBatch.connected') }}</a-tag>
           </div><small v-if="!scope.collector" :title="row.id">{{ row.pointKey || row.id }}</small></template>
           <template #code="{row}"><span class="code" :title="row.id">{{ row.pointKey || row.id }}</span></template>
           <template #source="{row}"><strong :title="row.collectorId">{{ collectorLabels.get(row.collectorId) || row.collectorId }}</strong><small v-if="!scope.channel" :title="row.channelId">{{ channelLabels.get(row.channelId) || row.channelId }}</small></template>
@@ -17,8 +17,8 @@
       </MappingGuide>
       <footer class="picker-footer">
         <div class="decision" aria-live="polite">
-          <div v-if="current"><span>{{ t(inline ? 'GatewayBatch.fileSource' : 'GatewayBatch.currentSource') }}</span><strong :title="current.collectorId + ' / ' + current.pointId">{{ [current.collectorName || current.collectorId, current.pointName || current.pointId].join(' / ') }}</strong></div>
-          <span>{{ t(inline ? 'GatewayBatch.pickPreviewPoint' : 'GatewayBatch.pickLivePoint') }}</span>
+          <div v-if="current"><span>{{ t(inline ? 'GatewayBatch.fileSource' : draft ? 'GatewayBatch.selectedPoint' : 'GatewayBatch.currentSource') }}</span><strong :title="current.collectorId + ' / ' + current.pointId">{{ [current.collectorName || current.collectorId, current.pointName || current.pointId].join(' / ') }}</strong></div>
+          <span>{{ t(inline ? 'GatewayBatch.pickPreviewPoint' : draft ? 'GatewayBatch.pickDraftPoint' : 'GatewayBatch.pickLivePoint') }}</span>
         </div>
         <a-button @click="emit('close')">{{ t(inline ? 'GatewayBatch.backList' : 'GatewayBatch.closePicker') }}</a-button>
       </footer>
@@ -35,6 +35,7 @@ import MappingGuide from './MappingGuide.vue';
 import { catalogLabels, directoryEntries, errorText, pageQuery, tablePage, type TableQuery, type Adapter, type Entry, type SourceScope } from './model';
 const props = defineProps<{
     inline?: boolean;
+    draft?: boolean;
     api: Adapter;
     title: string;
     deviceId: string;
@@ -102,7 +103,7 @@ async function selectRow(row: Entry) {
         return;
     }
     const collector = scope.value.collector || collectors.value.find(c => c.id === row.collectorId) || { id: row.collectorId, name: row.collectorId, channelId: row.channelId };
-    // 文件内选点只更新预览行；正式连接才调用保存接口。
+    // 文件内选点更新预览行；其他入口由调用方决定暂存或保存。
     if (props.inline) {
         emit('update:value', row, collector);
         return;

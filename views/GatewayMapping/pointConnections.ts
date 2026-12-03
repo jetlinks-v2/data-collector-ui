@@ -13,7 +13,6 @@ export interface Connection {
     pointId: string;
     propertyId: string;
 }
-export type BindingApi = Pick<Adapter, 'page' | 'bindings' | 'batch'>;
 const validId = (id?: string) => !!id && /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(id);
 const suggestedId = (p: Entry) => validId(p.pointKey) ? p.pointKey! : 'pt_' + p.id.replace(/-/g, '_');
 export function pointPlanner(api: Pick<Adapter, 'bindings'>, device: string, collector: string, properties: Entry[], gatewayId: string) {
@@ -106,16 +105,6 @@ export function propertyPlanner(api: Pick<Adapter, 'bindings' | 'page' | 'points
         }
         return rows;
     };
-}
-// 跨页只保留每个目标的写入参数；多个点位匹配同一属性时，不替用户选一个。
-export function collectSuggestions(targets: Map<string, Connection | null>, rows: PointRow[]) {
-    for (const r of rows) {
-        if (!r.target) {
-            continue;
-        }
-        const id = r.target.id;
-        targets.set(id, !targets.has(id) && !r.hint ? { pointId: r.id, propertyId: id } : null);
-    }
 }
 export async function* pointPages(api: Pick<Adapter, 'page'>, collector: string, terms: ConditionFilterTerm[], pointConfig = false) {
     for (let page = 0;; page++) {
