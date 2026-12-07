@@ -19,5 +19,8 @@
   "homepage": "https://github.com/jetlinks-v2/data-collector-ui#readme",
   "dependencies": {
     "vue3-sfc-loader": "^0.9.5"
+  },
+  "scripts": {
+    "test:point-value": "node --test tests/pointValuePrecision.test.mjs"
   }
 }
