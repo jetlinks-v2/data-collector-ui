@@ -16,7 +16,7 @@
 </template>
 
 <script setup>
-import {wsClient} from "@jetlinks-web/core";
+import { collectorWsClient as wsClient } from '@jetlinks-web-core/services/collector';
 import { formatPointValue } from '@data-collector-ui/utils/pointValue';
 import dayjs from "dayjs";
 import ValueItem from "../components/ValueItem.vue";

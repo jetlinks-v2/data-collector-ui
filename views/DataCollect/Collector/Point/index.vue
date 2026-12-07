@@ -373,7 +373,7 @@ import ScanBacnet from './ScanBacnet/index.vue';
 import {colorMap, imgUrl} from '../data';
 import {cloneDeep, throttle} from 'lodash-es';
 import { formatPointData } from '@data-collector-ui/utils/pointValue';
-import { wsClient } from '@jetlinks-web/core';
+import { collectorWsClient as wsClient } from '@jetlinks-web-core/services/collector';
 import {map} from 'rxjs/operators';
 import dayjs from 'dayjs';
 import Import from './components/Import/index.vue';

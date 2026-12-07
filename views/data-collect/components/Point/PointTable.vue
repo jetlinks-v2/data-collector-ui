@@ -211,7 +211,7 @@ import {
 } from "@data-collector-ui/views/data-collect/data";
 import dayjs from "dayjs";
 import {cloneDeep, map} from "lodash-es";
-import {wsClient} from "@jetlinks-web/core";
+import { collectorWsClient as wsClient } from '@jetlinks-web-core/services/collector';
 import {throttle} from "lodash-es";
 import Save from "./Save/index.vue";
 import Detail from "./Detail/index.vue";
