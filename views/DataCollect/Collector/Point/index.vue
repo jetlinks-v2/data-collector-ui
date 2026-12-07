@@ -371,8 +371,9 @@ import SaveModBus from './Save/SaveModBus.vue';
 import Scan from './Scan/index.vue';
 import ScanBacnet from './ScanBacnet/index.vue';
 import {colorMap, imgUrl} from '../data';
-import {cloneDeep, isBoolean, isNumber, throttle} from 'lodash-es';
-import { wsClient } from '@jetlinks-web/core';
+import {cloneDeep, throttle} from 'lodash-es';
+import { formatPointData } from '@data-collector-ui/utils/pointValue';
+import { collectorWsClient as wsClient } from '@jetlinks-web-core/services/collector';
 import {map} from 'rxjs/operators';
 import dayjs from 'dayjs';
 import Import from './components/Import/index.vue';
@@ -694,24 +695,11 @@ const getAccessModes = (item: Partial<Record<string, any>>) => {
   return item?.accessModes?.map((i: any) => i?.value);
 };
 
-const getParseData = (item: any) => {
-  const {parseData, dataType} = propertyValue.value.get(item.id);
-  const data = isNumber(parseData) ? parseData || 0 : parseData;
-  const _data = `${data}(${dataType}) `;
-  return _data;
-};
-const getReadParseData = (item: any) => {
-  let _data = '--';
-  if (ReadIdMap.has(item.id)) {
-    const {parseData, dataType} = ReadIdMap.get(item.id);
-    if (isBoolean(parseData)) {
-      _data = `${parseData}(${dataType || '-'}) `;
-    } else {
-      _data = !!parseData ? `${parseData}(${dataType || '-'}) ` : '--';
-    }
-  }
-  return _data;
-};
+// 实时订阅和手动读取共用格式化规则，精确数字字符串不再转为 Number。
+const getParseData = (item: { id: string }) =>
+  formatPointData(propertyValue.value.get(item.id), '--');
+const getReadParseData = (item: { id: string }) =>
+  formatPointData(ReadIdMap.get(item.id), '--');
 
 const saveChange = (value: object) => {
   for (let key in visible) {

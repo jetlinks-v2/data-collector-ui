@@ -6,17 +6,18 @@
     </div>
     <div class="value-item">
       <div class="value-label">{{ $t('DataCollect.index.400152-11') }}</div>
-      <div class="value">{{ value.hex || '--' }}</div>
+      <div class="value">{{ formatPointValue(value.hex, '--') }}</div>
     </div>
     <div class="value-item">
       <div class="value-label">{{ $t('DataCollect.index.400152-12') }}</div>
-      <div class="value">{{ value.timestamp ? dayjs(value.timestamp).format('YYYY-MM-DD HH:mm:ss') : '--' }}</div>
+      <div class="value">{{ value.timestamp != null ? dayjs(value.timestamp).format('YYYY-MM-DD HH:mm:ss') : '--' }}</div>
     </div>
   </div>
 </template>
 
 <script setup>
-import {wsClient} from "@jetlinks-web/core";
+import { collectorWsClient as wsClient } from '@jetlinks-web-core/services/collector';
+import { formatPointValue } from '@data-collector-ui/utils/pointValue';
 import dayjs from "dayjs";
 import ValueItem from "../components/ValueItem.vue";
 import {useI18n} from "vue-i18n";
