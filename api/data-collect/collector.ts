@@ -1,4 +1,10 @@
 import { request } from '@jetlinks-web/core'
+import { parseJsonResponseWithPrecision } from '@/utils/json';
+import type { PointValueData } from '@data-collector-ui/utils/pointValue';
+import type { AxiosResponseRewrite } from '@jetlinks-web/types';
+
+// 在默认 JSON.parse 之前处理点位数值，避免后续展示读取到已经舍入的 Number。
+const pointValueResponse = { transformResponse: [parseJsonResponseWithPrecision] };
 
 export const queryCollector = (data: any) =>
     request.post(`/data-collect/collector/_query/no-paging?paging=false`, data);
@@ -21,7 +27,7 @@ export const remove = (id: string) =>
     request.remove(`/data-collect/collector/${id}`);
 
 export const queryPoint = (data: any) =>
-    request.post(`/data-collect/point/_query`, data);
+    request.post(`/data-collect/point/_query`, data, pointValueResponse);
 
 export const _validateField = (id: string, data?: any) =>
     request.get(`/data-collect/point/${id}/_validate`, data);
@@ -43,8 +49,8 @@ export const batchDeletePoint = (data: any) =>
 export const removePoint = (id: string) =>
     request.remove(`/data-collect/point/${id}`);
 
-export const readPoint = (collectorId: string, data: string[]) =>
-    request.post(`/data-collect/collector/${collectorId}/points/_read`, data);
+export const readPoint = (collectorId: string, data: string[]): Promise<AxiosResponseRewrite<PointValueData[]>> =>
+    request.post(`/data-collect/collector/${collectorId}/points/_read`, data, pointValueResponse);
 
 export const writePoint = (collectorId: string, data: string[]) =>
     request.post(`/data-collect/collector/${collectorId}/points/_write`, data);
