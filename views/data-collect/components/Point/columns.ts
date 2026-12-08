@@ -29,7 +29,7 @@ export const baseColumns = [
         dataIndex: 'runningState',
         key: 'runningState',
         scopedSlots: true,
-        width: 100,
+        width: 130,
     },
     {
         title: i18n.global.t('PointWorkspace.realtimeValue'),

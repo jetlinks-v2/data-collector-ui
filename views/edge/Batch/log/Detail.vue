@@ -84,7 +84,7 @@ const gatewayColumns = [
   {
     title: $t('log.Detail.389002-15'),
     dataIndex: 'status',
-    width: 120
+    width: 130
   },
 ]
 

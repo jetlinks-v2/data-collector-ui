@@ -229,7 +229,7 @@ const columns = [
         title: $t('NewResource.index.035355-4'),
         dataIndex: 'state',
         key: 'state',
-        width: 100,
+        width: 130,
         scopedSlots: true,
         search: {
             type: 'select',
