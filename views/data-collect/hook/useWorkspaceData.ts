@@ -113,7 +113,7 @@ export function useWorkspaceData() {
   }
   async function loadPointDetails() {
     const id=selectedPointId.value,current=collector.value
-    if(pointDetails.value?.id === id)return
+    if (pointDetails.value?.id === id) return
     cancelPointDetails()
     if(!id || !current || id.startsWith('_new:'))return
     const request=new AbortController()

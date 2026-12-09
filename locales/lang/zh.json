@@ -1,4 +1,9 @@
 {
+  "cloudReport.destination": "输出去向",
+  "cloudReport.pointHint": "将通过输出条件的点位数据上报云端。",
+  "collectorPointDraft.cancel": "取消新建",
+  "collectorPointDraft.hint": "填写点位信息后点击“应用”，才会创建点位。",
+  "cloudReport.title": "上报云端",
   "collectorPointLookup": {
     "title": "查找点位",
     "placeholder": "输入点位名称、标识或完整 ID",
@@ -249,6 +254,7 @@
     "empty": "添加一行、生成地址范围，或粘贴 Excel 开始编辑。",
     "automaticType": "自动解析",
     "pluginType": "未选类型",
+    "chooseCodec": "选择数据类型",
     "nameRequired": "请填写点位名称",
     "duplicateKey": "标识在此采集器内重复",
     "invalidInterval": "周期应为 0 至 2147483647 的整数毫秒",
@@ -262,6 +268,7 @@
     "remoteDeleted": "此点位已不存在，请还原此行后核对。",
     "fixErrors": "请先修正标记的行，再确认保存。",
     "saveIncomplete": "部分数据尚未确认保存，草稿已保留，请核对后重试。",
+    "deleteIncomplete": "部分点位未能删除，未完成的行已保留，可重新确认删除。",
     "generatedName": "点位 {index}",
     "invalidCodec": "无法识别数据类型，请从列表选择。",
     "field": {
@@ -293,7 +300,8 @@
     "sort": "排序",
     "filter": "筛选"
   },
-  "collectorPointView": {"raw": "原始字节", "noBytes": "未附字节", "noSample": "暂无样本"},
+  "collectorPointDelete": {"confirm": "确定删除选中的 {count} 个点位？此操作不可撤销。", "result": "已删除 {count}/{total} 个点位"},
+  "collectorPointView": {"raw": "原始字节", "noBytes": "未附字节", "noSample": "暂无样本", "parsed": "解析值", "last": "上次采集值", "detail": "报文明细"},
   "collectorValue": {
     "view": "展示方式",
     "value": "值",
@@ -2351,8 +2359,8 @@
   "GatewayBatch.newProperty": "可新增",
   "GatewayBatch.newPropertyPending": "待新增",
   "GatewayBatch.unmatchedPoint": "未匹配",
-  "GatewayBatch.cancelAdjustment": "取消调整",
   "GatewayBatch.adjustPoint": "调整",
+  "GatewayBatch.cancelAdjustment": "取消调整",
   "GatewayBatch.chooseNewProperty": "新增属性并绑定：{name}",
   "GatewayBatch.selectNewProperties": "全选可新增属性",
   "GatewayBatch.selectNewHint": "勾选未匹配点位，为设备新增属性并绑定",

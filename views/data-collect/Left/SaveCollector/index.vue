@@ -209,7 +209,7 @@ const handleOk = async (flag) => {
       ...omit(_copyData, defaultKeys),
       configuration: {
         ..._data.configuration,
-        template: pick(_copyData, defaultKeys)
+        template: { ...formData.configuration?.template, ...pick(_copyData, defaultKeys) }
       },
       circuitBreaker: {
         type: 'Ignore'

@@ -17,7 +17,7 @@ export function usePointPluginContext(model: CollectorObject, collector: Collect
     ? {provider:model.provider,properties:{configuration:cloneDeep(model.configuration || {})}} : undefined
   let disposed = false, metadataRevision = 0
   model.configuration ||= {}; model.managedConfiguration ||= {}; model.features ||= []
-  const template = { ...collector, ...cloneDeep(collector.configuration?.template || {}) }
+  const template = { ...collector, ...cloneDeep(collector.configuration?.template || {}), configuration: collector.configuration }
   provide('plugin-form', model)
   provide('point-form-collector', template)
   provide('point-collector-configuration', collector.managedConfiguration)
