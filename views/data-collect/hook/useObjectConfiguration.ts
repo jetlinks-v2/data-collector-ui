@@ -14,9 +14,18 @@ interface Options { kind: Exclude<EntityKind, 'point'>; value?: CollectorObject;
 const templateKeys = ['accessModes', 'features', 'interval', 'managedConfiguration']
 
 // 采集器运行配置与新点位模板分别持久化。
-export function collectorPayload(model: CollectorObject, managedConfiguration?: CollectorObject['managedConfiguration']) {
-  return { ...omit(model, templateKeys), managedConfiguration,
-    configuration: { ...model.configuration, template: { ...model.configuration.template, ...pick(model, templateKeys) } } }
+export function collectorPayload(
+  model: CollectorObject,
+  managedConfiguration?: CollectorObject['managedConfiguration']
+) {
+  return {
+    ...omit(model, templateKeys),
+    managedConfiguration,
+    configuration: {
+      ...model.configuration,
+      template: { ...model.configuration.template, ...pick(model, templateKeys) }
+    }
+  }
 }
 
 /** Host the existing plugin Vue form; dependent fields and validation stay with the plugin. */
@@ -91,14 +100,18 @@ export function useObjectConfiguration(props: Options, saved: (value: CollectorO
       const value = cloneDeep(model)
       // Enablement is owned by lifecycle actions, not the configuration draft's opening snapshot.
       const settings = omit(value, ['state', 'runningState'])
-      const payload = props.kind === 'collector' ? collectorPayload(settings, props.value?.managedConfiguration) : settings
+      const payload =
+        props.kind === 'collector' ? collectorPayload(settings, props.value?.managedConfiguration) : settings
       const response = props.kind === 'channel'
         ? value.id ? await updateChannel(value.id, payload) : await saveChannel(payload)
         : value.id ? await updateCollector(value.id, payload) : await saveCollector(payload)
       if (!response.success) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
       baseline.value = value
       onlyMessage(t('collectorWorkspace.saved'))
-      const entity = { ...payload, ...(response.result && typeof response.result === 'object' ? response.result : {}) } as CollectorObject
+      const entity = {
+        ...payload,
+        ...(response.result && typeof response.result === 'object' ? response.result : {})
+      } as CollectorObject
       saved(entity)
     } catch (cause) { if (cause instanceof Error) saveError.value = cause.message }
     finally { saving.value = false }

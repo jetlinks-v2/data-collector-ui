@@ -69,9 +69,12 @@ export function usePointBatchGrid(state: PointBatchEditorState) {
     if(column.plugin)pluginInput.value=cloneDeep(pointBatchColumnInput(row,column))
     else input.value=String(Object.prototype.hasOwnProperty.call(row.inputs || {},key)?row.inputs![key]:batchFieldValue(row,column.field!))
     initialValue=cloneDeep(column.plugin?pluginInput.value:input.value)
-    const options = key==='codec' || key==='byteLayout' || key==='accessModes' ? decoding.load(row.point) : undefined
-    focusRow(index);await options;await nextTick()
-    if(active.value?.key!==row.key || active.value.field!==key)return
+    const options =
+      key === 'codec' || key === 'byteLayout' || key === 'accessModes' ? decoding.load(row.point) : undefined
+    focusRow(index)
+    await options
+    await nextTick()
+    if (active.value?.key !== row.key || active.value.field !== key) return
     const cell = Array.from(viewport.value?.querySelectorAll<HTMLElement>('[data-row-key]') || []).find(element => element.dataset.rowKey === row.key)
     const target = Array.from(cell?.querySelectorAll<HTMLElement>('[data-batch-field]') || []).find(element => element.dataset.batchField === key)
     if (target && viewport.value && !['name','pointKey'].includes(key)) {

@@ -50,20 +50,25 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
   }
   function discardNew(id: string) {
     drafts.delete(id)
-    if(model.value?.id === id) {
+    if (model.value?.id === id) {
       // 先释放当前模型，切换选中点时不要把已取消的输入重新缓存。
-      model.value=undefined; baseline.value=undefined; error.value=''
+      model.value = undefined
+      baseline.value = undefined
+      error.value = ''
     }
   }
   async function apply(validate: () => Promise<unknown>) {
     const current = model.value
     if (!current || saving.value) return
-    error.value = ''; saving.value = true
+    error.value = ''
+    saving.value = true
     try {
       await validate()
       const payload = cloneDeep(current); delete (payload as PointRow).latest
       const creating = current.id.startsWith('_new:')
-      const response = creating ? await savePoint({ ...payload, id: undefined }) : await updatePoint(current.id, payload)
+      const response = creating
+        ? await savePoint({ ...payload, id: undefined })
+        : await updatePoint(current.id, payload)
       if (!response.success) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
       drafts.delete(current.id)
       if (model.value === current) baseline.value = cloneDeep(current)
@@ -78,7 +83,19 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
     const current = collector.value
     if (!current) return
     const template = cloneDeep(current.configuration?.template || {})
-    const value: PointRow = { ...template, id: `_new:${Date.now()}`, name: '', provider: current.provider, collectorId: current.id, channelId: current.channelId, configuration: template.configuration || {}, interval: template.interval ?? 1000, accessModes: template.accessModes || ['read'], features: template.features || [], managedConfiguration: template.managedConfiguration || {} }
+    const value: PointRow = {
+      ...template,
+      id: `_new:${Date.now()}`,
+      name: '',
+      provider: current.provider,
+      collectorId: current.id,
+      channelId: current.channelId,
+      configuration: template.configuration || {},
+      interval: template.interval ?? 1000,
+      accessModes: template.accessModes || ['read'],
+      features: template.features || [],
+      managedConfiguration: template.managedConfiguration || {}
+    }
     // A new draft is supplied by the workspace as the selected row; it never starts collection automatically.
     return value
   }
@@ -86,5 +103,18 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
   window.addEventListener('beforeunload', preventLoss)
   onBeforeUnmount(() => window.removeEventListener('beforeunload', preventLoss))
   const hasPointDraft = (id: string) => drafts.has(id) || (model.value?.id === id && dirty.value)
-  return { model, dirty, hasChanges, hasCurrentChanges, hasPointDraft, saving, error, revision, restore, discardNew, apply, add }
+  return {
+    model,
+    dirty,
+    hasChanges,
+    hasCurrentChanges,
+    hasPointDraft,
+    saving,
+    error,
+    revision,
+    restore,
+    discardNew,
+    apply,
+    add
+  }
 }

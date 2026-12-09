@@ -17,7 +17,9 @@ function load(name, mocks) {
   return module.exports
 }
 
-const { batchTargets, pointBatchQuery, savedPointIds } = load('utils/workspaceList', { '../types/workspace': workspace })
+const { batchTargets, pointBatchQuery, savedPointIds } = load('utils/workspaceList', {
+  '../types/workspace': workspace
+})
 
 function environment() {
   const previous = globalThis.window, events = new Map(), calls = [], saved = []
@@ -28,7 +30,7 @@ function environment() {
     vue: { ...vue, onBeforeUnmount: vue.onScopeDispose }, 'vue-i18n': translations, 'lodash-es': lodash,
     '@jetlinks-web/utils': { onlyMessage() {} }, '../../../api/data-collect/collector': api,
     '../../../types/workspace': { accessValues, stateValue },
-    '../../../utils/processingDraft': { processingPending },
+    '../../../utils/processingDraft': { processingPending }
   })
   const { useWorkspaceActions } = load('views/data-collect/hook/useWorkspaceActions', {
     'vue-i18n': translations, '../../../api/data-collect/collector': api,
@@ -36,12 +38,28 @@ function environment() {
   })
   const points = new Map(['a', 'b'].map(owner => [owner, { id: `${owner}:point`, collectorId: owner, name: `Point ${owner}`, provider: 'example', configuration: {}, state: 'disabled', accessModes: ['read'] }]))
   const collector = vue.ref({ id: 'a' }), point = vue.ref(points.get('a')), directory = vue.ref([points.get('a')])
-  const data = { loadPoints: async () => {}, collector, points: directory, filteredPoints: directory, trialState: vue.ref({ running: false }), pointSort: vue.ref('name'), pointState: vue.ref(''), pointSearch: vue.ref('') }
+  const data = {
+    loadPoints: async () => {},
+    collector,
+    points: directory,
+    filteredPoints: directory,
+    trialState: vue.ref({ running: false }),
+    pointSort: vue.ref('name'),
+    pointState: vue.ref(''),
+    pointSearch: vue.ref('')
+  }
   const scope = vue.effectScope()
   const draft = scope.run(() => usePointDraft(point, collector, async (oldId,value) => {saved.push({oldId,value})}))
   const batch = scope.run(() => useWorkspaceActions(data, draft.hasCurrentChanges))
   return {
-    draft, batch, point, collector, events, calls, api, saved,
+    draft,
+    batch,
+    point,
+    collector,
+    events,
+    calls,
+    api,
+    saved,
     async select(owner, editing = true) {
       collector.value = { id: owner }; directory.value = [points.get(owner)]
       point.value = editing ? points.get(owner) : undefined
@@ -52,16 +70,18 @@ function environment() {
 }
 
 test('only a newly created point receives the collector output destination', () => {
-  const state=environment()
+  const state = environment()
   try {
-    const config={outputHandler:'edgeCollectorDataHandler'}
-    state.collector.value.configuration={host:'collector.local',template:{configuration:config}}
-    const created=state.draft.add()
-    assert.deepEqual(created.configuration,config)
-    assert.deepEqual(state.draft.model.value.configuration,{})
+    const config = { outputHandler: 'edgeCollectorDataHandler' }
+    state.collector.value.configuration = { host: 'collector.local', template: { configuration: config } }
+    const created = state.draft.add()
+    assert.deepEqual(created.configuration, config)
+    assert.deepEqual(state.draft.model.value.configuration, {})
     delete created.configuration.outputHandler
-    assert.equal(config.outputHandler,'edgeCollectorDataHandler')
-  } finally {state.close()}
+    assert.equal(config.outputHandler, 'edgeCollectorDataHandler')
+  } finally {
+    state.close()
+  }
 })
 
 test('another collector draft does not block batch editing, while page exit still protects it', async () => {
@@ -92,13 +112,13 @@ test('save completion carries the edited row for count-only updates and the serv
   try {
     state.api.updatePoint=async()=>({success:true,result:1})
     state.draft.model.value.name='Saved point'
-    state.draft.model.value.configuration={address:42,outputHandler:'edgeCollectorDataHandler'}
-    state.draft.model.value.features=['storageData']
+    state.draft.model.value.configuration = { address: 42, outputHandler: 'edgeCollectorDataHandler' }
+    state.draft.model.value.features = ['storageData']
     await state.draft.apply(async()=>{})
     assert.equal(state.saved[0].value.id,'a:point')
     assert.equal(state.saved[0].value.name,'Saved point')
-    assert.deepEqual(state.saved[0].value.configuration,{address:42,outputHandler:'edgeCollectorDataHandler'})
-    assert.deepEqual(state.calls[0].payload.features,['storageData'])
+    assert.deepEqual(state.saved[0].value.configuration, { address: 42, outputHandler: 'edgeCollectorDataHandler' })
+    assert.deepEqual(state.calls[0].payload.features, ['storageData'])
     state.point.value={...state.point.value,id:'_new:test'};await vue.nextTick()
     state.api.savePoint=async()=>({success:true,result:{id:'assigned-id'}})
     await state.draft.apply(async()=>{})

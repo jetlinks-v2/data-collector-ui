@@ -82,8 +82,36 @@ const props = defineProps<{ model: CollectorObject; capabilities?: PointCapabili
 const { t } = useI18n()
 const signalMenuOpen=ref(false),cleaningMenuOpen=ref(false)
 const signalDocumentation=useProcessorDocumentation(()=>'signal',()=>props.model.managedConfiguration?.processor?.configuration?.algorithm,()=>signalMenuOpen.value || cleaningMenuOpen.value || !!props.model.managedConfiguration?.processor?.enabled || !!(props.model.managedConfiguration?.outlier?.enabled && props.model.managedConfiguration?.outlier?.provider === 'signal'))
-const { managed, groups, visibleGroups, enabled, add, remove, signalAlgorithm, signalOptions, pushMode, pushModes, storageValues, storageOptions, cleaningAction, cleaningOptions, conversionModes, simpleConversion, changeConversionMode, formulas,writeFormula,writable, alarm, errors, validate } = useProcessingRules(() => props.model, () => props.capabilities || {},algorithm=>signalDocumentation.catalog.value[algorithm]?.inputTypes,
-  moduleRegistry.hasModule('edge-basic-ui') ? (props.pointDefaults ? 'template' : 'point') : undefined)
+const {
+  managed,
+  groups,
+  visibleGroups,
+  enabled,
+  add,
+  remove,
+  signalAlgorithm,
+  signalOptions,
+  pushMode,
+  pushModes,
+  storageValues,
+  storageOptions,
+  cleaningAction,
+  cleaningOptions,
+  conversionModes,
+  simpleConversion,
+  changeConversionMode,
+  formulas,
+  writeFormula,
+  writable,
+  alarm,
+  errors,
+  validate
+} = useProcessingRules(
+  () => props.model,
+  () => props.capabilities || {},
+  (algorithm) => signalDocumentation.catalog.value[algorithm]?.inputTypes,
+  moduleRegistry.hasModule('edge-basic-ui') ? (props.pointDefaults ? 'template' : 'point') : undefined
+)
 function documentedOptions(options:typeof signalOptions.value | typeof cleaningOptions.value){return options.map(option=>{
   const documentation=signalDocumentation.catalog.value[option.value]
   return {...option,label:documentation?.name || option.label,description:documentation?.description || option.description,formula:documentation?.formula,

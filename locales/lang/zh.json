@@ -300,8 +300,11 @@
     "sort": "排序",
     "filter": "筛选"
   },
-  "collectorPointDelete": {"confirm": "确定删除选中的 {count} 个点位？此操作不可撤销。", "result": "已删除 {count}/{total} 个点位"},
-  "collectorPointView": {"raw": "原始字节", "noBytes": "未附字节", "noSample": "暂无样本"},
+  "collectorPointDelete": {
+    "confirm": "确定删除选中的 {count} 个点位？此操作不可撤销。",
+    "result": "已删除 {count}/{total} 个点位"
+  },
+  "collectorPointView": { "raw": "原始字节", "noBytes": "未附字节", "noSample": "暂无样本" },
   "collectorValue": {
     "view": "展示方式",
     "value": "值",

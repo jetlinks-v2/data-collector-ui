@@ -22,7 +22,7 @@ import StorageConfiguration from "@data-collector-ui/views/data-collect/componen
 import DataParsing from "@data-collector-ui/views/data-collect/components/Config/DataParsing.vue";
 import CollectionConfiguration
   from "@data-collector-ui/views/data-collect/components/Config/CollectionConfiguration.vue";
-import {cloneDeep, map, omit} from "lodash-es";
+import { cloneDeep, map, omit } from "lodash-es";
 import {
   DATA_COLLECTOR_CONFIG_TYPE,
   DATA_COLLECTOR_SAVE_TYPE,
@@ -46,7 +46,11 @@ watch(() => info.value, () => {
   formData.accessModes = map(formData.accessModes, 'value')
   formData.features = map(formData.features, 'value')
   const template = formData.configuration?.template
-  Object.assign(formData, template ? omit(template, 'configuration') : {
+  Object.assign(
+    formData,
+    template
+      ? omit(template, 'configuration')
+      : {
     managedConfiguration: {
       byteLayout: undefined,
       codec: undefined,

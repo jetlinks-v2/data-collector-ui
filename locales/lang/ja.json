@@ -300,8 +300,11 @@
     "sort": "並べ替え",
     "filter": "絞り込み"
   },
-  "collectorPointDelete": {"confirm": "選択した {count} 件のポイントを削除しますか？この操作は取り消せません。", "result": "{total} 件中 {count} 件のポイントを削除しました"},
-  "collectorPointView": {"raw": "生バイト", "noBytes": "バイトなし", "noSample": "サンプルなし"},
+  "collectorPointDelete": {
+    "confirm": "選択した {count} 件のポイントを削除しますか？この操作は取り消せません。",
+    "result": "{total} 件中 {count} 件のポイントを削除しました"
+  },
+  "collectorPointView": { "raw": "生バイト", "noBytes": "バイトなし", "noSample": "サンプルなし" },
   "collectorValue": {
     "view": "表示方法",
     "value": "値",

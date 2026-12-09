@@ -300,8 +300,11 @@
     "sort": "Sort",
     "filter": "Filter"
   },
-  "collectorPointDelete": {"confirm": "Permanently delete the {count} selected point(s)?", "result": "Deleted {count}/{total} points"},
-  "collectorPointView": {"raw": "Raw bytes", "noBytes": "No raw bytes", "noSample": "No sample"},
+  "collectorPointDelete": {
+    "confirm": "Permanently delete the {count} selected point(s)?",
+    "result": "Deleted {count}/{total} points"
+  },
+  "collectorPointView": { "raw": "Raw bytes", "noBytes": "No raw bytes", "noSample": "No sample" },
   "collectorValue": {
     "view": "Display",
     "value": "Value",

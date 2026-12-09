@@ -10,11 +10,24 @@ import { pointStorageFeatures as storageFeatures } from '../../../utils/pointSto
 import { createAlarmConfiguration, useProcessingAlarm } from './useProcessingAlarm'
 import { signalAlgorithms,cleaningSignalAlgorithms,signalDefaults,validSignal,validDecimal,supportsSignalInput,type SignalAlgorithm } from '../../../utils/signalProcessing'
 
-export type ProcessingRuleKey = 'converter' | 'processor' | 'outlier' | 'changedOnly' | 'deadband' | 'storage' | 'handler' | 'cloudReport'
+export type ProcessingRuleKey =
+  | 'converter'
+  | 'processor'
+  | 'outlier'
+  | 'changedOnly'
+  | 'deadband'
+  | 'storage'
+  | 'handler'
+  | 'cloudReport'
 export interface ProcessingRulePresentation { key:ProcessingRuleKey; title:string; icon:string; color:string; description:string; disabled?:boolean }
 
 /** 共用点位草稿；仅用户操作才写配置，展开和读取不会重置点位覆盖或采集器默认值。 */
-export function useProcessingRules(getModel: () => CollectorObject, getCapabilities: () => PointCapabilities = () => ({}), getInputTypes:(algorithm:string)=>string[]|undefined = () => undefined, outputScope?: 'point' | 'template') {
+export function useProcessingRules(
+  getModel: () => CollectorObject,
+  getCapabilities: () => PointCapabilities = () => ({}),
+  getInputTypes: (algorithm: string) => string[] | undefined = () => undefined,
+  outputScope?: 'point' | 'template'
+) {
   const { t } = useI18n()
   const managed = computed(() => getModel().managedConfiguration || {})
   const decodedType = ref<string>()
@@ -88,8 +101,16 @@ export function useProcessingRules(getModel: () => CollectorObject, getCapabilit
     { value:'formula', label:t('collectorProcessing.formulaConversion'), icon:'FunctionOutlined', description:t('collectorProcessing.formulaConversionHint') },
   ])
   const cloudHandler = 'edgeCollectorDataHandler'
-  const outputSettings = () => outputScope === 'template' ? getModel().configuration.template?.configuration : getModel().configuration
-  const enabled = (key: ProcessingRuleKey) => key === 'cloudReport' ? outputSettings()?.outputHandler === cloudHandler : key === 'changedOnly' ? hasChangedOnly.value : key === 'storage' ? !!storageValues.value.length : !!managed.value[key]?.enabled
+  const outputSettings = () =>
+    outputScope === 'template' ? getModel().configuration.template?.configuration : getModel().configuration
+  const enabled = (key: ProcessingRuleKey) =>
+    key === 'cloudReport'
+      ? outputSettings()?.outputHandler === cloudHandler
+      : key === 'changedOnly'
+      ? hasChangedOnly.value
+      : key === 'storage'
+      ? !!storageValues.value.length
+      : !!managed.value[key]?.enabled
   const rules = computed<ProcessingRulePresentation[]>(() => [
     { key:'converter', title:t('collectorProcessing.conversion'), icon:'CalculatorOutlined', color:'purple', description:t('collectorOptions.calculationHint') },
     { key:'processor', title:t('collectorSignal.title'), icon:'LineChartOutlined', color:'purple', description:t('collectorSignal.hint'), disabled:!numeric.value && !['boolean','string','enum'].includes(inputType.value) },
@@ -97,7 +118,17 @@ export function useProcessingRules(getModel: () => CollectorObject, getCapabilit
     { key:'changedOnly', title:t('collectorProcessing.change'), icon:'SwapOutlined', color:'cyan', description:t('collectorProcessing.changeHint') },
     { key:'deadband', title:t('collectorProcessing.conditions'), icon:'FilterOutlined', color:'cyan', description:t('collectorProcessing.conditionsHint') },
     { key:'storage', title:t('collectorProcessing.storage'), icon:'DatabaseOutlined', color:'default', description:t('collectorProcessing.storageHint') },
-    ...(outputScope ? [{ key:'cloudReport' as const, title:t('cloudReport.title'), icon:'CloudUploadOutlined', color:'blue', description:t('cloudReport.pointHint') }] : []),
+    ...(outputScope
+      ? [
+          {
+            key: 'cloudReport' as const,
+            title: t('cloudReport.title'),
+            icon: 'CloudUploadOutlined',
+            color: 'blue',
+            description: t('cloudReport.pointHint')
+          }
+        ]
+      : []),
     { key:'handler', title:t('collectorProcessing.alarm'), icon:'AlertOutlined', color:'orange', description:t('collectorProcessing.alarmHint') },
   ])
   const groups = computed(() => {
@@ -107,7 +138,16 @@ export function useProcessingRules(getModel: () => CollectorObject, getCapabilit
     { key:'calculation', title:t('collectorProcessing.conversion'), description:t('collectorProcessing.conversionStageHint'), rules:rules.value.filter(rule => rule.key === 'converter') },
     { key:'signal', title:t('collectorSignal.title'), description:t(enabled('converter') ? 'collectorProcessing.processingConvertedHint' : 'collectorProcessing.processingSourceHint'), rules:rules.value.filter(rule => rule.key === 'processor') },
     { key:'output', title:t('collectorProcessing.outputConditions'), description:t('collectorProcessing.outputConditionsHint'), rules:rules.value.filter(rule => ['changedOnly','deadband'].includes(rule.key)) },
-    ...(outputScope ? [{ key:'destination', title:t('cloudReport.destination'), description:t('cloudReport.pointHint'), rules:rules.value.filter(rule => rule.key === 'cloudReport') }] : []),
+    ...(outputScope
+      ? [
+          {
+            key: 'destination',
+            title: t('cloudReport.destination'),
+            description: t('cloudReport.pointHint'),
+            rules: rules.value.filter((rule) => rule.key === 'cloudReport')
+          }
+        ]
+      : []),
     { key:'actions', title:t('collectorProcessing.alarm'), description:t('collectorProcessing.alarmHint'), rules:rules.value.filter(rule => rule.key === 'handler') },
     ]
     // 旧配置只交换清洗与换算，后续滤波仍在清洗后；展示顺序不改写已保存的配置。
@@ -118,7 +158,8 @@ export function useProcessingRules(getModel: () => CollectorObject, getCapabilit
   function add(key: ProcessingRuleKey) {
     const model = getModel()
     if (key === 'cloudReport') {
-      const config = outputScope === 'template' ? ((model.configuration.template ||= {}).configuration ||= {}) : model.configuration
+      const config =
+        outputScope === 'template' ? ((model.configuration.template ||= {}).configuration ||= {}) : model.configuration
       config.outputHandler = cloudHandler
       return
     }
@@ -136,7 +177,10 @@ export function useProcessingRules(getModel: () => CollectorObject, getCapabilit
       : { ...defaults, enabled:true }
   }
   function remove(key: ProcessingRuleKey) {
-    if (key === 'cloudReport') { delete outputSettings()?.outputHandler; return }
+    if (key === 'cloudReport') {
+      delete outputSettings()?.outputHandler
+      return
+    }
     if (key === 'outlier' || key === 'converter' || key === 'deadband') formulas[key].cancel()
     if (key === 'converter') writeFormula.cancel()
     if (key === 'changedOnly') getModel().features = getModel().features?.filter(item => item !== key)

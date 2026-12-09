@@ -90,7 +90,14 @@ export function savedPointIds(points: PointRow[]) {
 export function batchTargets(points: PointRow[], keys: string[], action: PointBatchAction) {
   const checked = new Set(keys)
   const targetState = action === 'enable' ? 'enabled' : 'disabled'
-  return points.filter(point => checked.has(point.id) && !point.id.startsWith('_new:') && (action === 'read' || action === 'delete' || stateValue(point.state) !== targetState)).map(point => point.id)
+  return points
+    .filter(
+      (point) =>
+        checked.has(point.id) &&
+        !point.id.startsWith('_new:') &&
+        (action === 'read' || action === 'delete' || stateValue(point.state) !== targetState)
+    )
+    .map((point) => point.id)
 }
 
 /** Never submit an empty query: it could change every point. */

@@ -45,21 +45,22 @@ test('stage presentation separates cleaning, conversion, filtering, output condi
   }
 })
 
-test('edge output is optional and independent of the alarm and collector connection', t => {
-  for (const scope of ['point','template']) {
-    const model=point(), rules=createRules(t,()=>model,undefined,undefined,scope)
+test('edge output is optional and independent of the alarm and collector connection', (t) => {
+  for (const scope of ['point', 'template']) {
+    const model = point(),
+      rules = createRules(t, () => model, undefined, undefined, scope)
     rules.add('handler')
     rules.add('cloudReport')
-    const target=scope === 'point' ? model.configuration : model.configuration.template.configuration
-    assert.equal(target.outputHandler,'edgeCollectorDataHandler')
-    if (scope === 'template') assert.equal(model.configuration.outputHandler,undefined)
+    const target = scope === 'point' ? model.configuration : model.configuration.template.configuration
+    assert.equal(target.outputHandler, 'edgeCollectorDataHandler')
+    if (scope === 'template') assert.equal(model.configuration.outputHandler, undefined)
     assert.ok(rules.enabled('cloudReport'))
     rules.remove('cloudReport')
-    assert.equal('outputHandler' in target,false)
-    assert.equal(model.managedConfiguration.handler.provider,'alarm')
+    assert.equal('outputHandler' in target, false)
+    assert.equal(model.managedConfiguration.handler.provider, 'alarm')
     assert.ok(rules.enabled('handler'))
   }
-  assert.ok(!createRules(t,point).rules.value.some(rule=>rule.key === 'cloudReport'))
+  assert.ok(!createRules(t, point).rules.value.some((rule) => rule.key === 'cloudReport'))
 })
 
 test('legacy cleaning stays after conversion and before filtering, including disabled rules and conversion-free configurations',t=>{
