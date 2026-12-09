@@ -45,23 +45,6 @@ test('stage presentation separates cleaning, conversion, filtering, output condi
   }
 })
 
-test('edge output is optional and independent of the alarm and collector connection', t => {
-  for (const scope of ['point','template']) {
-    const model=point(), rules=createRules(t,()=>model,undefined,undefined,scope)
-    rules.add('handler')
-    rules.add('cloudReport')
-    const target=scope === 'point' ? model.configuration : model.configuration.template.configuration
-    assert.equal(target.outputHandler,'edgeCollectorDataHandler')
-    if (scope === 'template') assert.equal(model.configuration.outputHandler,undefined)
-    assert.ok(rules.enabled('cloudReport'))
-    rules.remove('cloudReport')
-    assert.equal('outputHandler' in target,false)
-    assert.equal(model.managedConfiguration.handler.provider,'alarm')
-    assert.ok(rules.enabled('handler'))
-  }
-  assert.ok(!createRules(t,point).rules.value.some(rule=>rule.key === 'cloudReport'))
-})
-
 test('legacy cleaning stays after conversion and before filtering, including disabled rules and conversion-free configurations',t=>{
   const model=point(),rules=createRules(t,()=>model)
   model.managedConfiguration={
@@ -165,10 +148,10 @@ test('conversion formulas accept null as ignore and arithmetic reset is explicit
   assert.equal(formula.simple.value,true)
   assert.equal(formula.steps.value[0].value,'1')
 })
-function createRules(t, getModel, capabilities = () => ({}), inputTypes = () => undefined, outputScope) {
+function createRules(t, getModel, capabilities = () => ({}), inputTypes = () => undefined) {
   const scope = effectScope()
   t.after(() => scope.stop())
-  return scope.run(() => useProcessingRules(getModel, capabilities, inputTypes, outputScope))
+  return scope.run(() => useProcessingRules(getModel, capabilities, inputTypes))
 }
 
 test('signal processing is optional, follows conversion and retains parameters in the local draft',async t=>{

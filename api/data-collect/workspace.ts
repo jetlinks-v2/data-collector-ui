@@ -29,14 +29,7 @@ export const findWorkspacePoints = (keyword:string,signal:AbortSignal):Response<
 )
 export const listWorkspaceCollectors = (data: object): Response<CollectorObject[]> => request.post('/data-collect/collector/_detail/no-paging', { ...data, paging: false })
 export const listWorkspaceChannels = (data: object): Response<CollectorObject[]> => request.post('/data-collect/channel/_query/no-paging', { ...data, paging: false })
-export async function listWorkspacePoints(data: object): Response<PointRow[]> {
-  const directory: AxiosResponseRewrite<PointRow[]> = await request.post('/data-collect/point/directory/_query/no-paging', { ...data, paging: false })
-  if (!directory.success || !directory.result?.length) return directory
-  const fields: AxiosResponseRewrite<Pick<PointRow, 'id' | 'accessModes' | 'features'>[]> = await request.post('/data-collect/point/_query/no-paging', { ...data, includes: ['id', 'accessModes', 'features'], paging: false })
-  if (!fields.success) throw new Error(fields.message)
-  const summaries = new Map(fields.result.map(({ id, accessModes, features }) => [id, { accessModes, features }] as const))
-  return { ...directory, result: directory.result.map(point => ({ ...point, ...summaries.get(point.id) })) }
-}
+export const listWorkspacePoints = (data: object): Response<PointRow[]> => request.post('/data-collect/point/directory/_query/no-paging', { ...data, paging: false })
 export const loadWorkspacePoint = (collectorId:string,id:string,signal:AbortSignal): Response<PointRow[]> => request.post(
   '/data-collect/point/convert/_query/no-paging', {paging:false,terms:[{column:'collectorId',value:collectorId},{column:'id',value:id}]}, {signal},
 )

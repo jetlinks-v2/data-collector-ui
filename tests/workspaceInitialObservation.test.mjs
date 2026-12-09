@@ -344,10 +344,7 @@ test('a newly saved draft replaces its temporary identity without duplicating or
   try {
     const {data}=value
     const draft={id:'_new:test',collectorId:'collector',name:'New point',configuration:{address:3}}
-    data.unsavedPoints.value=[draft]
-    assert.equal(data.pointTotal.value,2,'the unsaved draft is not a collected point')
-    data.orderHeld.value=true
-    assert.equal(data.displayPoints.value[0].id,draft.id,'the draft stays editable while the saved directory order is frozen')
+    data.points.value=[draft,...data.points.value];data.unsavedPoints.value=[draft];data.filterPoints()
     data.selectedPointId.value=draft.id;await vue.nextTick()
     data.applyPoint(draft.id,{...draft,id:'saved-id'})
     assert.equal(data.points.value.length,3)

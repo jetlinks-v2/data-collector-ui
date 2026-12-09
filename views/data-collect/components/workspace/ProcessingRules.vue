@@ -49,7 +49,6 @@
           </template>
         </ProcessingFormula>
           <span v-else-if="rule.key === 'changedOnly'">{{ $t('collectorWorkspace.changedOnly') }}<a-tooltip :title="rule.description"><AIcon class="cw-muted" type="InfoCircleOutlined" /></a-tooltip></span>
-          <span v-else-if="rule.key === 'cloudReport'">{{ rule.description }}</span>
           <ProcessingAlarm v-else-if="rule.key === 'handler' && managed.handler.provider === 'alarm'" :editor="alarm" />
           <span v-else class="cw-muted">{{ $t('collectorProcessing.customProvider', { provider: managed[rule.key]?.provider }) }}</span>
           <template v-if="rule.key === 'converter' && managed.converter.provider === 'expression' && (!simpleConversion || writable)" #details>
@@ -66,7 +65,6 @@
 <script setup lang="ts">
 import { I18nT, useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
-import { moduleRegistry } from '@jetlinks-web-core/utils/module-registry'
 import type { CollectorObject, PointCapabilities } from '../../../../types/workspace'
 import { useProcessingRules } from '../../hook/useProcessingRules'
 import PointHistoryStorage from './PointHistoryStorage.vue'
@@ -78,12 +76,11 @@ import ProcessingSignal from './ProcessingSignal.vue'
 import ProcessingChange from './ProcessingChange.vue'
 import ConfigSelect from '../../../../components/ConfigSelect.vue'
 import ProcessingAlgorithmChoice from './ProcessingAlgorithmChoice.vue'
-const props = defineProps<{ model: CollectorObject; capabilities?: PointCapabilities; pointDefaults?: boolean }>()
+const props = defineProps<{ model: CollectorObject; capabilities?: PointCapabilities }>()
 const { t } = useI18n()
 const signalMenuOpen=ref(false),cleaningMenuOpen=ref(false)
 const signalDocumentation=useProcessorDocumentation(()=>'signal',()=>props.model.managedConfiguration?.processor?.configuration?.algorithm,()=>signalMenuOpen.value || cleaningMenuOpen.value || !!props.model.managedConfiguration?.processor?.enabled || !!(props.model.managedConfiguration?.outlier?.enabled && props.model.managedConfiguration?.outlier?.provider === 'signal'))
-const { managed, groups, visibleGroups, enabled, add, remove, signalAlgorithm, signalOptions, pushMode, pushModes, storageValues, storageOptions, cleaningAction, cleaningOptions, conversionModes, simpleConversion, changeConversionMode, formulas,writeFormula,writable, alarm, errors, validate } = useProcessingRules(() => props.model, () => props.capabilities || {},algorithm=>signalDocumentation.catalog.value[algorithm]?.inputTypes,
-  moduleRegistry.hasModule('edge-basic-ui') ? (props.pointDefaults ? 'template' : 'point') : undefined)
+const { managed, groups, visibleGroups, enabled, add, remove, signalAlgorithm, signalOptions, pushMode, pushModes, storageValues, storageOptions, cleaningAction, cleaningOptions, conversionModes, simpleConversion, changeConversionMode, formulas,writeFormula,writable, alarm, errors, validate } = useProcessingRules(() => props.model, () => props.capabilities || {},algorithm=>signalDocumentation.catalog.value[algorithm]?.inputTypes)
 function documentedOptions(options:typeof signalOptions.value | typeof cleaningOptions.value){return options.map(option=>{
   const documentation=signalDocumentation.catalog.value[option.value]
   return {...option,label:documentation?.name || option.label,description:documentation?.description || option.description,formula:documentation?.formula,

@@ -1,6 +1,5 @@
 import { computed, ref, type Ref } from 'vue'
-import { collectorPayload } from './useObjectConfiguration'
-import { cloneDeep, omit } from 'lodash-es'
+import { cloneDeep, omit, pick } from 'lodash-es'
 import { useI18n } from 'vue-i18n'
 import { save as saveChannel } from '../../../api/data-collect/channel'
 import { save as saveCollector } from '../../../api/data-collect/collector'
@@ -38,12 +37,11 @@ export function useCollectionSetup(provider: ProviderDescriptor, channels: Ref<C
         if (!response.success || !response.result?.id) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
         channelId = createdChannelId.value = response.result.id
       }
-      const model = cloneDeep(collectorForm.value.model)
+      const model = cloneDeep(collectorForm.value.model), keys = ['accessModes', 'features', 'interval', 'managedConfiguration']
       const channelName = connection.value?.name
-      const payload = { ...omit(collectorPayload(model), 'id'), channelId, channelName }
-      const response = await saveCollector(payload)
+      const response = await saveCollector({ ...omit(model, ['id', ...keys]), channelId, channelName, configuration: { ...model.configuration, template: pick(model, keys) } })
       if (!response.success || !response.result?.id) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
-      saved({ ...payload, ...response.result })
+      saved({ ...model, ...response.result, channelId, channelName })
     } catch (cause) { if (cause instanceof Error) error.value = cause.message }
     finally { saving.value = false }
   }

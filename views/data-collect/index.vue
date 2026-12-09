@@ -89,9 +89,6 @@
           <template v-if="collector">
             <PointCollection ref="pointCollection" :points="filteredPoints" :selected="objectForm ? undefined : editingId" :editor="{ready: mountedEditor === model && !selectedLoading ? model?.id : undefined, error: selectedError}" :inline="inline" :view="view" :selection="selection" @check="batch.toggle" @checks="batch.check" @select="selectPoint" @diagnostic-visibility="diagnosticVisibility" @visible="visiblePoints" @editor-target="editorTarget = $event" @close-editor="closePoint">
               <template #diagnostic><DiagnosticContent :state="diagnosticState" embedded /></template>
-              <template #commands="{ point }">
-                <PointIo v-if="!point.id.startsWith('_new:')" :point="point" :parent-enabled="stateValue(collector.state) === 'enabled'" :selecting="selection.selecting" :busy="saving || draft.hasPointDraft(point.id)" :writing="pendingWrite === point.id" :trial="data.trialState.value" @read="data.trial(point)" @stop="data.stopTrial" @write="openPointWrite(point)" />
-              </template>
               <template #empty><WorkspaceEmpty v-if="!error" kind="point" :filtered="Boolean(points.length && (pointSearch.trim() || pointState))">
                 <a-button v-if="points.length && (pointSearch.trim() || pointState)" @click="clearListFilters">{{ $t('collectorWorkspace.empty.clear') }}</a-button>
                 <template v-else><j-permission-button type="primary" hasPermission="data-collect:add" @click="addPoint"><AIcon type="PlusOutlined" />{{ $t('collectorWorkspace.newPoint') }}</j-permission-button><j-permission-button v-if="pointTools?.canBrowse" hasPermission="data-collect:add" @click="pointTools.browse()">{{ $t('collectorWorkspace.browsePoints') }}</j-permission-button><j-permission-button hasPermission="data-collect:add" @click="enterBatch">{{ $t('collectorWorkspace.empty.batchAdd') }}</j-permission-button></template>
@@ -106,11 +103,10 @@
     </ResponsiveSplitter>
     <WorkspacePointLookup :state="pointLookup" />
     <PointHistoryPanel :state="history" />
-    <WritePoint v-if="writeTarget" :key="writeTarget.id" :data="writeTarget" @close="writeTarget = undefined" @save="writeTarget = undefined" />
     <ObjectEditorOverlay v-if="objectTarget && objectValue" :open="!!objectForm" :ready="!!objectEditor?.prepared" :kind="objectTarget.kind" :identity="objectKey" :anchor="objectTarget.anchor" :trigger="objectTarget.trigger" :viewport="main" :surface="objectTarget.surface" @close="restoreFocus => editObject(undefined, restoreFocus)"><ObjectConfiguration ref="objectEditor" :key="objectKey" :kind="objectTarget.kind" :value="objectValue" :channels="channels" :providers="providers" :surface="objectTarget.surface" :draft="objectDraft" :shared-count="sharedCount" @close="editObject()" @saved="objectSaved" /></ObjectEditorOverlay>
     <Teleport v-if="collector && (editingId || model)" :to="objectForm ? '#cw-editor-parking' : editorTarget || '#cw-editor-parking'">
       <PointEditorError v-if="selectedError && editingSummary" :point="editingSummary" :error="selectedError" @close="closePoint" @retry="data.loadPointDetails" />
-      <PointEditor v-else-if="model && !selectedLoading" :key="`${collector.id}:${model.id}:${revision}`" :model="model" :collector="collector" :resolved="selectedPoint" :dirty="dirty" :saving="saving" :error="draftError" @apply="draft.apply" @restore="draft.restore" @close="closePoint" @ready="mountedEditor=$event" @diagnostic-visibility="diagnosticVisibility(selectedPoint || model, $event)"><template #diagnostic><DiagnosticContent :state="diagnosticState" embedded /></template></PointEditor>
+      <PointEditor v-else-if="model && !selectedLoading" :key="`${collector.id}:${model.id}:${revision}`" :model="model" :collector="collector" :resolved="selectedPoint" :dirty="dirty" :saving="saving" :error="draftError" :read-state="data.trialState.value.scope === 'point' && data.trialState.value.ids.includes(model.id) ? data.trialState.value : undefined" @apply="draft.apply" @restore="draft.restore" @trial="data.trial(model)" @stop-trial="data.stopTrial" @close="closePoint" @ready="mountedEditor=$event" @diagnostic-visibility="diagnosticVisibility(selectedPoint || model, $event)"><template #diagnostic><DiagnosticContent :state="diagnosticState" embedded /></template></PointEditor>
     </Teleport>
     <div id="cw-editor-parking" hidden />
     <a-drawer v-model:open="advanced" :width="'min(1200px, 100vw)'" :title="$t('collectorWorkspace.advanced')" destroy-on-close><LegacyWorkspace v-if="advanced" /></a-drawer>
@@ -119,7 +115,7 @@
   </FullPage>
 </template>
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useElementSize } from '@vueuse/core'
 import { PanelCollapseButton, ResponsiveSplitter } from '@jetlinks-web-core/components'
@@ -146,14 +142,10 @@ import WorkspaceSkeleton from './components/workspace/WorkspaceSkeleton.vue'
 import WorkspaceEmpty from './components/workspace/WorkspaceEmpty.vue'
 import WorkspacePointLookup from './components/workspace/WorkspacePointLookup.vue'
 import DiagnosticTrigger from './components/workspace/DiagnosticTrigger.vue'
-import { stateValue, type CollectorObject, type PointRow } from '../../types/workspace'
-import { loadWorkspacePoint } from '../../api/data-collect/workspace'
-import { onlyMessage } from '@jetlinks-web/utils'
-import PointIo from './components/workspace/PointIo.vue'
+import type { CollectorObject } from '../../types/workspace'
 import { runtimeSort, runtimeFilter } from '../../utils/workspaceList'
 import './components/workspace/workspace.less'
 import './components/workspace/configuration.less'
-const WritePoint = defineAsyncComponent(() => import('./components/Point/components/WritePoint.vue'))
 const LegacyWorkspace = defineAsyncComponent(() => import('./LegacyWorkspace.vue'))
 const ObjectConfiguration = defineAsyncComponent(() => import('./components/workspace/ObjectConfiguration.vue'))
 const CollectionSetup = defineAsyncComponent(() => import('./components/workspace/CollectionSetup.vue'))
@@ -187,28 +179,6 @@ watch(() => collector.value?.id, () => { mountedEditor.value=undefined;channelPr
 const { state: selection, busy: batchBusy } = batch
 const listReading = computed(() => data.trialState.value.scope === 'list' && data.trialState.value.running)
 const { t } = useI18n()
-const pendingWrite = ref(''), writeTarget = shallowRef<PointRow>()
-let writeRequest: AbortController | undefined
-function closePointWrite() {
-  writeRequest?.abort(); writeRequest = undefined; pendingWrite.value = ''; writeTarget.value = undefined
-}
-watch(() => collector.value?.id, closePointWrite)
-onScopeDispose(closePointWrite)
-async function openPointWrite(point: PointRow) {
-  const current = collector.value
-  if (!current || pendingWrite.value || writeTarget.value) return
-  // 目录只有访问模式；点击写入时才读取该点已应用的协议和数据类型，不打开配置编辑器。
-  const request = writeRequest = new AbortController()
-  pendingWrite.value = point.id
-  try {
-    const response = await loadWorkspacePoint(current.id, point.id, request.signal)
-    if (request.signal.aborted) return
-    if (!response.success || !response.result?.[0]) throw Error(response.message || t('collectorWorkspace.loadFailed'))
-    writeTarget.value = response.result[0]
-  } catch (cause) {
-    if (!request.signal.aborted) onlyMessage(cause instanceof Error ? cause.message : t('collectorWorkspace.loadFailed'), 'error')
-  } finally { if (writeRequest === request) { pendingWrite.value = ''; writeRequest = undefined } }
-}
 const batchEntryLabel = computed(() => t(selection.value.keys.length ? 'collectorBatch.editSelected' : pointSearch.value.trim() || pointState.value ? 'collectorBatch.editFiltered' : 'collectorBatch.editAll', { count: selection.value.keys.length || filteredPoints.value.length }))
 const pointTools = ref<InstanceType<typeof WorkspacePointTools>>()
 const collectImport = ref<InstanceType<typeof CollectImport>>()

@@ -67,7 +67,7 @@ export function workspaceOrder(objects: CollectorObject[], sort: WorkspaceSort, 
     return compared || a.id.localeCompare(b.id)
   }).map(object => object.id)
 }
-export type PointBatchAction = 'enable' | 'disable' | 'read' | 'delete'
+export type PointBatchAction = 'enable' | 'disable' | 'read'
 export interface PointSelection {
   selecting: boolean
   keys: string[]
@@ -90,7 +90,7 @@ export function savedPointIds(points: PointRow[]) {
 export function batchTargets(points: PointRow[], keys: string[], action: PointBatchAction) {
   const checked = new Set(keys)
   const targetState = action === 'enable' ? 'enabled' : 'disabled'
-  return points.filter(point => checked.has(point.id) && !point.id.startsWith('_new:') && (action === 'read' || action === 'delete' || stateValue(point.state) !== targetState)).map(point => point.id)
+  return points.filter(point => checked.has(point.id) && !point.id.startsWith('_new:') && (action === 'read' || stateValue(point.state) !== targetState)).map(point => point.id)
 }
 
 /** Never submit an empty query: it could change every point. */

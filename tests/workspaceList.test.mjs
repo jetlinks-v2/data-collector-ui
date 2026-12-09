@@ -23,7 +23,6 @@ test('batch actions exclude drafts, invisible IDs and already matching states', 
   assert.deepEqual(batchTargets(points, ['a','b','_new:1','hidden'], 'enable'), ['b'])
   assert.deepEqual(batchTargets(points, ['a','b'], 'disable'), ['a'])
   assert.deepEqual(batchTargets(points, ['a','b'], 'read'), ['a','b'])
-  assert.deepEqual(batchTargets(points, ['a','b','_new:1','hidden'], 'delete'), ['a','b'])
 })
 test('batch query requires a nonempty collector and explicit IDs', () => {
   assert.throws(() => pointBatchQuery('collector', []))
