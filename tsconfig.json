@@ -5,6 +5,9 @@
     "baseUrl": "./",
     "paths": {
       "@jetlinks-web-core/*": ["../../jetlinks-web-core/src/*"],
+      "@/*": ["../../jetlinks-web-core/src/*"],
+      "@theme-config": ["../../configs/theme/index.ts", "../../jetlinks-web-core/configs/theme/index.ts"],
+      "@device-manager-ui/*": ["../device-manager-ui/*"],
       "@data-collector-ui/*": ["./*"]
     }
   },

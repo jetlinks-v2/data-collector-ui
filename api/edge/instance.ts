@@ -1,8 +1,8 @@
 import { request } from '@jetlinks-web/core'
 import {getToken} from '@jetlinks-web/utils'
 import {TOKEN_KEY_URL} from '@jetlinks-web/constants'
-import type { DeviceInstance } from '../views/device/Instance/typings'
-import type { DeviceMetadata, UnitType } from '../views/device/Product/typings';
+import type { DeviceInstance } from '@device-manager-ui/views/device/Instance/typings'
+import type { DeviceMetadata, UnitType } from '@device-manager-ui/views/device/Product/typings';
 import {getBaseApi} from "@jetlinks-web-core/utils";
 
 /**
