@@ -17,7 +17,7 @@ function fixture(write,validate=async()=>({value:'18446744073709551615'})){
     '@jetlinks-web/utils':{onlyMessage:value=>messages.push(value)},
   }
   new Function('require','module','exports','ref',transformSync(content,{loader:'ts',format:'cjs'}).code)(id=>mocks[id] || require(id),module,module.exports,ref)
-  const state=module.exports.default.setup({send:module.exports.default.props.send.default,data:{id:'point',collectorId:'collector',name:'Point',provider:'generic'}},{expose(){},emit:(...args)=>events.push(args)})
+  const state=module.exports.default.setup({data:{id:'point',collectorId:'collector',name:'Point',provider:'generic'}},{expose(){},emit:(...args)=>events.push(args)})
   state.formRef.value={validate}
   return {state,events,messages,calls}
 }

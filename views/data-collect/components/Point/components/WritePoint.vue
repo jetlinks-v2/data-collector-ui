@@ -1,6 +1,6 @@
 <template>
-  <a-modal :title="title || $t('WritePoint.index.769007-0')" :open="true" width="500px" :keyboard="!loading" :mask-closable="!loading" @cancel="handleCancel">
-    <p class="write-point-hint">{{ title ? $t('GatewayBatch.writeHint') : $t('collectorWrite.hint') }}</p>
+  <a-modal :title="$t('WritePoint.index.769007-0')" :open="true" width="500px" :keyboard="!loading" :mask-closable="!loading" @cancel="handleCancel">
+    <p class="write-point-hint">{{ $t('collectorWrite.hint') }}</p>
     <a-form
         class="form"
         layout="vertical"
@@ -269,17 +269,16 @@
           key="submit"
           type="primary"
           :loading="loading"
-          :hasPermission="permission"
+          hasPermission="data-collect:update"
           @click="handleOk"
           style="margin-left: 8px"
       >
-        {{ $t(title ? 'GatewayBatch.writeSubmit' : 'WritePoint.index.769007-13') }}
+        {{ $t('WritePoint.index.769007-13') }}
       </j-permission-button>
     </template>
   </a-modal>
 </template>
 <script lang="ts" setup>
-import type { PropType } from 'vue';
 import type {FormInstance} from 'ant-design-vue';
 import type {Dayjs} from 'dayjs';
 import {writePoint} from '@data-collector-ui/api/data-collect/collector';
@@ -289,9 +288,6 @@ import {onlyMessage} from '@jetlinks-web/utils';
 const {t: $t} = useI18n();
 
 const props = defineProps({
-  title: String,
-  permission: { type: [String,Array] as PropType<string|string[]>, default:'data-collect:update' },
-  send: { type: Function as PropType<typeof writePoint>, default: writePoint },
   data: {
     type: Object,
     default: () => {
@@ -392,7 +388,7 @@ const handleOk = async () => {
     const data = await formRef.value?.validate();
     if (!data) return;
     const value = props.data.provider === 'OPC_UA' && data.value.length === 1 ? data.value[0] : data.value;
-    const response = await props.send(collectorId, [{ ...data, value, pointId }]);
+    const response = await writePoint(collectorId, [{ ...data, value, pointId }]);
     if (!response.success) throw new Error(response.message || $t('collectorWrite.failed'));
     onlyMessage($t('collectorWrite.completed'));
     emit('save');

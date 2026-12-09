@@ -15,13 +15,20 @@
         <p v-else-if="failed" class="cw-value-note">{{ $t('collectorWorkspace.loadFailed') }}</p>
         <p v-else-if="bytes == null" class="cw-value-note">{{ $t('collectorValue.noRaw') }}</p>
         <PointValueGrid v-else :values="bytes" :mode="mode" />
-        <footer v-if="mode === 'value' ? Array.isArray(value) : !loading && !failed && bytes != null"><small>{{ mode === 'value' ? $t('collectorValue.elements',{count:Array.isArray(value)?value.length:1}) : $t('collectorValue.rawBytes',{count:sample?.rawByteLength ?? bytes?.length ?? 0}) }}<template v-if="mode === 'bits'"> · b7 → b0</template></small></footer>
+        <footer v-if="mode === 'value' ? Array.isArray(value) : !loading && !failed && bytes != null"><small>{{ mode === 'value' ? $t('collectorValue.elements',{count:Array.isArray(value)?value.length:1}) : $t('collectorValue.rawBytes',{count:byteCount}) }}<template v-if="mode === 'bits'"> · b7 → b0</template></small></footer>
         <small v-if="mode !== 'value' && sample?.rawByteLength && bytes && sample.rawByteLength > bytes.length" class="cw-value-note">{{ $t('collectorValue.previewLimit',{count:bytes.length}) }}</small>
         <a-button v-if="history && !point.id.startsWith('_new:')" class="cw-value-history-action" type="text" size="small" @click="history.expand(); open = false"><AIcon type="ExpandAltOutlined" />{{ $t('collectorHistory.expand') }}</a-button>
       </section>
     </template>
     <div ref="trigger" class="cw-value-anchor" :class="{'is-open':open}" @click.stop="previewBytes ? inspect('value') : toggle()">
-    <PointSample v-if="previewBytes" :point="point" part="bytes" label :empty-text="emptyText" :expanded="open && mode !== 'value'" @inspect="inspect" />
+    <div v-if="previewBytes" class="cw-sample-bytes" @click.stop>
+      <small class="cw-sample-label">{{ $t('collectorPointView.raw') }}</small>
+      <button type="button" :id="`cw-bytes-${point.id}`" :aria-label="`${point.name} · ${$t('collectorPointView.raw')} · ${byteSummary}`"
+              :aria-expanded="bytesExpanded" :aria-controls="bytesExpanded ? `cw-packet-${point.id}` : undefined" :title="$t('collectorValue.inspect')"
+              :class="{'cw-sample-missing': !bytes?.length}" @click="inspect('bytes')">
+        <b>{{ byteSummary }}</b><small v-if="bytes && byteCount > 4">+{{ byteCount - 4 }} B</small><AIcon :type="bytesExpanded ? 'UpOutlined' : 'DownOutlined'" />
+      </button>
+    </div>
     <!-- Array previews and scalar values share the same hover target. -->
     <PointValueStrip v-if="Array.isArray(value) && value.length" :key="booleanArray ? 'boolean' : 'value'" :value="value" :compact="booleanArray" />
     <button type="button" class="cw-value-trigger" :class="{'is-empty':value == null}" :aria-label="$t('collectorValue.inspect')"  :aria-expanded="open">
@@ -41,7 +48,6 @@ import type { PointRow } from '../../../../types/workspace'
 import { formatPointValue } from '../../../../utils/pointValue'
 import { pointRawBytes } from '../../../../utils/pointValueView'
 import PointValueStrip from './PointValueStrip.vue'
-import PointSample from './PointSample.vue'
 import PointValueGrid from './PointValueGrid.vue'
 import PointHistoryPreview from './PointHistoryPreview.vue'
 import { usePointValueView } from '../../hook/usePointValueView'
@@ -70,6 +76,13 @@ function inspect(next:'bytes'|'value') {
 const value=computed(()=>props.point.latest && ('parsedData' in props.point.latest ? props.point.latest.parsedData : props.point.latest.parseData))
 const booleanArray=computed(()=>Array.isArray(value.value) && value.value.length > 0 && value.value.every(item=>typeof item === 'boolean'))
 const bytes=computed(()=>pointRawBytes(sample.value?.hex))
+const byteCount=computed(()=>sample.value?.rawByteLength ?? bytes.value?.length ?? 0)
+const bytesExpanded=computed(()=>open.value && mode.value !== 'value')
+const byteSummary=computed(()=>{
+  if (!bytes.value) return t(sample.value ? 'collectorPointView.noBytes' : 'collectorPointView.noSample')
+  if (!bytes.value.length) return '0 B'
+  return bytes.value.slice(0,4).map(byte=>byte.toString(16).padStart(2,'0').toUpperCase()).join(' ')
+})
 const modes=[{id:'value',icon:'DotChartOutlined'},{id:'bytes',icon:'BlockOutlined'},{id:'bits',icon:'AppstoreOutlined'}]
 const format=(item:unknown)=>formatPointValue(item,t('collectorWorkspace.noData'))
 </script>
@@ -77,10 +90,10 @@ const format=(item:unknown)=>formatPointValue(item,t('collectorWorkspace.noData'
 .cw-value-anchor { display:inline-flex; align-items:center; gap:6px; min-width:0; width:fit-content; max-width:100%; border-radius:4px; cursor:pointer; }
 .cw-value-anchor:is(:hover,:focus-within,.is-open) { background:color-mix(in srgb,var(--primary-color) 6%,var(--bg-color-container)); box-shadow:0 0 0 3px color-mix(in srgb,var(--primary-color) 6%,var(--bg-color-container)); }
 .cw-value-display { display:flex; align-items:center; gap:6px; min-width:0; flex:1; }
-.cw-value-anchor :deep(.cw-sample-bytes) { flex:none; padding-inline-end:8px; border-inline-end:1px solid var(--cw-line); }
-.cw-value-anchor :deep(.cw-sample-label) { display:block; color:var(--cw-sub); font-size:11px; line-height:14px; }
-.cw-value-anchor :deep(.cw-sample-line button) { display:flex; align-items:center; gap:4px; border:0; padding:0; background:none; color:inherit; cursor:pointer; font:12px/18px Consolas,monospace; }
-.cw-value-anchor :deep(.cw-sample-missing) { color:var(--cw-sub); }
+.cw-sample-bytes { flex:none; padding-inline-end:8px; border-inline-end:1px solid var(--cw-line); }
+.cw-sample-label { display:block; color:var(--cw-sub); font-size:11px; line-height:14px; }
+.cw-sample-bytes button { display:flex; align-items:center; gap:4px; border:0; padding:0; background:none; color:inherit; cursor:pointer; font:12px/18px Consolas,monospace; }
+.cw-sample-bytes .cw-sample-missing { color:var(--cw-sub); }
 .cw-value-count { font-size:11px; color:var(--text-color-secondary); white-space:nowrap; }
 .cw-value-trigger { padding:0; border:0; background:none; display:inline-flex; align-items:center; gap:5px; min-width:0; max-width:100%; min-height:28px; text-align:left; color:inherit; cursor:pointer; }
 .cw-value-trigger.is-empty .cw-reading { font-size:12px; font-weight:400; color:var(--text-color-secondary); }
