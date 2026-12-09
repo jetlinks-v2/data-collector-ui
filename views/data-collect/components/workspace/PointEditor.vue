@@ -10,11 +10,12 @@
           </PointIdentity>
           <button type="button" class="cw-icon-button cw-editor-collapse" :disabled="saving" :aria-label="$t('collectorWorkspace.collapse')" :title="$t('collectorWorkspace.collapse')" :aria-expanded="true" @click="$emit('close')"><AIcon type="DownOutlined" /></button>
         </div>
-        <span class="cw-point-status"><RuntimeCardMetrics v-if="resolved" :object="resolved" kind="point" variant="status" @diagnostic-visibility="$emit('diagnosticVisibility', $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span>
+        <a-button v-if="isNew" size="small" type="text" :disabled="saving" @click="$emit('cancelNew')">{{ $t('collectorPointDraft.cancel') }}</a-button>
+        <span v-else class="cw-point-status"><RuntimeCardMetrics v-if="resolved" :object="resolved" kind="point" variant="status" @diagnostic-visibility="$emit('diagnosticVisibility', $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span>
       </div>
-      <div class="cw-editor-reading cw-point-reading"><small>{{ $t('collectorTrial.latest') }}</small><PointValueDisplay :point="resolved || model" :empty-text="$t('collectorWorkspace.noData')" :unit="resolved?.unit || resolved?.metadata?.dataType?.unit || ''" /><RuntimeCardMetrics v-if="resolved" :object="resolved" kind="point" variant="values" /><a-tooltip :title="model.description || $t('collectorNotes.label')"><button type="button" class="cw-icon-button" :class="{ 'cw-has-note': !!model.description }" :aria-label="$t('collectorNotes.label')" :aria-expanded="noteExpanded" @click="toggleNote"><AIcon type="FileTextOutlined" /></button></a-tooltip></div>
+      <div class="cw-editor-reading cw-point-reading"><template v-if="!isNew"><small>{{ $t('collectorTrial.latest') }}</small><PointValueDisplay :point="resolved || model" :empty-text="$t('collectorWorkspace.noData')" :unit="resolved?.unit || resolved?.metadata?.dataType?.unit || ''" /><RuntimeCardMetrics v-if="resolved" :object="resolved" kind="point" variant="values" /></template><small v-else class="cw-draft-pending">{{ $t('collectorPointDraft.hint') }}</small><a-tooltip :title="model.description || $t('collectorNotes.label')"><button type="button" class="cw-icon-button" :class="{ 'cw-has-note': !!model.description }" :aria-label="$t('collectorNotes.label')" :aria-expanded="noteExpanded" @click="toggleNote"><AIcon type="FileTextOutlined" /></button></a-tooltip></div>
       <a-form-item v-show="noteExpanded" name="description" class="cw-point-remark"><div class="cw-row"><AIcon type="FileTextOutlined" /><a-textarea ref="noteInput" v-model:value="model.description" :bordered="false" :auto-size="{ minRows: 1, maxRows: 3 }" :maxlength="255" :aria-label="$t('collectorNotes.label')" :placeholder="$t('collectorNotes.placeholder')" /></div></a-form-item>
-      <section class="cw-point-source" :aria-label="$t('collectorEditing.source')"><div class="cw-between cw-settings-title"><h2><AIcon type="NumberOutlined" />{{ $t('collectorEditing.source') }}</h2><div v-if="!model.id.startsWith('_new:')" class="cw-trial-action"><PointReadFeedback :state="readState" :point="resolved || model" compact @stop="$emit('stopTrial')" /><a-tooltip :title="$t('collectorWorkspace.savedOnly')"><j-permission-button class="cw-link" type="link" size="small" :disabled="readState?.running" hasPermission="data-collect:view" @click="$emit('trial')"><AIcon :type="readState?.running ? 'LoadingOutlined' : 'PlayCircleOutlined'" />{{ $t('collectorWorkspace.read') }}</j-permission-button></a-tooltip></div></div>
+      <section class="cw-point-source" :aria-label="$t('collectorEditing.source')"><div class="cw-between cw-settings-title"><h2><AIcon type="NumberOutlined" />{{ $t('collectorEditing.source') }}</h2></div>
       <a-spin :spinning="plugin.loading.value">
         <a-alert v-if="plugin.error.value" type="error" :message="plugin.error.value" show-icon><template #action><a-button size="small" @click="plugin.retry">{{ $t('collectorWorkspace.retry') }}</a-button></template></a-alert>
         <div class="cw-content-fields cw-source-fields"><RenderComponents v-if="plugin.source.value" :value="plugin.source.value" @ready="ready" @error="onPluginError" /><a-skeleton v-else-if="plugin.loading.value" active :paragraph="{rows:2}" /></div>
@@ -26,12 +27,12 @@
       </section>
       <ProcessingRules ref="rules" :model="model" :capabilities="plugin.capabilities.value" />
       <div v-if="error || pluginError" class="cw-error" role="alert">{{ error || pluginError }}</div>
-      <div class="cw-editor-footer"><small :class="dirty ? 'cw-draft-pending' : 'cw-muted'">{{ $t(dirty ? 'collectorWorkspace.unsaved' : 'collectorWorkspace.applied') }}</small><a-button size="small" :disabled="!dirty || saving" @click="$emit('restore')">{{ $t('collectorWorkspace.restore') }}</a-button><j-permission-button size="small" type="primary" :hasPermission="model.id.startsWith('_new:') ? 'data-collect:add' : 'data-collect:update'" :loading="saving" :disabled="!dirty || !!pluginError || !!plugin.error.value" @click="apply"><AIcon type="CheckOutlined" />{{ $t('collectorWorkspace.apply') }}</j-permission-button></div>
+      <div class="cw-editor-footer"><small :class="isNew || dirty ? 'cw-draft-pending' : 'cw-muted'">{{ $t(isNew || dirty ? 'collectorWorkspace.unsaved' : 'collectorWorkspace.applied') }}</small><a-button v-if="isNew" size="small" :disabled="saving" @click="$emit('cancelNew')">{{ $t('collectorPointDraft.cancel') }}</a-button><a-button v-else size="small" :disabled="!dirty || saving" @click="$emit('restore')">{{ $t('collectorWorkspace.restore') }}</a-button><j-permission-button size="small" type="primary" :hasPermission="model.id.startsWith('_new:') ? 'data-collect:add' : 'data-collect:update'" :loading="saving" :disabled="!dirty || !!pluginError || !!plugin.error.value" @click="apply"><AIcon type="CheckOutlined" />{{ $t('collectorWorkspace.apply') }}</j-permission-button></div>
     </a-form>
   </section>
 </template>
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { FormInstance } from 'ant-design-vue'
 import EditorIconPicker from './EditorIconPicker.vue'
 import type { CollectorObject, PointRow } from '../../../../types/workspace'
@@ -39,8 +40,6 @@ import { usePointPlugin } from '../../hook/usePointPlugin'
 import RenderComponents from '../../../../components/RenderComponents'
 import AcquisitionSettings from './AcquisitionSettings.vue'
 import ProcessingRules from './ProcessingRules.vue'
-import PointReadFeedback from './PointReadFeedback.vue'
-import type { PointTrialState } from '../../hook/usePointTrial'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import PointValueDisplay from './PointValueDisplay.vue'
 import PointIdentity from './PointIdentity.vue'
@@ -48,8 +47,9 @@ import RuntimeCardMetrics from './RuntimeCardMetrics.vue'
 import { useI18n } from 'vue-i18n'
 import { _validateField } from '../../../../api/data-collect/collector'
 const { t } = useI18n()
-const props = defineProps<{ model: CollectorObject; collector: CollectorObject; resolved?: PointRow; dirty: boolean; saving: boolean; error?: string; readState?:PointTrialState }>()
-const emit = defineEmits<{ apply: [validate: () => Promise<unknown>]; restore: []; trial: []; stopTrial:[]; close: []; ready: [model:CollectorObject]; diagnosticVisibility: [visible:boolean] }>()
+const props = defineProps<{ model: CollectorObject; collector: CollectorObject; resolved?: PointRow; dirty: boolean; saving: boolean; error?: string }>()
+const isNew = computed(() => props.model.id.startsWith('_new:'))
+const emit = defineEmits<{ apply: [validate: () => Promise<unknown>]; restore: []; cancelNew: []; close: []; ready: [model:CollectorObject]; diagnosticVisibility: [visible:boolean] }>()
 const form = ref<FormInstance>(), rules = ref<InstanceType<typeof ProcessingRules>>(), pluginError = ref('')
 const noteExpanded = ref(!!props.model.description), noteInput = ref<{ focus: () => void }>()
 function toggleNote() { noteExpanded.value = !noteExpanded.value; if (noteExpanded.value) void nextTick(() => noteInput.value?.focus()) }

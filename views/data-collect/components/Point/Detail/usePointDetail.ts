@@ -13,7 +13,7 @@ import { POINT_PERSISTENCE, type PointEditor } from './detailContext'
 import { pointReturnLocation } from './pointDetailNavigation'
 
 const runtimeFields = ['state', 'runningState', 'effectiveRunningState'] as const
-const tabKeys = ['Info', 'AdvancedConfiguration', 'HistoryData', 'RelatedDevice', 'PointLogs', 'Alarm']
+const tabKeys = ['Info', 'AdvancedConfiguration', 'HistoryData', 'PointLogs', 'Alarm']
 export function usePointDetail() {
   const { t: $t } = useI18n()
   const route = useRoute(), router = useRouter(), menu = useMenuStore()
@@ -33,7 +33,6 @@ export function usePointDetail() {
     { key: 'Info', label: $t('DataCollect.index.400151-31') },
     { key: 'AdvancedConfiguration', label: $t('DataCollect.index.400151-32') },
     { key: 'HistoryData', label: $t('DataCollect.index.400151-33') },
-    { key: 'RelatedDevice', label: $t('DataCollect.index.400152-0') },
     { key: 'PointLogs', label: $t('DataCollect.index.400151-34') },
     { key: 'Alarm', label: $t('DataCollect.index.400151-35') },
   ])

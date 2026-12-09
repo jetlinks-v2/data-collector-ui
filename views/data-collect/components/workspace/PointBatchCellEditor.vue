@@ -16,5 +16,5 @@ const {host,form,model,rules,change,blur,validate}=usePointBatchCellEditor(props
 defineExpose({validate})
 </script>
 <style scoped>
-.cw-batch-cell-editor{min-width:0;width:100%}.cw-batch-cell-editor :deep(.ant-form-item){margin:0}.cw-batch-cell-editor.is-compact :deep(.ant-form-item-explain),.cw-batch-cell-editor.is-compact :deep(.ant-form-item-margin-offset){display:none}.cw-batch-cell-editor :deep(.ant-input),.cw-batch-cell-editor :deep(.ant-input-number),.cw-batch-cell-editor :deep(.ant-select){width:100%;font-size:12px}.cw-batch-cell-editor :deep(.ant-input){height:26px}
+.cw-batch-cell-editor{min-width:0;width:100%}.cw-batch-cell-editor :deep(.ant-form-item){margin:0}.cw-batch-cell-editor.is-compact :deep(.ant-form-item-explain),.cw-batch-cell-editor.is-compact :deep(.ant-form-item-margin-offset){display:none}.cw-batch-cell-editor :deep(.ant-form-item-control-input-content > :is(.ant-input,.ant-input-number,.ant-select)){width:100%}.cw-batch-cell-editor :deep(:is(.ant-input,.ant-input-number,.ant-select)){font-size:12px}.cw-batch-cell-editor :deep(.ant-input){height:26px}
 </style>

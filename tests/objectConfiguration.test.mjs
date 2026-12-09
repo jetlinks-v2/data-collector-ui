@@ -49,6 +49,22 @@ test('saving configuration never replays the opening lifecycle state',async()=>{
   }
 })
 
+test('a new-point output destination stays in the template, not the collector connection',async()=>{
+  const state=objectEditor('collector')
+  try {
+    await settle(); state.editor.ready()
+    state.editor.model.features=['storageData']
+    state.editor.model.configuration.template={configuration:{outputHandler:'edgeCollectorDataHandler'}}
+    await state.editor.save(async()=>{})
+    const payload=state.calls[0].payload
+    assert.deepEqual(payload.managedConfiguration,{diagnosticsEnabled:true})
+    assert.deepEqual(payload.configuration.template.features,['storageData'])
+    assert.deepEqual(payload.configuration.template.configuration,{outputHandler:'edgeCollectorDataHandler'})
+    assert.equal(payload.configuration.host,'192.0.2.1')
+    assert.equal(payload.configuration.outputHandler,undefined)
+  } finally {state.scope.stop()}
+})
+
 test('restoring a configuration keeps its injected model and resets plugin-local field references',async()=>{
   const state=objectEditor()
   try {

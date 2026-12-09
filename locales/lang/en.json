@@ -1,4 +1,9 @@
 {
+  "cloudReport.destination": "Output destination",
+  "cloudReport.pointHint": "Report point data that passes the output conditions to the cloud.",
+  "collectorPointDraft.cancel": "Cancel new point",
+  "collectorPointDraft.hint": "Fill in the point details, then select Apply to create it.",
+  "cloudReport.title": "Report to cloud",
   "collectorPointLookup": {
     "title": "Find a point",
     "placeholder": "Point name, key or full ID",
@@ -249,6 +254,7 @@
     "empty": "Add a row, generate an address range, or paste Excel cells.",
     "automaticType": "Automatic decoding",
     "pluginType": "Type not selected",
+    "chooseCodec": "Select data type",
     "nameRequired": "Enter a point name",
     "duplicateKey": "This key is duplicated within the collector",
     "invalidInterval": "Use an integer interval from 0 to 2147483647 milliseconds",
@@ -262,6 +268,7 @@
     "remoteDeleted": "This point no longer exists. Restore the row and review.",
     "fixErrors": "Fix the marked rows before confirming.",
     "saveIncomplete": "Some saves were not confirmed. The draft is retained; review and retry.",
+    "deleteIncomplete": "Some points could not be deleted. The remaining rows are still marked for deletion; you can retry.",
     "generatedName": "Point {index}",
     "invalidCodec": "Unknown data type. Choose one from the list.",
     "field": {
@@ -293,6 +300,8 @@
     "sort": "Sort",
     "filter": "Filter"
   },
+  "collectorPointDelete": {"confirm": "Permanently delete the {count} selected point(s)?", "result": "Deleted {count}/{total} points"},
+  "collectorPointView": {"raw": "Raw bytes", "noBytes": "No raw bytes", "noSample": "No sample", "parsed": "Parsed value", "last": "Last value", "detail": "Sample details"},
   "collectorValue": {
     "view": "Display",
     "value": "Value",

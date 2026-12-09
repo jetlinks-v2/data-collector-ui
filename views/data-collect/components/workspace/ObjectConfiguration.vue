@@ -23,7 +23,7 @@
       <a-collapse v-if="kind === 'collector' && !formOnly" ghost class="cw-content-defaults"><a-collapse-panel key="defaults"><template #header><span>{{ $t('collectorEditing.newPointDefaults') }}<small>{{ $t('collectorEditing.newPointDefaultsHint') }}</small></span></template>
         <div class="cw-content-fields">
         <AcquisitionSettings :model="model" :capabilities="capabilities" />
-        <ProcessingRules ref="rules" :model="model" :capabilities="capabilities" />
+        <ProcessingRules ref="rules" :model="model" :capabilities="capabilities" point-defaults />
         </div>
       </a-collapse-panel></a-collapse>
     </a-form>
