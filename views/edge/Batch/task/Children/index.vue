@@ -324,7 +324,7 @@ const columns = [
     title: $t("Children.index.645257-23"),
     key: "Mapping",
     scopedSlots: true,
-    width: 90,
+    width: 140,
     ellipsis: true,
     fixed: "right",
   },

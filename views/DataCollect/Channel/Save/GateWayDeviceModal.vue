@@ -143,7 +143,7 @@ const columns = [
   {
     title: $t('Save.GateWayDeviceModal.290645-5'),
     dataIndex: 'state',
-    width: 90,
+    width: 130,
     search: {
       type: 'select',
       options: [
