@@ -55,6 +55,27 @@ function environment() {
   return {state,current,calls,deletions,retained,metadataCalls,api,load,failAt:value=>{failAt=value},collector,directory}
 }
 const point=(id='existing')=>({id,name:'Old name',pointKey:`key_${id}`,provider:'test',collectorId:'c',interval:1000,accessModes:[{value:'read',text:'读'}],configuration:{address:'40001',quantity:1,custom:'keep'},managedConfiguration:{codec:'int16',conversion:{formula:'value*10'}}})
+test('restored drafts revalidate after the current adapter is ready without dropping invalid input', async () => {
+  const { state, retained } = environment(),
+    plugin = state.adapter.value
+  state.adapter.value = undefined
+  retained.push({
+    key: 'draft',
+    point: point('draft'),
+    address: '',
+    validationError: 'stale protocol error',
+    inputs: { interval: 'bad' },
+    fieldErrors: { interval: 'invalidInterval' }
+  })
+  await state.start([])
+  state.adapter.value = plugin
+  await vue.nextTick()
+  const row = state.rows.value[0]
+  assert.equal(row.address, '40001')
+  assert.equal(row.validationError, undefined)
+  assert.equal(row.inputs.interval, 'bad')
+  assert.equal(row.fieldErrors.interval, 'invalidInterval')
+})
 test('batch entry defaults to every directory point, while an explicit filtered or selected scope stays bounded',async()=>{
   const {state,current,directory}=environment()
   directory.value=Array.from({length:105},(_,index)=>point(`p${index}`))
@@ -140,14 +161,98 @@ test('deletion survives local draft recovery, ignores derived address text and r
   directory.value=[{...point('a'),address:'Human-readable address'},point('b')]
   await state.start(['a','b']);state.updateFilters({identity:'key_a'});state.remove(['a','b'])
   assert.equal(state.rows.value.find(row=>row.key==='b').deleted,undefined)
-  retained.push(clone(state.rows.value.find(row=>row.key==='a')));state.close();await state.start(['b'])
-  assert.equal(state.rows.value.find(row=>row.key==='a').deleted,true)
+  retained.push({ ...clone(state.rows.value.find((row) => row.key === 'a')), saveError: 'Previous remoteConflict' })
+  state.close()
+  await state.start(['b'])
+  const restored = state.rows.value.find((row) => row.key === 'a')
+  assert.equal(restored.deleted, true)
+  assert.equal(restored.saveError, undefined)
+  assert.equal(state.counts.value.errors, 0)
   await state.confirmSave();assert.deepEqual(deletions,[['a']]);assert.equal(current.has('b'),true)
 })
-test('a concurrent edit prevents deletion; restoring the row cancels its deletion mark',async()=>{
+test('four confirmed deletions use identities, not the configuration snapshot from the preceding save', async () => {
+  const { state, current, calls, deletions } = environment(),
+    ids = ['qa', '3', '4', '5']
+  for (const id of [...ids, 'keep']) current.set(id, point(id))
+  await state.start([...current.keys()])
+  for (const row of state.rows.value.slice(0, 4)) state.change(row, 'name', 'Saved ' + row.key)
+  await state.confirmSave()
+  assert.match(state.notice.value, /saved/)
+  current.get('3').modifyTime = 12345
+  current.get('4').state = { value: 'enabled' }
+  current.get('5').configuration.address = '40003'
+  state.change(state.rows.value[1], 'interval', 'invalid')
+  state.remove(ids)
+  assert.equal(state.notice.value, '')
+  assert.equal(state.counts.value.deleted, 4)
+  assert.equal(state.counts.value.errors, 0)
+  state.updateFilters({ review: 'issues' })
+  assert.equal(state.visibleRows.value.length, 0)
+  await state.confirmSave()
+  assert.deepEqual(deletions, [ids])
+  assert.equal(calls.length, 1)
+  assert.deepEqual([...current.keys()], ['keep'])
+  assert.deepEqual(
+    state.rows.value.map((row) => row.key),
+    ['keep']
+  )
+  assert.equal(state.error.value, '')
+})
+test('mixed save validates and checks conflicts on edits before deleting; untouched legacy fields do not block deletion', async () => {
+  const { state, current, calls, deletions } = environment()
+  for (const id of ['edit', 'remove', 'keep']) current.set(id, point(id))
+  current.get('keep').accessModes = []
+  await state.start([...current.keys()])
+  const [edited] = state.rows.value
+  state.change(edited, 'interval', 'bad')
+  state.remove(['remove'])
+  await state.confirmSave()
+  assert.equal(state.counts.value.errors, 1)
+  assert.deepEqual(state.issues.value.get('remove'), [])
+  assert.deepEqual(state.issues.value.get('keep'), [])
+  assert.match(state.error.value, /fixErrors/)
+  assert.equal(deletions.length, 0)
+  state.change(edited, 'interval', '500')
+  current.get('edit').interval = 2000
+  await state.confirmSave()
+  assert.match(edited.saveError, /remoteConflict/)
+  assert.equal(deletions.length, 0)
+  assert.equal(calls.length, 0)
+  state.toggle('edit')
+  await state.restoreSelected()
+  await state.confirmSave()
+  assert.deepEqual(deletions, [['remove']])
+  assert.equal(current.get('edit').interval, 2000)
+  assert.deepEqual(current.get('keep').accessModes, [])
+})
+test('deletion does not wait for a pending cell rule on a marked or discarded row', async () => {
+  const { state, current, deletions } = environment()
+  current.set('existing', point())
+  await state.start(['existing'])
+  const existing = state.rows.value[0],
+    added = state.add()
+  let reject
+  const pending = new Promise((_, fail) => {
+    reject = fail
+  })
+  for (const row of [existing, added]) state.trackValidation(row, 'plugin:address', pending)
+  state.remove([existing.key, added.key])
+  const saving = state.confirmSave()
+  try {
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(deletions, [['existing']])
+    assert.equal(state.saving.value, false)
+  } finally {
+    reject(new Error('stale rule'))
+    await saving
+  }
+  assert.equal(state.error.value, '')
+  assert.equal(state.counts.value.errors, 0)
+})
+test('restoring a marked row cancels deletion and reads the current configuration', async () => {
   const {state,current,deletions}=environment();current.set('existing',point());await state.start(['existing'])
   state.remove(['existing']);current.set('existing',{...point(),name:'Remote change'})
-  await state.confirmSave();assert.equal(deletions.length,0);assert.match(state.rows.value[0].saveError,/remoteConflict/)
+  assert.equal(deletions.length, 0)
   state.toggle('existing');await state.restoreSelected();assert.equal(state.rows.value[0].deleted,undefined)
   assert.equal(state.rows.value[0].point.name,'Remote change');assert.equal(state.dirty.value,false)
 })
@@ -161,7 +266,15 @@ test('an interrupted deletion retries idempotently without recreating the point'
 test('partially completed deletion retains only failed rows and retries the remaining identities',async()=>{
   const {state,current,deletions,api}=environment();for(const id of ['a','b'])current.set(id,point(id));await state.start(['a','b'])
   state.remove(['a','b']);api.batchDeletePoint=async ids=>{deletions.push(ids);current.delete(ids[0]);return {success:true,result:1}}
-  await state.confirmSave();assert.deepEqual(state.rows.value.map(row=>row.key),['b']);assert.match(state.rows.value[0].saveError,/saveIncomplete/)
+  await state.confirmSave()
+  assert.deepEqual(
+    state.rows.value.map((row) => row.key),
+    ['b']
+  )
+  assert.match(state.rows.value[0].saveError, /deleteIncomplete/)
+  assert.match(state.error.value, /deleteIncomplete/)
+  assert.equal(state.counts.value.errors, 0)
+  assert.equal(state.counts.value.deleted, 1)
   await state.confirmSave();assert.deepEqual(deletions,[['a','b'],['b']]);assert.equal(state.rows.value.length,0)
 })
 test('deleted keys may be reused by a new row and removal completes before the replacement save',async()=>{
@@ -365,16 +478,36 @@ test('save awaits cell rules and ignores a superseded validation response',async
   state.change(row,'plugin:type','Integer');staleReject({errorFields:[{errors:['stale type']}]});await new Promise(resolve=>setImmediate(resolve));assert.equal(row.ruleErrors['plugin:type'],undefined)
   await state.confirmSave();assert.equal(calls.length,1);assert.equal(calls[0][0].configuration.type,'Integer')
 })
-test('metadata is requested for the active decoding point and reused across its decoding cells',async()=>{
+test('decoding and access selectors share active-row metadata and respect read-only areas', async () => {
   const oldWindow=globalThis.window;globalThis.window={addEventListener(){},removeEventListener(){}}
   try {
-    const {state,current,load,metadataCalls}=environment()
+    const { state, current, load, metadataCalls, api } = environment()
+    const getMetadata = api.queryPointMetadata
+    api.queryPointMetadata = async (provider, input) => {
+      const response = await getMetadata(provider, input)
+      if (input.configuration.address === '30001') response.result.accessModes = [{ value: 'read' }]
+      return response
+    }
     for(let index=0;index<1226;index++)current.set(String(index),point(String(index)))
+    current.get('1').configuration.address = '30001'
     await state.start([...current.keys()]);const before=metadataCalls.length,grid=load('views/data-collect/hook/usePointBatchGrid.ts').usePointBatchGrid(state)
     assert.ok(grid.window.value.length<30);assert.equal(metadataCalls.length,before)
     await grid.activate(state.rows.value[0],'codec');await new Promise(resolve=>setImmediate(resolve));grid.commit()
     await grid.activate(state.rows.value[0],'byteLayout');await new Promise(resolve=>setImmediate(resolve));grid.commit()
+    await grid.activate(state.rows.value[0], 'accessModes')
+    assert.deepEqual(
+      grid.decoding.capabilities.value.accessModes.map((mode) => mode.value),
+      ['read', 'write', 'subscribe']
+    )
+    grid.commit()
     assert.equal(metadataCalls.length,before+1);assert.equal(grid.decoding.codecs.value.length,2)
+    await grid.activate(state.rows.value[1], 'accessModes')
+    assert.equal(metadataCalls.length, before + 2)
+    assert.deepEqual(
+      grid.decoding.capabilities.value.accessModes.map((mode) => mode.value),
+      ['read']
+    )
+    assert.equal(metadataCalls.at(-1).input.configuration.address, '30001')
   } finally {globalThis.window=oldWindow}
 })
 test('only stale local validation alerts clear after correction; request failures remain visible',async()=>{

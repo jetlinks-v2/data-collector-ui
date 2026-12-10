@@ -57,7 +57,17 @@ export interface CollectorMonitoringSnapshot { timestamp:number; collectors:Runt
 export interface WorkspaceRecordingTarget { collectorId:string; serverId:string; interval:number }
 export type CollectorWorkspaceQuery = {
   monitoring:Array<{ids:string[];channelIds:string[];interval:number;metrics:string[]|null}>
-  observation?:{id:string;pointIds:string[];interval:number;metrics:string[]|null;pointMetrics:string[]|null;channelMetrics:string[]|null;includeData:boolean;includeObjects?:boolean}
+  observation?: {
+    id: string
+    pointIds: string[]
+    interval: number
+    metrics: string[] | null
+    pointMetrics: string[] | null
+    channelMetrics: string[] | null
+    includeData: boolean
+    includeRawData?: boolean
+    includeObjects?: boolean
+  }
   recording?:WorkspaceRecordingTarget
 }
 export interface CollectorWorkspaceFrame { monitoring?:CollectorMonitoringSnapshot;observation?:CollectorObservation;recording?:RecordingSnapshot }

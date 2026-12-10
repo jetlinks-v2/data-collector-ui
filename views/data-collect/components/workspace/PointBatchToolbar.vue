@@ -10,6 +10,16 @@
           <j-permission-button size="small" hasPermission="data-collect:action" :disabled="state.busy || state.blocked || !state.keys.length" @click="$emit('run', 'enable')"><AIcon type="PlayCircleOutlined" />{{ $t('collectorListActions.enable') }}</j-permission-button>
           <j-permission-button size="small" hasPermission="data-collect:action" :disabled="state.busy || state.blocked || !state.keys.length" @click="$emit('run', 'disable')"><AIcon type="PauseCircleOutlined" />{{ $t('collectorListActions.disable') }}</j-permission-button>
           <j-permission-button size="small" hasPermission="data-collect:view" :disabled="state.busy || state.blocked || !state.keys.length" @click="$emit('run', 'read')"><AIcon type="ExperimentOutlined" />{{ $t('collectorWorkspace.read') }}</j-permission-button>
+          <j-permission-button
+            size="small"
+            danger
+            hasPermission="data-collect:delete"
+            :disabled="state.busy || state.blocked || !state.keys.length"
+            :pop-confirm="deletePrompt"
+          >
+            <AIcon type="DeleteOutlined" />
+            {{ $t('Point.index.400149-5') }}
+          </j-permission-button>
         </span>
       </a-tooltip>
     </template>
@@ -19,7 +29,21 @@
   </div>
 </template>
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { PointBatchAction, PointSelection } from '../../../../utils/workspaceList'
-defineProps<{ state: PointSelection }>()
-defineEmits<{ start: []; all: []; clear: []; run: [action: PointBatchAction] }>()
+const props = defineProps<{ state: PointSelection }>()
+const emit = defineEmits<{ start: []; all: []; clear: []; run: [action: PointBatchAction] }>()
+const { t } = useI18n()
+const deletePrompt = computed(() => {
+  const keys = props.state.keys
+  return {
+    title: t('collectorPointDelete.confirm', { count: keys.length }),
+    okText: t('Point.index.400149-5'),
+    okButtonProps: { danger: true },
+    onConfirm: () => {
+      if (props.state.selecting && props.state.keys === keys) emit('run', 'delete')
+    }
+  }
+})
 </script>

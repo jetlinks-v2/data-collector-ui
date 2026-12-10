@@ -29,7 +29,7 @@ test('request failures preserve input and never report completion or close',asyn
     await state.handleOk()
     assert.equal(state.formData.value.value,'18446744073709551615')
     assert.equal(state.loading.value,false)
-    assert.ok(state.writeError.value)
+    assert.match(state.writeError.value, /offline|denied/)
     assert.deepEqual(events,[])
     assert.deepEqual(messages,[])
   }

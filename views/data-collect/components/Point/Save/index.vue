@@ -142,7 +142,7 @@ const advancedFeatures = ['storageData', 'storageOutlier', 'storageDeadband']
 const advancedManagedConfigurationKeys = ['outlier', 'deadband', 'handler']
 
 const _collector = computed(() => {
-  return {...props.collector, ...(props.collector?.configuration?.template || {})}
+  return { ...props.collector, ...omit(props.collector?.configuration?.template, 'configuration') }
 })
 
 provide('plugin-form', formData)
@@ -201,6 +201,12 @@ const submit = async (flag) => {
   if (resp) {
     loading.value = true;
     const submitData = buildSubmitData()
+    if (!props.data?.id) {
+      submitData.configuration = {
+        ...props.collector?.configuration?.template?.configuration,
+        ...submitData.configuration
+      }
+    }
     const response = !props.data?.id
         ? await savePointBatch(submitData).finally(() => {
           loading.value = false

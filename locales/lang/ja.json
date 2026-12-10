@@ -1,4 +1,9 @@
 {
+  "cloudReport.destination": "出力先",
+  "cloudReport.pointHint": "出力条件を満たすポイントデータをクラウドへ送信します。",
+  "collectorPointDraft.cancel": "新規作成をキャンセル",
+  "collectorPointDraft.hint": "ポイントの情報を入力し、「適用」で作成します。",
+  "cloudReport.title": "クラウドに報告",
   "collectorPointLookup": {
     "title": "ポイントを検索",
     "placeholder": "名前、識別子、または完全な ID",
@@ -249,6 +254,7 @@
     "empty": "行追加、アドレス範囲の生成、または Excel の貼り付けで開始します。",
     "automaticType": "自動解析",
     "pluginType": "型未選択",
+    "chooseCodec": "データ型を選択",
     "nameRequired": "点の名前を入力してください",
     "duplicateKey": "この収集設定内でキーが重複しています",
     "invalidInterval": "周期は 0～2147483647 の整数ミリ秒で入力してください",
@@ -262,6 +268,7 @@
     "remoteDeleted": "この点は存在しません。行を戻して確認してください。",
     "fixErrors": "印のある行を修正してから保存してください。",
     "saveIncomplete": "一部の保存を確認できません。下書きを保持しました。確認して再試行してください。",
+    "deleteIncomplete": "削除できなかったポイントは削除予定のまま残っています。再度削除を確定してください。",
     "generatedName": "点 {index}",
     "invalidCodec": "不明な型です。一覧から選択してください。",
     "field": {
@@ -293,6 +300,11 @@
     "sort": "並べ替え",
     "filter": "絞り込み"
   },
+  "collectorPointDelete": {
+    "confirm": "選択した {count} 件のポイントを削除しますか？この操作は取り消せません。",
+    "result": "{total} 件中 {count} 件のポイントを削除しました"
+  },
+  "collectorPointView": { "raw": "生バイト", "noBytes": "バイトなし", "noSample": "サンプルなし" },
   "collectorValue": {
     "view": "表示方法",
     "value": "値",

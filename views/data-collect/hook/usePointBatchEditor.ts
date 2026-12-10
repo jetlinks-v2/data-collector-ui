@@ -1,8 +1,8 @@
 import { computed, ref, watch, type Ref } from 'vue'
-import { cloneDeep, isEqual } from 'lodash-es'
+import { cloneDeep } from 'lodash-es'
 import { useI18n } from 'vue-i18n'
 import { queryPointNoPaging, savePointBatch, batchDeletePoint, queryPointMetadata } from '../../../api/data-collect/collector'
-import { batchRow, batchIssues, changedBatchRow, editableBatchPoint, mergeBatchPoint, newBatchPoint } from '../../../utils/pointBatchDraft'
+import { batchRow, batchIssues, changedBatchRow, mergeBatchPoint, newBatchPoint } from '../../../utils/pointBatchDraft'
 import { mapPointClipboard, normalizeClipboardValue } from '../../../utils/pointBatchClipboard'
 import { batchFilterActive, emptyBatchFilters, matchesBatchFilters } from '../../../utils/pointBatchFilter'
 import { pointBatchGridColumns } from '../../../utils/pointBatchColumns'
@@ -39,7 +39,8 @@ export function usePointBatchEditor(collector: Ref<CollectorObject | undefined>,
   const dirty = computed(() => rows.value.some(changedBatchRow))
   const counts = computed(() => ({ added: rows.value.filter(row => !row.baseline).length, modified: rows.value.filter(row => row.baseline && !row.deleted && changedBatchRow(row)).length, deleted: rows.value.filter(row => row.deleted).length, errors: [...issues.value.values()].filter(values => values.length).length }))
   let revision = 0, capabilitiesLoaded = false, localValidationFailure=false
-  const cellVersions=new Map<string,number>(),validations=new Set<Promise<void>>()
+  const cellVersions = new Map<string, number>(),
+    validations = new Map<Promise<void>, PointBatchRow>()
   const message = (cause: unknown) => {
     const key = cause instanceof Error ? cause.message : String(cause)
     if (key === 'keyRequired') return t('collectorBatchKeyRequired')
@@ -58,7 +59,7 @@ export function usePointBatchEditor(collector: Ref<CollectorObject | undefined>,
       const text=cause?.errorFields?.flatMap((field:{errors?:string[]})=>field.errors || [])[0] || (cause instanceof Error?cause.message:String(cause))
       ;(row.ruleErrors ||= {})[key]=text
     }).finally(()=>validations.delete(pending))
-    validations.add(pending)
+    validations.set(pending, row)
   }
   const parseClipboard=(text:string,start:BatchCellKey='name',allColumns=false)=>mapPointClipboard(text,start,columns.value,allColumns ? columns.value : displayColumns.value)
   async function loadCapabilities(point?: PointRow) {
@@ -91,6 +92,8 @@ export function usePointBatchEditor(collector: Ref<CollectorObject | undefined>,
     capabilitiesLoaded = false
     loading.value = true; error.value = ''; selected.value = []; rows.value = []; filters.value = emptyBatchFilters(); notice.value = ''; ++filterRevision.value
     const retained = storage.restore()
+    // 删除标记可恢复，上一次提交的错误不是本次删除的结果。
+    for (const row of retained) if (row.deleted) row.saveError = undefined
     open.value = true
     try {
       const existing = await fetchRows([...new Set([...ids, ...retained.filter(row => row.baseline).map(row => row.point.id)])])
@@ -107,7 +110,13 @@ export function usePointBatchEditor(collector: Ref<CollectorObject | undefined>,
     finally { if (token === revision) loading.value = false }
   }
   function close() { if (!saving.value) { commitInput.value?.(); storage.flush(); open.value = false; ++revision } }
-  function id() { return crypto.randomUUID().replace(/-/g, '') }
+  function id() {
+    // 内网 HTTP 也可用的随机源；保持原有不带连字符的 UUID v4 格式。
+    const bytes = crypto.getRandomValues(new Uint8Array(16))
+    bytes[6] = (bytes[6] & 0x0f) | 0x40
+    bytes[8] = (bytes[8] & 0x3f) | 0x80
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  }
   function add() {
     if (!collector.value || saving.value) return
     const row = batchRow(newBatchPoint(collector.value, id()), adapter.value, false)
@@ -136,7 +145,9 @@ export function usePointBatchEditor(collector: Ref<CollectorObject | undefined>,
       if (!row.baseline) return false
       row.deleted = true; row.saveError = undefined; return true
     })
-    selected.value = []; storage.flush()
+    notice.value = ''
+    selected.value = []
+    storage.flush()
   }
   function undoRemove(row: PointBatchRow) { if (!saving.value) { row.deleted = false; row.saveError = undefined; storage.flush() } }
   async function restoreSelected() {
@@ -225,29 +236,30 @@ export function usePointBatchEditor(collector: Ref<CollectorObject | undefined>,
   }
   async function confirmSave() {
     if (saving.value || loading.value || !dirty.value) return
-    commitInput.value?.();error.value = ''; saving.value = true;localValidationFailure=false
-    await Promise.all([...validations])
+    commitInput.value?.()
+    error.value = ''
+    notice.value = ''
+    saving.value = true
+    localValidationFailure = false
+    await Promise.all(
+      [...validations].filter(([, row]) => !row.deleted && rows.value.includes(row)).map(([pending]) => pending)
+    )
     // Old request errors can be retried; field validation and concurrent edits are checked again.
     for (const row of rows.value) row.saveError = undefined
     const changed = rows.value.filter(changedBatchRow)
+    const updates = changed.filter((row) => !row.deleted),
+      removals = changed.filter((row) => row.deleted)
     try {
-      for (const row of changed) if (!row.deleted && adapter.value) {
-        finishPointBatchRow(row,[],adapter.value)
+      if (adapter.value) {
+        for (const row of updates) finishPointBatchRow(row, [], adapter.value)
       }
       if (counts.value.errors) {localValidationFailure=true;throw new Error('fixErrors')}
       const latest = new Map((await fetchRows(changed.map(row => row.point.id))).map(point => [point.id, point]))
       const payloads = new Map<string, PointRow>()
-      for (const row of changed) {
+      // 只有新增和修改会写配置；确认删除只使用当前采集器内的点位 ID。
+      for (const row of updates) {
         try {
-          const current = latest.get(row.point.id)
-          if (row.deleted) {
-            // Never delete a configuration changed by another editor since this draft was opened.
-            if (current) {
-              const base = cloneDeep(row.baseline!), remote = editableBatchPoint(current)
-              delete base.address; delete remote.address
-              if (!isEqual(base, remote)) throw new Error('remoteConflict')
-            }
-          } else payloads.set(row.key, mergeBatchPoint(row, current))
+          payloads.set(row.key, mergeBatchPoint(row, latest.get(row.point.id)))
         }
         catch (cause) { row.saveError = message(cause) }
       }
@@ -259,25 +271,23 @@ export function usePointBatchEditor(collector: Ref<CollectorObject | undefined>,
         directory.value = directory.value.filter(point => !completed.has(point.id))
         storage.flush()
       }
-      const removals = changed.filter(row => row.deleted)
       for (let offset = 0; offset < removals.length; offset += 100) {
         const chunk = removals.slice(offset, offset + 100), pending = chunk.filter(row => latest.has(row.point.id))
         try {
           if (pending.length) {
             const response = await batchDeletePoint(pending.map(row => row.point.id))
-            if (!response.success) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
+            if (!response.success) throw new Error(response.message || 'deleteIncomplete')
             if (Number(response.result) !== pending.length) {
               const remaining = new Set((await fetchRows(pending.map(row => row.point.id))).map(point => point.id))
               const completed = new Set(chunk.filter(row => !remaining.has(row.point.id)).map(row => row.key))
               acceptRemovals(completed)
-              if (remaining.size) throw new Error('saveIncomplete')
+              if (remaining.size) throw new Error('deleteIncomplete')
             }
           }
           const completed = new Set(chunk.map(row => row.key))
           acceptRemovals(completed)
         } catch (cause) { for (const row of chunk) row.saveError = message(cause); throw cause }
       }
-      const updates = changed.filter(row => !row.deleted)
       for (let offset = 0; offset < updates.length; offset += 100) {
         const chunk = updates.slice(offset, offset + 100)
         try {
@@ -293,6 +303,16 @@ export function usePointBatchEditor(collector: Ref<CollectorObject | undefined>,
     } catch (cause) { error.value = message(cause) }
     finally { saving.value = false; storage.flush() }
   }
+  // 旧草稿的协议校验是派生结果；按本次加载的插件重算，保留原始输入和字段错误。
+  watch(
+    () => (open.value && !loading.value ? adapter.value : undefined),
+    (plugin) => {
+      if (!plugin) return
+      for (const row of rows.value) {
+        if (!row.deleted && changedBatchRow(row)) finishPointBatchRow(row, [], plugin)
+      }
+    }
+  )
   watch(() => collector.value?.id, () => { commitInput.value?.(); storage.flush(); open.value = false; rows.value = []; selected.value = []; ++revision })
   watch(() => visibleRows.value.map(row => row.key).join(','), () => { const allowed = new Set(visibleRows.value.map(row => row.key)); selected.value = selected.value.filter(key => allowed.has(key)) })
   watch(()=>counts.value.errors,count=>{if(!count && localValidationFailure){if(error.value===message(new Error('fixErrors')))error.value='';localValidationFailure=false}})

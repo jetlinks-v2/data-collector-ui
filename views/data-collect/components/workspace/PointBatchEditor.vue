@@ -27,12 +27,93 @@
       <small class="cw-batch-keyboard-hint">{{ $t('collectorBatch.keyboardHint') }}</small>
     </div>
     <PointBatchQuery :state="state" />
-    <a-alert v-if="state.error.value" type="error" show-icon :message="state.error.value" closable @close="state.error.value = ''" />
+    <a-alert
+      v-if="state.error.value"
+      type="error"
+      show-icon
+      :message="state.error.value"
+      :description="validationDetail"
+      closable
+      @close="state.error.value = ''"
+    />
     <a-alert v-if="state.storage.failed.value || !state.storage.available.value" type="warning" show-icon :message="$t(state.storage.failed.value ? 'collectorBatch.storageFailed' : 'collectorBatch.storageUnavailable')" />
     <a-alert v-if="state.storage.recoveryFailed.value" type="warning" show-icon :message="$t('collectorBatch.recoveryFailed')" />
     <a-skeleton v-if="state.loading.value" active :paragraph="{ rows: 6 }" />
     <PointBatchGrid v-else ref="grid" :state="state" />
-    <div class="cw-batch-footer"><span class="cw-batch-summary"><span v-if="state.filtered.value" class="cw-batch-filter-count">{{ $t('collectorBatchFilter.count', {visible:state.visibleRows.value.length,total:state.rows.value.length}) }}<a-tooltip :title="$t('collectorBatchFilter.clearAll')"><a-button size="small" type="text" :aria-label="$t('collectorBatchFilter.clearAll')" @click="state.clearFilters"><AIcon type="FilterFilled" /></a-button></a-tooltip></span><span>{{ $t('collectorBatch.added', { count: state.counts.value.added }) }}</span><span>{{ $t('collectorBatch.modified', { count: state.counts.value.modified }) }}</span><span v-if="state.counts.value.deleted" class="cw-batch-invalid">{{ $t('collectorBatch.deleted', { count: state.counts.value.deleted }) }}</span><a-button v-if="state.counts.value.errors" size="small" type="link" danger :title="$t('collectorBatch.errorsHint')" @click="grid?.firstError()"><AIcon type="ExclamationCircleOutlined" />{{ $t('collectorBatch.errors', { count: state.counts.value.errors }) }}</a-button><small v-if="state.notice.value" class="cw-batch-notice">{{ state.notice.value }}</small></span><small class="cw-batch-save-hint">{{ $t(state.dirty.value ? 'collectorBatch.confirmHint' : 'collectorBatch.noChanges') }}</small><a-popconfirm :disabled="!state.counts.value.deleted" :title="$t('collectorBatch.deleteConfirm', {count:state.counts.value.deleted})" @confirm="controls.save"><j-permission-button class="cw-batch-confirm-save" size="small" type="primary" hasPermission="data-collect:update" :loading="state.saving.value" :disabled="!state.dirty.value && !grid?.pending || state.loading.value" :title="$t('collectorBatch.confirmHint')" @click="!state.counts.value.deleted && controls.save()"><AIcon type="CheckOutlined" />{{ $t('collectorBatch.confirmSave') }}</j-permission-button></a-popconfirm></div>
+    <!-- 保持单元格焦点直到 click 提交，避免失焦消除告警后移动保存按钮。 -->
+    <div class="cw-batch-footer">
+      <span class="cw-batch-summary">
+        <span
+          v-if="state.filtered.value"
+          class="cw-batch-filter-count"
+        >
+          {{
+            $t('collectorBatchFilter.count', {
+              visible: state.visibleRows.value.length,
+              total: state.rows.value.length
+            })
+          }}
+          <a-tooltip :title="$t('collectorBatchFilter.clearAll')">
+            <a-button
+              size="small"
+              type="text"
+              :aria-label="$t('collectorBatchFilter.clearAll')"
+              @click="state.clearFilters"
+            >
+              <AIcon type="FilterFilled" />
+            </a-button>
+          </a-tooltip>
+        </span>
+        <span>{{ $t('collectorBatch.added', { count: state.counts.value.added }) }}</span>
+        <span>{{ $t('collectorBatch.modified', { count: state.counts.value.modified }) }}</span>
+        <span
+          v-if="state.counts.value.deleted"
+          class="cw-batch-invalid"
+        >
+          {{ $t('collectorBatch.deleted', { count: state.counts.value.deleted }) }}
+        </span>
+        <a-button
+          v-if="state.counts.value.errors"
+          size="small"
+          type="link"
+          danger
+          :title="$t('collectorBatch.errorsHint')"
+          @click="grid?.firstError()"
+        >
+          <AIcon type="ExclamationCircleOutlined" />
+          {{ $t('collectorBatch.errors', { count: state.counts.value.errors }) }}
+        </a-button>
+        <small
+          v-if="state.notice.value"
+          class="cw-batch-notice"
+        >
+          {{ state.notice.value }}
+        </small>
+      </span>
+      <small class="cw-batch-save-hint">
+        {{ $t(state.dirty.value ? 'collectorBatch.confirmHint' : 'collectorBatch.noChanges') }}
+      </small>
+      <a-popconfirm
+        :disabled="!state.counts.value.deleted"
+        :title="$t('collectorBatch.deleteConfirm', { count: state.counts.value.deleted })"
+        @confirm="controls.save"
+      >
+        <j-permission-button
+          class="cw-batch-confirm-save"
+          @pointerdown.left.prevent
+          size="small"
+          type="primary"
+          hasPermission="data-collect:update"
+          :loading="state.saving.value"
+          :disabled="(!state.dirty.value && !grid?.pending) || state.loading.value"
+          :title="$t('collectorBatch.confirmHint')"
+          @click="!state.counts.value.deleted && controls.save()"
+        >
+          <AIcon type="CheckOutlined" />
+          {{ $t('collectorBatch.confirmSave') }}
+        </j-permission-button>
+      </a-popconfirm>
+    </div>
   </section>
   <a-modal v-model:open="importOpen" :title="$t('collectorBatchFiles.title')" :width="520" :confirm-loading="importing" :ok-text="$t('collectorBatch.previewRange')" :ok-button-props="{disabled: !controls.importPreview.value?.rows.length || importing}" @ok="controls.importDraft">
     <a-upload-dragger accept=".xlsx,.csv" :multiple="false" :before-upload="controls.importFile" :show-upload-list="false" :disabled="importing"><p><AIcon :type="importing ? 'LoadingOutlined' : 'InboxOutlined'" style="font-size:28px" /></p><p>{{ $t('collectorBatchFiles.select') }}</p><small class="cw-muted">{{ $t('collectorBatchFiles.hint') }}</small></a-upload-dragger>
@@ -57,6 +138,19 @@ import { useByteLayouts } from '../../hook/useByteLayouts'
 import type { PointBatchEditorState } from '../../hook/usePointBatchEditor'
 const props = defineProps<{ state: PointBatchEditorState; headingTarget?: HTMLElement }>()
 const { t } = useI18n(), controls = usePointBatchControls(props.state)
+const validationDetail = computed(() => {
+  if (props.state.error.value !== t('collectorBatch.fixErrors')) return
+  const index = props.state.rows.value.findIndex((row) => props.state.issues.value.get(row.key)?.length)
+  if (index < 0) return
+  const row = props.state.rows.value[index]
+  return [
+    `#${index + 1}`,
+    row.point.name || row.point.pointKey,
+    ...props.state.issues.value.get(row.key)!.map(props.state.message)
+  ]
+    .filter(Boolean)
+    .join(' · ')
+})
 const exitHint = computed(() => t(props.state.storage.failed.value ? 'collectorBatch.storageFailed' : !props.state.storage.available.value ? 'collectorBatch.storageUnavailable' : 'collectorBatch.exitHint'))
 const { grid, rangeOpen, fillOpen, fillField, fillValue, fillText, fillEditor, modes, importOpen, importing, importError, filename, sheets, sheetIndex } = controls
 const modeOptions = computed(() => props.state.accessModes.value.map(value => accessOption(value, undefined, t)))
