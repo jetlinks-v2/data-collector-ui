@@ -155,6 +155,21 @@
         @ready="mountedEditor = $event"
         @diagnostic-visibility="diagnosticVisibility(selectedPoint || model, $event)"
       >
+        <template #delete>
+          <j-permission-button
+            v-if="pointDeleteAction"
+            size="small"
+            type="text"
+            danger
+            hasPermission="data-collect:delete"
+            :disabled="dirty || saving"
+            :tooltip="dirty ? { title: $t('collectorList.applyDraft') } : undefined"
+            :pop-confirm="{ ...pointDeleteAction.popConfirm, content: model.name }"
+          >
+            <AIcon :type="pointDeleteAction.icon" />
+            {{ pointDeleteAction.text }}
+          </j-permission-button>
+        </template>
         <template #diagnostic>
           <DiagnosticContent
             :state="diagnosticState"
@@ -198,7 +213,7 @@ import WorkspaceEmpty from './components/workspace/WorkspaceEmpty.vue'
 import WorkspacePointLookup from './components/workspace/WorkspacePointLookup.vue'
 import DiagnosticTrigger from './components/workspace/DiagnosticTrigger.vue'
 import { stateValue, type CollectorObject, type PointRow } from '../../types/workspace'
-import { getChannelActions, getCollectorActions } from './utils'
+import { getChannelActions, getCollectorActions, getPointActions } from './utils'
 import { loadWorkspacePoint } from '../../api/data-collect/workspace'
 import { onlyMessage } from '@jetlinks-web/utils'
 import PointIo from './components/workspace/PointIo.vue'
@@ -332,5 +347,17 @@ const stateOptions = computed(() => [
   {value:'disabled', label:t('collectorWorkspace.disabled'), icon:'PauseCircleOutlined', description:t('collectorList.disabledHint')},
 ].map(option=>({...option,count:data.stateCounts.value[option.value]})))
 const { model, dirty, saving, error: draftError, revision } = draft
+const pointDeleteAction = computed(() => {
+  const point = model.value
+  if (!point || point.id.startsWith('_new:')) return
+
+  const { id, collectorId } = point
+  return getPointActions({ id }, async () => {
+    if (editingId.value === id) closePoint(false)
+    if (diagnosticId.value === id) closeDiagnostic()
+    onlyMessage(t('Point.index.400149-14'))
+    if (collector.value?.id === collectorId) await data.loadPoints()
+  }).find(action => action.key === 'delete')
+})
 async function onCollectionCreated(value: CollectorObject) { setupProvider.value = undefined; configurationEditor.value = undefined; await refresh(); select(value) }
 </script>
