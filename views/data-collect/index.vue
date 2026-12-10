@@ -32,6 +32,19 @@
             <a-popconfirm v-if="headingObject && objectState.available.value && !batchEditor.open.value" :title="$t('Channel.index.290640-14', [objectState.label.value])" :description="collector ? headingObject.name : `${headingObject.name} · ${$t('collectorEditing.sharedCount', {count:data.scopedCollectors.value.length})}`" :disabled="objectState.busy.value || batchBusy || saving" @confirm="objectState.toggle">
               <j-permission-button hasPermission="data-collect:update" type="text" size="small" :aria-label="objectState.label.value" :title="objectState.label.value" :loading="objectState.busy.value" :disabled="batchBusy || saving"><AIcon v-if="!objectState.busy.value" :type="objectState.state.value === 'enabled' ? 'StopOutlined' : 'PlayCircleOutlined'" /><span class="cw-action-label">{{ objectState.label.value }}</span></j-permission-button>
             </a-popconfirm>
+            <j-permission-button
+              v-if="objectDeleteAction"
+              hasPermission="data-collect:delete"
+              type="text"
+              size="small"
+              danger
+              :disabled="objectDeleteAction.disabled || objectState.busy.value || batchBusy || saving || objectEditor?.saving"
+              :tooltip="objectDeleteAction.tooltip"
+              :pop-confirm="objectDeleteAction.popConfirm"
+            >
+              <AIcon :type="objectDeleteAction.icon" />
+              <span class="cw-action-label">{{ objectDeleteAction.text }}</span>
+            </j-permission-button>
                 </div>
                 <a-divider v-if="headingObject" />
                 <template v-if="collector">
@@ -185,6 +198,7 @@ import WorkspaceEmpty from './components/workspace/WorkspaceEmpty.vue'
 import WorkspacePointLookup from './components/workspace/WorkspacePointLookup.vue'
 import DiagnosticTrigger from './components/workspace/DiagnosticTrigger.vue'
 import { stateValue, type CollectorObject, type PointRow } from '../../types/workspace'
+import { getChannelActions, getCollectorActions } from './utils'
 import { loadWorkspacePoint } from '../../api/data-collect/workspace'
 import { onlyMessage } from '@jetlinks-web/utils'
 import PointIo from './components/workspace/PointIo.vue'
@@ -289,6 +303,16 @@ function focusMore(event: KeyboardEvent) {
 }
 function closeMore() { moreOpen.value = false; moreTrigger.value?.focus({ preventScroll: true }) }
 watch(moreOpen, open => { if (!open && diagnosticId.value === headingObject.value?.id) closeDiagnostic() })
+const objectDeleteAction = computed(() => {
+  const object = headingObject.value
+  if (!object) return
+
+  const getActions = collector.value ? getCollectorActions : getChannelActions
+  return getActions({ id: object.id, state: { value: stateValue(object.state) } }, () => {
+    closeMore()
+    return refresh()
+  }).find(action => action.key === 'delete')
+})
 const sortOptions = computed(() => [
   { value: 'attention', label: t('collectorList.attentionFirst'), icon: 'WarningOutlined', description: t('collectorList.attentionHint') },
   { value: 'duration', label: t('collectorList.slowestFirst'), icon: 'FieldTimeOutlined', description: t('collectorList.slowestHint') },
