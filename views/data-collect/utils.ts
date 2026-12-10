@@ -155,7 +155,7 @@ export const getCollectorActions = (data: Partial<Record<string, any>>, onAction
     ];
 };
 
-export const getPointActions = (data: Partial<Record<string, any>>, onAction: (id: string, data: Partial<Record<string, any>>) => void): any[] => {
+export const getPointActions = (data: Partial<Record<string, any>>, onAction: (id: string, data: Partial<Record<string, any>>) => void | Promise<void>): any[] => {
     return [
         {
             text: i18n.global.t('Channel.index.290640-16'),
@@ -171,7 +171,7 @@ export const getPointActions = (data: Partial<Record<string, any>>, onAction: (i
                 onConfirm: async () => {
                     const response = await removePoint(data.id);
                     if (response.success) {
-                        onAction('delete', data);
+                        await onAction('delete', data);
                     }
                 },
             },

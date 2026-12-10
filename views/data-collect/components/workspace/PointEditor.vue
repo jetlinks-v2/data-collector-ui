@@ -94,6 +94,7 @@
         <small :class="isNew || dirty ? 'cw-draft-pending' : 'cw-muted'">
           {{ $t(isNew || dirty ? 'collectorWorkspace.unsaved' : 'collectorWorkspace.applied') }}
         </small>
+        <slot name="delete" />
         <a-button
           v-if="isNew"
           size="small"
