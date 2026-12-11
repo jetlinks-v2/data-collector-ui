@@ -18,6 +18,9 @@
     "sortIndex": 2,
     "permissions": [],
     "buttons": [],
+    "options": {
+      "app": { "code":"device-ops" }
+    },
     "children": [
       {
         "code": "data-collect",
