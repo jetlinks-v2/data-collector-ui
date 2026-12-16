@@ -10,7 +10,9 @@ for (const key of ['window','document','navigator','Element','HTMLElement','Node
   Object.defineProperty(globalThis, key, { configurable: true, value: key === 'getComputedStyle' ? dom.window[key].bind(dom.window) : dom.window[key] })
 after(() => dom.window.close())
 const require = createRequire(import.meta.url), vue = require('vue'), module = { exports: {} }
-new Function('require','module','exports',transformSync(readFileSync(new URL('../views/data-collect/hook/useEditorDismiss.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code)(require,module,module.exports)
+const shared = {exports:{}}
+new Function('require','module','exports',transformSync(readFileSync(new URL('../../../jetlinks-web-core/src/components/InlineEditSurface/useEditorDismiss.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code)(require,shared,shared.exports)
+new Function('require','module','exports',transformSync(readFileSync(new URL('../views/data-collect/hook/useEditorDismiss.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code)(id=>id==='@jetlinks-web-core/components/InlineEditSurface'?shared.exports:require(id),module,module.exports)
 const { useEditorDismiss, useEditorPopover } = module.exports
 const tick = async () => { await vue.nextTick(); await Promise.resolve() }
 function click(element) {
