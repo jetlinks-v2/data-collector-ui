@@ -1,9 +1,6 @@
 <template>
   <PageChrome>
-    <a-button type="text" class="collector-point-back" @click="emit('back')">
-      <template #icon><AIcon type="LeftOutlined" /></template>
-      {{ $t('PointBatch.back') }}
-    </a-button>
+    <PageBack :label="$t('PointBatch.back')" @back="emit('back')" />
   </PageChrome>
   <main class="collector-point-page">
     <header class="collector-point-summary">
@@ -32,6 +29,7 @@
 </template>
 
 <script setup lang="ts">
+import PageBack from '@jetlinks-web-core/components/PageBack/index.vue'
 import type { PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getCollectorProviderIcon } from '@data-collector-ui/utils/collectorIcon'
@@ -43,7 +41,6 @@ const { t: $t } = useI18n()
 </script>
 
 <style scoped lang="less">
-.collector-point-back { padding-inline: 0; }
 .collector-point-page {
   display: flex;
   flex: 1;

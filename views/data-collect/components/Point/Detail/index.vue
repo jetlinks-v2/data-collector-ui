@@ -1,6 +1,6 @@
 <template>
   <PageChrome>
-    <a-button class="point-detail__back" type="text" @click="backToList"><AIcon type="LeftOutlined" /> {{ $t('PointWorkspace.back') }}</a-button>
+    <PageBack :label="$t('PointWorkspace.back')" @back="backToList" />
   </PageChrome>
   <div v-if="loading" class="point-detail__state"><a-spin /></div>
   <a-result v-else-if="error" :status="error" :title="$t(error === '404' ? 'PointWorkspace.notFound' : error === '403' ? 'PointWorkspace.forbidden' : 'PointWorkspace.loadFailed')">
@@ -22,6 +22,7 @@
   <Save v-if="editOpen" ref="modalEditor" :data="info" :collector="collector" @close="editOpen = false" @save="refresh" />
 </template>
 <script setup lang="ts">
+import PageBack from '@jetlinks-web-core/components/PageBack/index.vue'
 import SlantedTabs from '@jetlinks-web-core/components/SlantedTabs'
 import PointSummary from './PointSummary.vue'
 import Save from '../Save/index.vue'
@@ -32,7 +33,6 @@ const { $t, info, collector, loading, error, saving, saveFailed, editing, editOp
 </script>
 <style scoped>
 .point-detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; gap: var(--space-3); }
-.point-detail__back { padding-inline: 0; }
 .point-detail__state { display: grid; place-items: center; min-height: 20rem; }
 .point-detail__content { flex: 1; min-height: 0; overflow: auto; }
 .point-detail__saving { color: var(--jet-theme-text-secondary); font-size: var(--fs-13); }
