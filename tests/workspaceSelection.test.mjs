@@ -24,7 +24,7 @@ test('selection is explicit, stable across telemetry, scoped to filtered points 
     '../../../utils/workspaceList': { batchTargets, pointBatchQuery, savedPointIds },
   })
   const points = vue.ref([{ id: 'a', state: 'disabled' }, { id: 'b', state: 'disabled' }, { id: '_new:1' }])
-  const data = { trialState:vue.ref({running:false,error:''}), filteredPoints: points, points, collector: vue.ref({ id: 'collector' }), pointSort: vue.ref('name'), pointState: vue.ref(''), pointSearch: vue.ref(''), loadPoints: async () => {} }
+  const data = { trialState:vue.ref({running:false,error:''}), filteredPoints: points, points, collector: vue.ref({ id: 'collector' }), pointSort: vue.ref('name'), pointState: vue.ref(''), pointSearch: vue.ref([]), loadPoints: async () => {} }
   const dirty = vue.ref(false), scope = vue.effectScope()
   const batch = scope.run(() => useWorkspaceActions(data, dirty))
   try {
@@ -41,7 +41,7 @@ test('selection is explicit, stable across telemetry, scoped to filtered points 
     assert.deepEqual(calls, [], 'selection never executes an action')
     await batch.run('enable')
     assert.deepEqual(calls[0].terms, [{ column: 'collectorId', value: 'collector' }, { column: 'id', termType: 'in', value: ['a', 'b'] }])
-    batch.toggle('a'); data.pointSearch.value = 'b'; await vue.nextTick()
+    batch.toggle('a'); data.pointSearch.value = [{column:'name',termType:'like',value:'b'}]; await vue.nextTick()
     assert.equal(batch.state.value.selecting, false)
     assert.deepEqual(batch.state.value.keys, [])
     dirty.value = true; batch.start()
@@ -87,7 +87,7 @@ test('point clicks browse normally and select in batch mode without opening or r
 
 test('return restores the source list and commits pending batch input before leave protection', async () => {
   const channel={id:'c',name:'Channel'},batch={busy:vue.ref(false),state:vue.ref({selecting:false})}
-  const data={orderHeld:vue.ref(false),collector:vue.ref(),channels:vue.ref([channel]),selectedChannelId:vue.ref('c'),points:vue.ref([]),selectedPointId:vue.ref(''),selectedPoint:vue.ref(),paused:vue.ref(false),observation:vue.ref(),search:vue.ref('pump'),collectorState:vue.ref('attention'),collectorSort:vue.ref('name')}
+  const data={orderHeld:vue.ref(false),collector:vue.ref(),channels:vue.ref([channel]),selectedChannelId:vue.ref('c'),points:vue.ref([]),selectedPointId:vue.ref(''),selectedPoint:vue.ref(),paused:vue.ref(false),observation:vue.ref(),search:vue.ref([{column:'name',termType:'like',value:'pump'}]),collectorState:vue.ref('attention'),collectorSort:vue.ref('name')}
   data.select=(collector,channelId)=>{data.collector.value=collector;data.selectedChannelId.value=collector?'':channelId}
   let confirmations=0,commits=0,risk=false
   const {useCollectionWorkspace}=load('useCollectionWorkspace',{
@@ -102,7 +102,7 @@ test('return restores the source list and commits pending batch input before lea
     workspace.content.value={scrollTop:84}
     await workspace.select({id:'a',channelId:'c'});await vue.nextTick()
     assert.equal(workspace.content.value.scrollTop,0)
-    data.search.value='changed';data.collectorState.value='';data.collectorSort.value='created'
+    data.search.value=[];data.collectorState.value='';data.collectorSort.value='created'
     workspace.configurationEditor.value={dirty:false,saving:false,prepareLeave(){commits++;this.dirty=risk}}
     risk=true
     await workspace.returnToList();await vue.nextTick()
@@ -112,6 +112,6 @@ test('return restores the source list and commits pending batch input before lea
     workspace.configurationEditor.value.saving=false;risk=false
     await workspace.returnToList();await vue.nextTick()
     assert.equal(data.collector.value,undefined);assert.equal(data.selectedChannelId.value,'c')
-    assert.equal(data.search.value,'pump');assert.equal(data.collectorState.value,'attention');assert.equal(data.collectorSort.value,'name');assert.equal(workspace.content.value.scrollTop,84)
+    assert.equal(data.search.value[0].value,'pump');assert.equal(data.collectorState.value,'attention');assert.equal(data.collectorSort.value,'name');assert.equal(workspace.content.value.scrollTop,84)
   } finally {scope.stop();globalThis.window=previous}
 })

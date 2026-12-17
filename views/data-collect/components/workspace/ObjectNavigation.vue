@@ -6,7 +6,9 @@
       <a-segmented v-model:value="view" block :options="viewOptions"><template #label="{payload}"><span class="cw-row"><AIcon :type="payload.icon" /><AutoFitText :ref="value => rememberLabel(payload.icon,value)" :text="payload.title" /></span></template></a-segmented>
       <PanelCollapseButton v-if="!drawer" :collapsed="false" :aria-controls="controls" :label="$t('collectorWorkspace.collapse')" @toggle="$emit('collapse')" />
     </div>
-    <div ref="searchContent" class="cw-navigation-search"><a-input v-model:value="keyword" allow-clear :placeholder="$t(view === 'channel' ? 'collectorWorkspace.searchChannels' : 'collectorWorkspace.searchCollectors')"><template #prefix><AIcon type="SearchOutlined" /></template></a-input></div>
+    <div ref="searchContent" class="cw-navigation-search">
+      <WorkspaceSearch :key="view" v-model:value="conditions[view]" :label="searchLabel" />
+    </div>
     </div>
     </div>
     <div class="cw-navigation-list">
@@ -34,14 +36,18 @@ import { useI18n } from 'vue-i18n'
 import { useElementSize } from '@vueuse/core'
 import { AutoFitText, PanelCollapseButton } from '@jetlinks-web-core/components'
 import type { CollectorObject } from '../../../../types/workspace'
+import type { ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
+import { workspaceSearch } from '../../../../utils/workspaceList'
+import WorkspaceSearch from './WorkspaceSearch.vue'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import RuntimeCardMetrics from './RuntimeCardMetrics.vue'
 import WorkspaceSkeleton from './WorkspaceSkeleton.vue'
 const props = defineProps<{ collectors: CollectorObject[]; channels: CollectorObject[]; selected?: string; selectedChannel?: string; total?: number; loading?: boolean; drawer?: boolean; controls?: string; spaces?: Array<{ id: string; name: string; collectorIds: string[] }> }>()
 defineEmits<{ select: [value?: CollectorObject]; selectChannel: [value: CollectorObject]; collapse: [] }>()
 const { t } = useI18n(), view = ref<'collector' | 'space' | 'channel'>('collector'), collapsed = ref(new Set<string>())
-const keywords = ref({ collector:'', channel:'', space:'' })
-const keyword = computed({ get:() => keywords.value[view.value], set:(value: string) => { keywords.value[view.value] = value } })
+const searchLabel = computed(() => t(view.value === 'channel' ? 'collectorWorkspace.searchChannels' : 'collectorWorkspace.searchCollectors'))
+const conditions = shallowReactive<Record<typeof view.value, ConditionFilterTerm[]>>({ collector: [], channel: [], space: [] })
+const match = computed(() => workspaceSearch(conditions[view.value]))
 const selectedId = computed(() => view.value === 'channel' ? props.selectedChannel || props.collectors.find(item => item.id === props.selected)?.channelId : props.selected)
 const channelCounts = computed(() => {
   const counts = new Map<string, number>()
@@ -73,7 +79,8 @@ const viewOptions = computed(() => [
 ])
 const groups = computed(() => {
   const source = view.value === 'channel' ? props.channels : props.collectors
-  const candidates = source.filter(item => !keyword.value || `${item.name || ''} ${item.id}`.toLowerCase().includes(keyword.value.toLowerCase()))
+  const matches = match.value
+  const candidates = matches ? source.filter(item => matches(item)) : source
   if (view.value !== 'space') return [{id:'_all',name:t(view.value === 'channel' ? 'collectorWorkspace.channel' : 'collectorWorkspace.allCollectors'),items:candidates}]
   const descriptors = props.spaces || []
   const known = new Set<string>()

@@ -77,69 +77,40 @@ test('history details virtualize rows, expand structured values and request more
   } finally {page.close()}
 })
 
-test('workspace search opens a real input, reflects its condition, preserves IME and clears without navigation',async()=>{
-  const Search=loader()('views/data-collect/components/workspace/WorkspaceSearch.vue').default
-  const Input=require('ant-design-vue/lib/input').default,Popover=require('ant-design-vue/lib/popover').default
-  const query=vue.ref(''),searches=[]
-  const page=mount({setup:()=>()=>vue.h(Search,{value:query.value,label:'Search points','onUpdate:value':value=>query.value=value,onSearch:()=>searches.push(query.value)})},{'a-input':Input,'a-popover':Popover})
-  const wait=async()=>{await settle();await new Promise(resolve=>setTimeout(resolve,30));await settle()}
+test('workspace lists use the platform condition filter and keep raw values for local matching',async()=>{
+  let filter
+  const ConditionFilter={props:['modelValue','fields','disabled','placeholder'],emits:['update:modelValue','change'],setup(props,{emit}){
+    filter={props,emit}
+    return ()=>vue.h('div')
+  }}
+  const Search=loader({'@jetlinks-web-core/components/ConditionFilter':{__esModule:true,default:ConditionFilter}})('views/data-collect/components/workspace/WorkspaceSearch.vue').default
+  const points=vue.ref(true),query=vue.ref([]),searches=[]
+  const page=mount({setup:()=>()=>vue.h(Search,{value:query.value,points:points.value,label:'Search','onUpdate:value':value=>query.value=value,onSearch:()=>searches.push(query.value)})})
   try {
-    const trigger=page.container.querySelector('.cw-search-trigger')
-    mouse(trigger,'click');await wait()
-    const input=document.querySelector('.cw-search-input input')
-    assert.ok(input);assert.equal(document.activeElement,input)
-    input.value='pressure';input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));await settle()
-    assert.equal(query.value,'pressure')
-    input.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Enter',keyCode:13,isComposing:true,bubbles:true}));await settle()
-    assert.deepEqual(searches,[]);assert.equal(trigger.getAttribute('aria-expanded'),'true')
-    input.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Enter',keyCode:13,bubbles:true}));await wait()
-    assert.deepEqual(searches,['pressure']);assert.equal(trigger.getAttribute('aria-expanded'),'false')
-    assert.equal(trigger.textContent,'pressure');assert.equal(document.activeElement,trigger)
-    mouse(page.container.querySelector('.cw-search-clear'),'click');await settle()
-    assert.equal(query.value,'');assert.deepEqual(searches,['pressure',''])
-    mouse(trigger,'click');await wait()
-    const next=document.querySelector('.cw-search-input input')
-    next.value='flow';next.dispatchEvent(new dom.window.Event('input',{bubbles:true}));await settle()
-    next.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait()
-    assert.equal(query.value,'flow');assert.equal(trigger.getAttribute('aria-expanded'),'false')
-    assert.equal(document.activeElement,trigger)
-  } finally {page.close()}
-})
-
-test('search uses available width and preserves its query, IME handling and focus between input and popover',async()=>{
-  const width=vue.ref(240),query=vue.ref('pressure'),searches=[]
-  const Search=loader({'@vueuse/core':{useElementSize:()=>({width})}})('views/data-collect/components/workspace/WorkspaceSearch.vue').default
-  const Input=require('ant-design-vue/lib/input').default,Popover=require('ant-design-vue/lib/popover').default
-  const page=mount({setup:()=>()=>vue.h(Search,{value:query.value,label:'Search points','onUpdate:value':value=>query.value=value,onSearch:()=>searches.push(query.value)})},{'a-input':Input,'a-popover':Popover})
-  const wait=async()=>{await settle();await new Promise(resolve=>setTimeout(resolve,30));await settle()}
-  try {
-    let input=page.container.querySelector('input')
-    assert.ok(input);assert.equal(input.value,'pressure');assert.equal(page.container.querySelector('.cw-search-trigger'),null)
-    input.focus();width.value=80;await wait()
-    const trigger=page.container.querySelector('.cw-search-trigger')
-    assert.ok(trigger);assert.equal(trigger.textContent,'pressure');assert.equal(document.activeElement,trigger)
-    mouse(trigger,'click');await wait()
-    input=document.querySelector('.cw-search-input input');assert.equal(document.activeElement,input)
-    input.value='flow';input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));await settle()
-    width.value=240;await wait()
-    input=page.container.querySelector('input');assert.equal(input.value,'flow');assert.equal(document.activeElement,input)
-    input.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Enter',keyCode:13,isComposing:true,bubbles:true}));await settle();assert.deepEqual(searches,[])
-    input.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Enter',keyCode:13,bubbles:true}));await settle();assert.deepEqual(searches,['flow'])
-    assert.equal(document.activeElement,input)
+    assert.deepEqual(filter.props.fields.map(field=>field.dataIndex),['name','pointKey','address'])
+    const terms=[{column:'name',termType:'like',value:'10%'}]
+    filter.emit('update:modelValue',terms)
+    filter.emit('change',{terms:[{...terms[0],value:'%10\\%%'}]})
+    await settle()
+    assert.deepEqual(searches,[terms])
+    assert.deepEqual(filter.props.modelValue,terms)
+    filter.emit('update:modelValue',[]);points.value=false;await settle()
+    assert.deepEqual(query.value,[])
+    assert.deepEqual(filter.props.fields.map(field=>field.dataIndex),['name','id'])
   } finally {page.close()}
 })
 
 test('selection replaces the actual list toolbar and exits with its query and ordering preserved',async()=>{
   const {descriptor}=parse(readFileSync(resolve(moduleRoot,'views/data-collect/index.vue'),'utf8'))
-  function find(node){if(node.type===1 && node.props.some(prop=>prop.type===6 && prop.name==='class' && prop.value?.content==='cw-toolbar'))return node;for(const child of node.children || []){const found=find(child);if(found)return found}}
+  function find(node){if(node.type===1 && node.props.some(prop=>prop.type===6 && prop.name==='class' && prop.value?.content==='cw-toolbar' && node.props.some(attr=>attr.name==='if' && attr.exp?.content==='!batchEditor.open.value')))return node;for(const child of node.children || []){const found=find(child);if(found)return found}}
   const source=find(descriptor.template.ast)?.loc.source;assert.ok(source)
   const compiled=compileTemplate({source,filename:'WorkspaceToolbarHarness.vue',id:'workspace-toolbar'});assert.deepEqual(compiled.errors,[])
   const module={exports:{}}
   new Function('require','module','exports',transformSync(compiled.code,{format:'cjs'}).code)(name=>name==='vue'?vue:require(name),module,module.exports)
   const selection=vue.reactive({selecting:false,keys:[],total:1,busy:false,blocked:false,feedback:'',failed:false}),runs=[]
-  const pointSearch=vue.ref('pressure'),pointState=vue.ref('attention'),pointSort=vue.ref('name')
+  const pointSearch=vue.ref([{column:'name',termType:'like',value:'pressure'}]),pointState=vue.ref('attention'),pointSort=vue.ref('name')
   const Action={props:['disabled'],setup:props=>{const slots=vue.useSlots();return ()=>vue.h('button',{disabled:props.disabled},slots.default?.())}}
-  const Search={props:['value'],setup:props=>()=>vue.h('input',{'data-query':true,value:props.value})}
+  const Search={props:['value'],setup:props=>()=>vue.h('input',{'data-query':true,value:props.value[0]?.value})}
   const Control={props:['value','label'],setup:props=>()=>vue.h('button',{'data-list-control':true},`${props.label}: ${props.value}`)}
   const Batch=loader()('views/data-collect/components/workspace/PointBatchToolbar.vue').default
   const page=mount({setup:()=>({collector:{id:'c'},batchEditor:{open:vue.ref(false)},selection,pointSearch,pointState,pointSort,batchBusy:false,data:{filterPoints(){},filterCollectors(){},loadStateCounts(){}},stateOptions:[],sortOptions:[],indexTime:0,paused:false,inline:true,startBatch:()=>{selection.selecting=true},batch:{all:()=>{selection.keys=selection.keys.length?[]:['a']},clear:()=>{selection.selecting=false;selection.keys=[]},run:action=>runs.push(action)}}),render:module.exports.render},{WorkspaceSearch:Search,WorkspaceListControl:Control,PointBatchToolbar:Batch,'a-button':Action,'j-permission-button':Action})
@@ -248,16 +219,22 @@ test('navigation keeps attention beside quiet key metrics, including zero, total
 
 test('channel navigation lists channels once, counts all linked collectors and keeps mode queries separate',async()=>{
   const Icon={__esModule:true,default:{render:()=>vue.h('span')}},Metrics={__esModule:true,default:{props:['kind'],setup:props=>()=>vue.h('span',{'data-runtime-kind':props.kind})}}
-  const Navigation=loader({'@vueuse/core':{useElementSize:()=>({height:vue.ref(32)})},'./WorkspaceIcon.vue':Icon,'./RuntimeCardMetrics.vue':Metrics,'./WorkspaceSkeleton.vue':Icon})('views/data-collect/components/workspace/ObjectNavigation.vue').default
+  let column='name'
+  const Filter={props:['modelValue','placeholder'],emits:['update:modelValue'],setup(props,{emit}){
+    return ()=>vue.h('input',{placeholder:props.placeholder,value:props.modelValue[0]?.value || '',onInput:event=>emit('update:modelValue',[{column,termType:'like',value:event.target.value}])})
+  }}
+  const Navigation=loader({'@jetlinks-web-core/components/ConditionFilter':{__esModule:true,default:Filter},'@vueuse/core':{useElementSize:()=>({height:vue.ref(32)})},'./WorkspaceIcon.vue':Icon,'./RuntimeCardMetrics.vue':Metrics,'./WorkspaceSkeleton.vue':Icon})('views/data-collect/components/workspace/ObjectNavigation.vue').default
   const Input=require('ant-design-vue/lib/input').default
   const Segmented={props:['options'],emits:['update:value'],setup(props,{emit}){return ()=>vue.h('div',props.options.map(option=>vue.h('button',{'data-mode':option.value,onClick:()=>emit('update:value',option.value)},option.payload.title)))}}
   const collectors=[{id:'c1',name:'Pump A',channelId:'a',pointNumber:2},{id:'c2',name:'Pump B',channelId:'a',pointNumber:3},{id:'c3',name:'Other',channelId:'missing',pointNumber:1}],channels=[{id:'a',name:'Line A'},{id:'b',name:'Line B'}]
   const selected=vue.ref('c1'),selectedChannel=vue.ref(),events=[]
   const page=mount({setup:()=>()=>vue.h(Navigation,{collectors,channels,selected:selected.value,selectedChannel:selectedChannel.value,drawer:true,onSelectChannel:channel=>events.push(channel.id)})},{'a-input':Input,'a-segmented':Segmented})
   const names=()=>[...page.container.querySelectorAll('.cw-nav-name')].map(node=>node.textContent)
-  function search(value){const input=page.container.querySelector('.cw-navigation-search input');input.value=value;input.dispatchEvent(new dom.window.Event('input',{bubbles:true}))}
+  function search(value,field='name'){column=field;const input=page.container.querySelector('.cw-navigation-search input');input.value=value;input.dispatchEvent(new dom.window.Event('input',{bubbles:true}))}
   try {
     assert.deepEqual(names(),['Pump A','Pump B','Other'])
+    search('c2');await settle();assert.deepEqual(names(),[])
+    search('c2','id');await settle();assert.deepEqual(names(),['Pump B'])
     search('Pump A');await settle();assert.deepEqual(names(),['Pump A'])
     mouse(page.container.querySelector('[data-mode="channel"]'),'click');await settle()
     assert.deepEqual(names(),['Line A','Line B']);assert.equal(page.container.querySelector('.cw-navigation-search input').placeholder,'搜索通道')

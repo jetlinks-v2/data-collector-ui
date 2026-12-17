@@ -22,11 +22,12 @@
   .cw-object-title .cw-name-field { font:inherit; }
   .cw-object-title .ant-form-item-control-input { min-height:28px; }
   .cw-object-title .ant-form-item-control-input-content { display:flex; min-width:0; }
-  .cw-object-title .ant-input { height:28px; line-height:28px; padding:0; border:0; box-shadow:inset 0 -1px var(--cw-line); border-radius:0; font-size:var(--cw-object-name-size); font-weight:var(--cw-object-name-weight); color:inherit; }
+  .cw-object-title .ant-input { height:28px; line-height:28px; padding:0; border:0; background:transparent; box-shadow:inset 0 -1px var(--cw-line); border-radius:0; font-size:var(--cw-object-name-size); font-weight:var(--cw-object-name-weight); color:inherit; }
   .cw-object-title .ant-input:hover,.cw-object-title .ant-input:focus { background:var(--cw-soft); box-shadow:inset 0 -1px var(--cw-blue); }
   .cw-object-icon .cw-object-icon-edit { width:100%; height:28px; padding:0; }
   .cw-object-anchor { flex:1; min-width:0; }
   .cw-head-identity>.cw-object-anchor { flex:1; min-width:0; max-width:636px; }
+  .cw-head-identity .cw-object-title { flex:0 1 auto; }
   .cw-heading-count { flex:none; margin-left:8px; color:var(--cw-sub); font-size:12px; font-weight:400; white-space:nowrap; }
   .cw-channel>.cw-object-identity { flex:1; min-width:0; }
   .cw-channel-link { padding:0; border:0; background:transparent; color:var(--cw-sub); text-align:left; }
@@ -41,7 +42,7 @@
   .cw-object-edit-summary>.cw-runtime-indicators { margin-left:auto; }
   .cw-object-configuration.cw-object-inline-configuration { container-type:inline-size; display:flex; flex-direction:column; max-height:var(--cw-panel-height); margin:0; border:0; border-radius:0; }
   .cw-object-configuration.cw-object-inline-configuration>.ant-form { min-height:0; padding-top:12px; overflow:auto; overscroll-behavior:contain; }
-  .cw-object-inline-configuration>.cw-editor-footer { flex:none; background:var(--cw-panel); }
+  .cw-object-inline-configuration>.cw-editor-footer { flex:none; margin-top:0; padding:8px 12px; background:var(--cw-panel); }
   &.cw-object-editor-channel .cw-object-inline-configuration>.ant-form { padding-top:0; }
   &.cw-object-editor-channel .cw-object-edit-heading { top:0; margin-top:0; padding-top:0; }
   .cw-channel-overview { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin:0 0 10px; color:var(--cw-sub); }
@@ -61,8 +62,8 @@
   }
   .cw-point-identity :is(.cw-name-field,.cw-identifier) .ant-input:hover { box-shadow:inset 0 -1px var(--cw-blue); background:var(--cw-soft); }
   .cw-point-identity :is(.cw-name-field,.cw-identifier) .ant-input:focus { box-shadow:inset 0 -1px var(--cw-blue); background:var(--cw-panel); }
-  .cw-point-identity .cw-name-field .ant-input { height:20px; line-height:20px; font-size:13px; }
-  .cw-point-identity .cw-identifier .ant-input { height:16px; line-height:16px; font-size:11px; }
+  .cw-point-identity .cw-name-field .ant-input { height:20px; line-height:20px; font-size:13px; font-weight:600; color:var(--cw-ink); }
+  .cw-point-identity .cw-identifier .ant-input { height:16px; line-height:16px; font-size:11px; color:var(--cw-sub); }
   .cw-point-identity :is(.cw-name-field,.cw-identifier) { font-size:inherit; line-height:inherit; }
   .cw-point-identity :is(.cw-name-field,.cw-identifier) .ant-form-item-control-input { min-height:0; }
   .cw-point-identity :is(.cw-name-field,.cw-identifier) .ant-form-item-control-input-content { display:flex; min-width:0; }
@@ -76,7 +77,7 @@
   .cw-editor-reading .cw-has-note { color:var(--cw-blue); }
   .cw-editor-reading { display:flex; align-items:center; gap:8px; min-height:26px; margin-bottom:6px; color:var(--cw-sub); }
   .cw-editor-reading>small { font-size:11px; white-space:nowrap; }
-  .cw-editor-reading .cw-reading { color:var(--cw-sub); font-size:14px; font-weight:400; }
+  .cw-editor-reading .cw-reading { color:var(--cw-ink); font-size:16px; font-weight:500; }
   .cw-editor-reading .cw-value-trigger { min-height:24px; }
   .cw-editor-reading .cw-value-expand { opacity:.3; }
   .cw-editor-reading>.cw-runtime-indicators { margin-left:auto; }
@@ -101,9 +102,17 @@
   .cw-content-defaults .ant-collapse-header-text>span { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; }
   .cw-content-defaults .ant-collapse-header-text small { margin-left:auto; font-size:11px; }
   .cw-content-defaults>.ant-collapse-item>.ant-collapse-content>.ant-collapse-content-box { padding:6px 0 0; }
-  .cw-setup-device { padding-top:10px; border-top:1px solid var(--cw-line); margin-top:8px; }
-  .cw-editor .cw-editor-footer { position:sticky; bottom:0; z-index:1; background:var(--cw-panel); padding:8px 12px; margin:8px -12px -12px; }
-  .cw-object-configuration>.cw-editor-footer { margin-top:0; padding:8px 12px; background:var(--cw-soft); }
+  .cw-editor .cw-editor-footer {
+    position:sticky; bottom:0; z-index:1; padding:10px 12px; margin:10px -12px -12px;
+    background:var(--cw-panel);
+    small { margin-inline:auto 4px; }
+    @container (max-width: 360px) {
+      gap:4px;
+      > .cw-row { gap:2px; }
+      .ant-btn { padding-inline:5px; font-size:12px; }
+    }
+    .ant-btn:disabled { opacity:1; }
+  }
 
   // The plugin keeps its field groups and order. Only control chrome is shared.
   .cw-content-fields {
@@ -152,7 +161,61 @@
   .cw-period-value { display:flex; align-items:center; gap:4px; min-height:28px; color:var(--cw-sub); font-size:12px; }
   .cw-period-value>.ant-input-number { width:64px; color:var(--cw-ink); }
   .cw-period-value .ant-input-number-input { text-align:center; }
-  .cw-editor .cw-content-fields .ant-form-item-label { padding-bottom:0; }
+  .cw-editor, .cw-connection-editor {
+    --shell-radius-control: var(--r-2);
+    --shell-radius-control-multi: var(--shell-radius-control);
+    --shell-input-bg: color-mix(in srgb, var(--cw-blue) 4%, var(--cw-panel));
+    --shell-input-hover-bg: var(--cw-soft);
+
+    .cw-content-fields {
+      .ant-input, .ant-input-affix-wrapper, .ant-input-number, .ant-input-number-affix-wrapper,
+      .ant-select:not(.ant-select-customize-input) .ant-select-selector, .cw-period-value {
+        border: 1px solid transparent;
+        border-radius: var(--shell-radius-control);
+      }
+      .ant-input, .ant-input-affix-wrapper, .ant-input-number-input { padding-inline: var(--space-2); }
+    }
+  }
+  .cw-editor {
+    .cw-content-fields {
+      .ant-form-item-label { flex-basis: clamp(80px, 24%, 110px); padding-bottom: 0; }
+      .ant-form-item-label>label { color: color-mix(in srgb, var(--cw-ink) 35%, var(--cw-sub)); }
+      .ant-form-item-has-error .cw-period-value { border-color: var(--jet-theme-error); }
+      .cw-period-value {
+        padding-inline: var(--space-2);
+        background: var(--shell-input-bg);
+        &:hover { background: var(--shell-input-hover-bg); }
+        &:focus-within {
+          background: var(--shell-input-focus-bg);
+          border-color: var(--shell-input-focus-border);
+          box-shadow: var(--shell-input-focus-ring);
+        }
+        >.ant-input-number {
+          --shell-input-bg: transparent;
+          --shell-input-hover-bg: transparent;
+          --shell-input-focus-bg: transparent;
+          --shell-input-focus-ring: none;
+        }
+      }
+    }
+    h2.cw-settings-title, .cw-settings-title>h2, .cw-processing-heading>h2 {
+      color: var(--cw-ink);
+      font-size: 13px;
+      font-weight: 600;
+      gap: 7px;
+      >.anticon { color: var(--cw-blue); font-size: 14px; }
+    }
+    .cw-processing:has(>.cw-rule-empty) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 10px;
+      .cw-processing-heading { display: contents; }
+      .cw-processing-add { order: 1; margin-inline-start: auto; }
+      .cw-processing-stages { display: none; }
+      .cw-rule-empty { padding: 0; }
+    }
+  }
 
   // A visible value column keeps mixed plugin controls readable as one inspector.
   .cw-editor,.cw-object-configuration {
@@ -180,6 +243,56 @@
     .cw-settings-title,.cw-processing-heading { min-height:24px; margin-bottom:6px; }
     .cw-point-settings,.cw-processing { margin-top:6px; padding-top:8px; }
     .cw-rule-empty { padding:6px 0; }
+  }
+
+  .cw-connection-editor .cw-compact-configuration {
+    .cw-channel-scheduling, .cw-content-fields .ant-form-item {
+      margin-bottom: 12px;
+      >.ant-form-item-row {
+        flex-direction: row;
+        flex-wrap: nowrap;
+        align-items: flex-start;
+        gap: var(--cw-setup-gap);
+        >.ant-form-item-label {
+          flex: 0 0 var(--cw-setup-label);
+          max-width: var(--cw-setup-label);
+          padding: 0;
+          text-align: start;
+          >label {
+            min-height: var(--cw-setup-height);
+            height: auto;
+            color: var(--cw-sub);
+            font-size: 13px;
+            white-space: normal;
+          }
+        }
+        >.ant-form-item-control { flex: 1 1 0; min-width: 0; }
+      }
+    }
+    .cw-content-fields {
+      .ant-form-item-control-input { min-height: var(--cw-setup-height); }
+      input.ant-input, .ant-input-affix-wrapper, .ant-input-number, .ant-select .ant-select-selector {
+        min-height: var(--cw-setup-height);
+        font-size: 13px;
+      }
+      .ant-input-affix-wrapper>input.ant-input { min-height: 0; }
+      .ant-input-number-input, .ant-select-single .ant-select-selection-search-input {
+        height: calc(var(--cw-setup-height) - 2px);
+      }
+      .ant-select-single .ant-select-selection-item, .ant-select-single .ant-select-selection-placeholder {
+        line-height: calc(var(--cw-setup-height) - 2px);
+      }
+      input.ant-input, .ant-input-number-input { padding-inline: 10px; }
+    }
+    @container cw-content (max-width: 520px) {
+      .cw-channel-scheduling, .cw-content-fields .ant-form-item {
+        >.ant-form-item-row {
+          flex-wrap: wrap;
+          >.ant-form-item-label>label { min-height: 20px; }
+          >.ant-form-item-control { flex-basis: 100%; }
+        }
+      }
+    }
   }
 }
 @container(min-width:520px) {

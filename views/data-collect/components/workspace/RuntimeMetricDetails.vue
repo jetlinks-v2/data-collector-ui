@@ -16,7 +16,7 @@
         <RuntimeDataFlow v-if="kind !== 'channel'" :object="object" :point="kind === 'point'" />
       </div>
       <div class="cw-metric-search">
-        <a-input v-model:value="query" allow-clear :placeholder="$t('collectorMonitoring.searchMetrics')"><template #prefix><AIcon type="SearchOutlined" /></template></a-input>
+        <a-input v-model:value="query" allow-clear :placeholder="$t('collectorMonitoring.searchMetrics')"><template #prefix><AIcon type="icon-gaojingzhongxin-zhinengsousuo-sousuo" /></template></a-input>
         <a-select v-if="nodes.length > 1" v-model:value="nodeId" :options="nodeOptions" option-label-prop="label" :aria-label="$t('collectorMonitoring.allNodes')" :dropdown-match-select-width="false">
           <template #suffixIcon><AIcon type="ClusterOutlined" /></template>
           <template #option="option"><span class="cw-metric-node-option"><AIcon type="ClusterOutlined" /><span>{{ option.label }}<small>{{ option.value ? $t(option.available ? 'collectorRuntime.states.running' : 'collectorWorkspace.unavailable') : `${nodes.length} ${$t('collectorMonitoring.nodes')}` }}</small></span></span></template>

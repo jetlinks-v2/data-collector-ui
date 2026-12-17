@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { queryPointNoPaging, savePointBatch, batchDeletePoint, queryPointMetadata } from '../../../api/data-collect/collector'
 import { batchRow, batchIssues, changedBatchRow, mergeBatchPoint, newBatchPoint } from '../../../utils/pointBatchDraft'
 import { mapPointClipboard, normalizeClipboardValue } from '../../../utils/pointBatchClipboard'
+import { workspaceSearch } from '../../../utils/workspaceList'
 import { batchFilterActive, emptyBatchFilters, matchesBatchFilters } from '../../../utils/pointBatchFilter'
 import { pointBatchGridColumns } from '../../../utils/pointBatchColumns'
 import { finishPointBatchRow, setPointBatchCell } from '../../../utils/pointBatchCell'
@@ -26,8 +27,9 @@ export function usePointBatchEditor(collector: Ref<CollectorObject | undefined>,
   const filterColumns: BatchFilterColumn[] = ['identity', 'address', 'codec', 'byteLayout', 'accessModes', 'interval']
   const displayColumns = computed(() => columns.value.filter(column => ['name','pointKey'].includes(column.key) || !hiddenColumns.value.includes(column.key)))
   function toggleColumn(key: BatchCellKey) { commitInput.value?.(); hiddenColumns.value = hiddenColumns.value.includes(key) ? hiddenColumns.value.filter(value => value !== key) : [...hiddenColumns.value, key] }
-  const filtered = computed(() => !!filters.value.search.trim() || filters.value.review !== 'all' || filterColumns.some(column => batchFilterActive(filters.value, column)) || Object.values(filters.value.plugins).some(value=>!!value.trim()))
-  const visibleRows = computed(() => filtered.value ? rows.value.filter(row => (filters.value.review !== 'changed' || changedBatchRow(row)) && (filters.value.review !== 'issues' || !!issues.value.get(row.key)?.length) && matchesBatchFilters(row, filters.value, adapter.value)) : rows.value)
+  const search = computed(() => workspaceSearch(filters.value.search))
+  const filtered = computed(() => !!search.value || filters.value.review !== 'all' || filterColumns.some(column => batchFilterActive(filters.value, column)) || Object.values(filters.value.plugins).some(value=>!!value.trim()))
+  const visibleRows = computed(() => filtered.value ? rows.value.filter(row => (filters.value.review !== 'changed' || changedBatchRow(row)) && (filters.value.review !== 'issues' || !!issues.value.get(row.key)?.length) && matchesBatchFilters(row, filters.value, search.value, adapter.value)) : rows.value)
   function updateFilters(patch: Partial<PointBatchFilters>) { commitInput.value?.(); filters.value = { ...filters.value, ...patch, plugins:{...filters.value.plugins,...patch.plugins} }; selected.value = []; notice.value = ''; ++filterRevision.value }
   function clearFilters() { commitInput.value?.();filters.value=emptyBatchFilters();selected.value=[];notice.value='';++filterRevision.value }
   function clearFilter(column: BatchFilterColumn) {

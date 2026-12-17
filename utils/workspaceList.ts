@@ -1,3 +1,4 @@
+import type { ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
 import type { CollectorObject, PointRow } from '../types/workspace'
 import { objectDisplayState, objectTone, stateValue } from '../types/workspace'
 
@@ -20,13 +21,40 @@ function matchesState(object:CollectorObject, state:string, index:Map<string,Wor
   return value.state === state
 }
 
-function matchesSearch(object:CollectorObject, text:string) {
-  return !text || [object.name,object.pointKey,object.address].some(value=>value?.toLocaleLowerCase().includes(text))
+type WorkspaceMatch = (object: CollectorObject, address?: string) => boolean
+
+/** 用组件的原始值做本地匹配，保留字面量 % 和反斜杠。组内先算 AND，再算 OR。 */
+export function workspaceSearch(terms: ConditionFilterTerm[]): WorkspaceMatch | undefined {
+  const groups: WorkspaceMatch[][] = []
+  for (const term of terms) {
+    let match: WorkspaceMatch | undefined
+    if (term.terms?.length) {
+      match = workspaceSearch(term.terms)
+    } else {
+      const column = term.column
+      const text = String(term.value ?? '').trim()
+      if (!text || !column) continue
+      const lower = text.toLocaleLowerCase()
+      const test = term.termType === 'eq'
+        ? (value: unknown) => String(value ?? '') === text
+        : (value: unknown) => String(value ?? '').toLocaleLowerCase().includes(lower)
+      if (column === 'address') {
+        match = (row, address = row.address) => test(address)
+      } else if (column === 'name' || column === 'pointKey' || column === 'id') {
+        match = row => test(row[column])
+      }
+    }
+    if (!match) continue
+    if (!groups.length || term.type === 'or') groups.push([])
+    groups[groups.length - 1].push(match)
+  }
+  if (!groups.length) return
+  return (row, address) => groups.some(group => group.every(match => match(row, address)))
 }
 
 /** 数量与实际筛选共用规则；目录尚未观测完整时不把未知数量显示为零。 */
-export function workspaceStateCounts(objects:CollectorObject[],search:string,index:Map<string,WorkspaceRuntimeIndex>) {
-  const rows=objects.filter(object=>object.id.startsWith('_new:') || matchesSearch(object,search.trim().toLocaleLowerCase()))
+export function workspaceStateCounts(objects:CollectorObject[],search:WorkspaceMatch | undefined,index:Map<string,WorkspaceRuntimeIndex>) {
+  const rows=objects.filter(object=>!search || object.id.startsWith('_new:') || search(object))
   const counts:Record<string,number>={}
   const complete=rows.every(object=>object.id.startsWith('_new:') || index.has(object.id))
   for(const state of ['', 'enabled', 'disabled', ...(complete ? ['attention','running','protection','unavailable'] : [])]) {
@@ -50,11 +78,10 @@ export function workspaceRuntimeIndex(object: CollectorObject): WorkspaceRuntime
 }
 
 /** Missing runtime measurements sort last; IDs break ties without relying on database page boundaries. */
-export function workspaceOrder(objects: CollectorObject[], sort: WorkspaceSort, search: string, state: string, index: Map<string, WorkspaceRuntimeIndex>): string[] {
-  const text = search.trim().toLocaleLowerCase()
+export function workspaceOrder(objects: CollectorObject[], sort: WorkspaceSort, search: WorkspaceMatch | undefined, state: string, index: Map<string, WorkspaceRuntimeIndex>): string[] {
   const visible = objects.filter(object => {
     if (object.id.startsWith('_new:')) return true
-    return matchesSearch(object,text) && matchesState(object,state,index)
+    return (!search || search(object)) && matchesState(object,state,index)
   })
   const numeric = (a: number | undefined, b: number | undefined, ascending = false) => a == null ? b == null ? 0 : 1 : b == null ? -1 : ascending ? a - b : b - a
   return visible.sort((a, b) => {

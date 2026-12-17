@@ -16,20 +16,33 @@ export function useCollectionSetup(provider: ProviderDescriptor, channels: Ref<C
   const existingChannelId = ref(initialChannelId), createdChannelId = ref(''), saving = ref(false), error = ref('')
   const availableChannels = computed(() => channels.value.filter(item => item.provider === provider.id))
   const connection = computed(() => existingChannelId.value ? availableChannels.value.find(item => item.id === existingChannelId.value) : channelForm.value?.model)
-  const dirty = computed(() => !!createdChannelId.value || existingChannelId.value !== initialChannelId || !!channelForm.value?.dirty || !!collectorForm.value?.dirty)
   const expanded = ref(true)
-  const initialChannel: CollectorObject = { id: '', name: `${provider.name || provider.id} ${t('collectorWorkspace.channel')}`, provider: provider.id, configuration: {} }
+  const defaultChannelName = `${provider.name || provider.id} ${t('collectorWorkspace.channel')}`
+  const initialChannel: CollectorObject = { id: '', name: defaultChannelName, provider: provider.id, configuration: {} }
   const initialCollector: CollectorObject = { ...initialChannel, configuration: {} }
   initialCollector.name = provider.name || provider.id
   const collectorName = computed({ get: () => collectorForm.value?.model.name ?? initialCollector.name, set: value => { if (collectorForm.value) collectorForm.value.model.name = value; else initialCollector.name = value } })
-  const channelName = computed({ get: () => channelForm.value?.model.name ?? initialChannel.name, set: value => { if (channelForm.value) channelForm.value.model.name = value; else initialChannel.name = value } })
+  const channelName = computed({
+    get: () => channelForm.value?.model.name ?? initialChannel.name,
+    set: value => {
+      // 复用已有通道时会卸载新建表单，切回后沿用已输入的名称。
+      initialChannel.name = value
+      if (channelForm.value) channelForm.value.model.name = value
+    }
+  })
+  const dirty = computed(() => !!createdChannelId.value || existingChannelId.value !== initialChannelId
+    || (!existingChannelId.value && channelName.value !== defaultChannelName)
+    || !!channelForm.value?.dirty || !!collectorForm.value?.dirty)
   async function apply() {
     if (saving.value || !collectorForm.value) return
     error.value = ''
     try {
       await collectorForm.value.validate()
       if (!collectorForm.value.model.name.trim()) throw new Error(t('collectorWorkspace.nameRequired'))
-      if (!existingChannelId.value && !createdChannelId.value) await channelForm.value?.validate()
+      if (!existingChannelId.value && !createdChannelId.value) {
+        if (!channelName.value.trim()) throw new Error(t('Save.index.290643-3'))
+        await channelForm.value?.validate()
+      }
       saving.value = true
       let channelId = existingChannelId.value || createdChannelId.value
       if (!channelId) {
@@ -39,8 +52,7 @@ export function useCollectionSetup(provider: ProviderDescriptor, channels: Ref<C
         channelId = createdChannelId.value = response.result.id
       }
       const model = cloneDeep(collectorForm.value.model)
-      const channelName = connection.value?.name
-      const payload = { ...omit(collectorPayload(model), 'id'), channelId, channelName }
+      const payload = { ...omit(collectorPayload(model), 'id'), channelId, channelName: connection.value?.name }
       const response = await saveCollector(payload)
       if (!response.success || !response.result?.id) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
       saved({ ...payload, ...response.result })

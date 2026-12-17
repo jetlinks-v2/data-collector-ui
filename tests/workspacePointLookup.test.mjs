@@ -6,7 +6,7 @@ import * as vue from 'vue'
 
 function environment() {
   const calls=[],revealed=[],collectors=[{id:'a',name:'Collector A'},{id:'b',name:'Collector B'}]
-  const data={collectors:vue.ref(collectors),collector:vue.ref(collectors[0]),pointSearch:vue.ref('old search'),pointState:vue.ref('attention'),pointLoading:vue.ref(false),ordering:vue.ref(false),filteredPoints:vue.ref([]),error:vue.ref(''),filterPoints(){}}
+  const data={collectors:vue.ref(collectors),collector:vue.ref(collectors[0]),pointSearch:vue.ref([{column:'name',termType:'like',value:'old search'}]),pointState:vue.ref('attention'),pointLoading:vue.ref(false),ordering:vue.ref(false),filteredPoints:vue.ref([]),error:vue.ref(''),filterPoints(){}}
   const module={exports:{}},scope=vue.effectScope()
   const code=transformSync(readFileSync(new URL('../views/data-collect/hook/useWorkspacePointLookup.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code
   new Function('require','module','exports',code)(id=>id==='vue'?{...vue,onBeforeUnmount:vue.onScopeDispose}:id==='vue-i18n'?{useI18n:()=>({t:key=>key})}:{findWorkspacePoints:(keyword,signal)=>new Promise((resolve,reject)=>calls.push({keyword,signal,resolve,reject}))},module,module.exports)
@@ -33,7 +33,7 @@ test('lookup waits for the new collector directory, clears local list filters an
     state.open.value=true;await flush()
     const point={id:'target',collectorId:'b',name:'Temperature'}
     await state.choose(point);await flush();assert.equal(state.open.value,true);assert.equal(state.locating.value,true);assert.deepEqual(revealed,[])
-    assert.equal(data.collector.value.id,'b');assert.equal(data.pointSearch.value,'');assert.equal(data.pointState.value,'')
+    assert.equal(data.collector.value.id,'b');assert.deepEqual(data.pointSearch.value,[]);assert.equal(data.pointState.value,'')
     data.filteredPoints.value=[point];data.pointLoading.value=false;await flush()
     assert.equal(state.open.value,false);assert.deepEqual(revealed,[])
     await state.finishLocate();assert.deepEqual(revealed,['target'])
@@ -43,7 +43,7 @@ test('cancelled draft navigation does not reveal a point or clear the original f
   const {state,data,revealed,scope,allow}=environment()
   try {
     allow(false);state.open.value=true;await flush();await state.choose({id:'target',collectorId:'b'});await flush()
-    assert.equal(state.open.value,true);assert.equal(state.locating.value,false);assert.equal(data.pointSearch.value,'old search');assert.deepEqual(revealed,[])
+    assert.equal(state.open.value,true);assert.equal(state.locating.value,false);assert.equal(data.pointSearch.value[0].value,'old search');assert.deepEqual(revealed,[])
     await state.choose({id:'missing',collectorId:'deleted'});assert.match(state.error.value,/notFound/)
   } finally {scope.stop()}
 })

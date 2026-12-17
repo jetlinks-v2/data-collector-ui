@@ -264,18 +264,18 @@ test('search inputs filter after typing or clearing and cancel pending work when
   const value=await reconnectingWorkspace(),{data}=value
   const settle=()=>new Promise(resolve=>setTimeout(resolve,280))
   try {
-    data.pointSearch.value='fir';await vue.nextTick()
-    data.pointSearch.value='second';await vue.nextTick()
+    data.pointSearch.value=[{column:'name',termType:'like',value:'fir'}];await vue.nextTick()
+    data.pointSearch.value=[{column:'name',termType:'like',value:'second'}];await vue.nextTick()
     assert.equal(data.filteredPoints.value.length,2,'typing waits for the search delay')
     await settle()
     assert.deepEqual(data.filteredPoints.value.map(row=>row.id),['second'])
-    data.pointSearch.value='';await vue.nextTick();await settle()
+    data.pointSearch.value=[];await vue.nextTick();await settle()
     assert.equal(data.filteredPoints.value.length,2,'clear restores the point list without Enter')
     data.select();await new Promise(resolve=>setImmediate(resolve))
     data.collectors.value=data.collectors.value.map(row=>({...row,name:row.id}))
-    data.search.value='other';await vue.nextTick();await settle()
+    data.search.value=[{column:'name',termType:'like',value:'other'}];await vue.nextTick();await settle()
     assert.deepEqual(data.filteredCollectors.value.map(row=>row.id),['other'])
-    data.search.value='collector';await vue.nextTick()
+    data.search.value=[{column:'name',termType:'like',value:'collector'}];await vue.nextTick()
     value.deactivated.forEach(callback=>callback());await settle()
     assert.deepEqual(data.filteredCollectors.value.map(row=>row.id),['other'],'leaving cancels the delayed filter')
   } finally {value.close()}

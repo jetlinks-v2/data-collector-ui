@@ -28,10 +28,14 @@ export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, h
     keys.value = keys.value.filter(id => allowed.has(id))
   })
   watch([data.pointSort, data.pointState, data.pointSearch], clear)
-  async function run(action: PointBatchAction) {
+  async function run(action: PointBatchAction, pointId?: string) {
     const collectorId = data.collector.value?.id
-    if (!collectorId || busy.value || data.trialState.value.running || hasDraft.value || !keys.value.length) return
-    const targets = batchTargets(data.points.value, keys.value, action)
+    if (!collectorId || state.value.busy || state.value.blocked) return
+    const single = pointId !== undefined
+    if (single && selecting.value) return
+    const targetIds = single ? [pointId] : keys.value
+    if (!targetIds.length) return
+    const targets = batchTargets(data.points.value, targetIds, action)
     if (!targets.length) { failed.value = false; feedback.value = t('collectorList.noChange'); return }
     busy.value = true; feedback.value = ''; failed.value = false
     try {
@@ -45,7 +49,8 @@ export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, h
         if (!response.success) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
         const count = Number(response.result)
         failed.value = count !== targets.length
-        feedback.value =
+        // 单点操作直接在原位切换启停按钮，异常仍沿用工具栏反馈。
+        if (!single || failed.value) feedback.value =
           action === 'delete'
             ? t('collectorPointDelete.result', { count, total: targets.length })
             : t(
@@ -58,6 +63,7 @@ export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, h
               )
         // Refresh actual state even when fewer rows were changed; never invent per-row success.
         if (data.collector.value?.id === collectorId) await data.loadPoints()
+        if (single) return
         if (!failed.value) keys.value = []
         else if (action === 'delete') {
           const remaining = new Set(ids.value)

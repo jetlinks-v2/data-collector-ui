@@ -3,15 +3,20 @@
     class="cw-point-commands"
     @click.stop
   >
-    <PointReadFeedback
-      v-if="trial?.scope === 'point' && trial.ids.includes(point.id)"
-      compact
-      :point="point"
-      :state="trial"
-      @stop="$emit('stop')"
-    />
     <j-permission-button
-      v-if="readable"
+      v-if="reading"
+      type="link"
+      size="small"
+      hasPermission="data-collect:view"
+      :aria-label="`${$t('collectorTrial.stop')} ${point.name}`"
+      :title="$t('collectorTrial.single.reading')"
+      @click="$emit('stop')"
+    >
+      <AIcon type="LoadingOutlined" />
+      {{ $t('collectorTrial.stop') }}
+    </j-permission-button>
+    <j-permission-button
+      v-else-if="readable"
       type="link"
       size="small"
       hasPermission="data-collect:view"
@@ -48,7 +53,6 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { accessValues, stateValue, type PointRow } from '../../../../types/workspace'
 import type { PointTrialState } from '../../hook/usePointTrial'
-import PointReadFeedback from './PointReadFeedback.vue'
 const props = defineProps<{
   point: PointRow
   parentEnabled?: boolean
@@ -59,6 +63,7 @@ const props = defineProps<{
 }>()
 defineEmits<{ read: []; write: []; stop: [] }>()
 const { t } = useI18n()
+const reading = computed(() => props.trial?.running && props.trial.scope === 'point' && props.trial.ids.includes(props.point.id))
 const modes = computed(() => accessValues(props.point)),
   readable = computed(() => modes.value.includes('read')),
   writable = computed(() => modes.value.includes('write'))

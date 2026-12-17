@@ -1,12 +1,12 @@
 <template>
-  <div ref="viewport" class="cw-batch-grid" role="region" :aria-label="$t('collectorBatch.grid')" tabindex="0" @scroll.passive="grid.scroll" @paste="grid.paste" @keydown="grid.keyboard">
+  <div ref="viewport" class="cw-batch-grid" :style="{ '--row-height': grid.rowHeight + 'px', '--header-height': grid.headerHeight + 'px' }" role="region" :aria-label="$t('collectorBatch.grid')" tabindex="0" @scroll.passive="grid.scroll" @paste="grid.paste" @keydown="grid.keyboard">
     <table role="grid" :aria-rowcount="state.visibleRows.value.length + 1" :aria-colcount="columns.length + 4" :style="{minWidth:tableWidth+'px'}">
-      <colgroup><col style="width:36px" /><col style="width:196px" /><col v-for="column in columns" :key="column.key" :style="{width:column.width+'px'}" /><col style="width:42px" /><col style="width:36px" /></colgroup>
+      <colgroup><col style="width:36px" /><col style="width:196px" /><col v-for="column in columns" :key="column.key" :style="{width:column.width+'px'}" /><col style="width:36px" /><col style="width:36px" /></colgroup>
       <thead><tr>
         <th class="cw-batch-check"><a-checkbox :checked="grid.allVisible.value" :indeterminate="grid.someVisible.value && !grid.allVisible.value" :disabled="state.saving.value || !state.visibleRows.value.length" :aria-label="$t('collectorBatch.selectAll')" @change="state.toggleAll" /></th>
         <th class="cw-batch-identity"><div class="cw-batch-column-heading"><span>{{ $t('collectorBatch.field.name') }}<small> / {{ $t('collectorBatch.field.pointKey') }}</small></span><PointBatchColumnFilter column="identity" :title="$t('collectorBatch.field.name')" :filters="state.filters.value" :disabled="state.saving.value" @change="state.updateFilters" @clear="state.clearFilter('identity')" /></div></th>
         <th v-for="column in columns" :key="column.key"><div class="cw-batch-column-heading"><span>{{ column.title }}</span><PointBatchColumnFilter :column="filterFor(column)" :title="column.title" :filters="state.filters.value" :codec-options="filterCodecOptions" :mode-options="modeOptions" :disabled="state.saving.value" @change="state.updateFilters" @clear="state.clearFilter(filterFor(column))" /></div></th>
-        <th><AIcon type="CheckCircleOutlined" :title="$t('collectorBatch.validation')" /></th><th class="cw-batch-row-action"><AIcon type="DeleteOutlined" :title="$t('collectorBatch.deleteRows')" /></th>
+        <th class="cw-batch-validation"><AIcon type="CheckCircleOutlined" :title="$t('collectorBatch.validation')" /></th><th class="cw-batch-row-action"><AIcon type="DeleteOutlined" :title="$t('collectorBatch.deleteRows')" /></th>
       </tr></thead>
       <tbody>
         <tr v-if="grid.top.value" aria-hidden="true"><td :colspan="columns.length + 4" :style="{height:grid.top.value+'px',padding:0,border:0}" /></tr>
@@ -163,7 +163,7 @@ const props=defineProps<{state:PointBatchEditorState}>()
 const {t}=useI18n(),grid=usePointBatchGrid(props.state)
 const {viewport}=grid
 const columns=computed(()=>props.state.displayColumns.value.filter(column=>column.key!=='name' && column.key!=='pointKey'))
-const tableWidth=computed(()=>36+196+42+36+columns.value.reduce((total,column)=>total+column.width,0))
+const tableWidth=computed(()=>36+196+36+36+columns.value.reduce((total,column)=>total+column.width,0))
 const codecOptions=computed(()=>props.state.codecCatalog.codecs.value.map(codec=>codecOption(codec,t)))
 const activeCodecOptions=computed(()=>grid.decoding.codecs.value.map(codec=>codecOption(codec,t)))
 const layouts=useByteLayouts(()=>props.state.rows.value.find(row=>row.key===grid.active.value?.key)?.point.managedConfiguration?.codec || props.state.collector.value?.managedConfiguration?.codec)
@@ -221,10 +221,10 @@ defineExpose({commit:grid.commit,pasteText:grid.pasteText,firstError:grid.firstE
 .cw-batch-grid {
   position: relative;
   overflow: auto;
-  max-height: 62vh;
-  min-height: 180px;
-  border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
-  border-radius: 6px;
+  flex: 1 1 144px;
+  min-height: 144px;
+  overscroll-behavior: contain;
+  font-variant-numeric: tabular-nums;
   outline: none;
 }
 .cw-batch-grid table {
@@ -233,25 +233,26 @@ defineExpose({commit:grid.commit,pasteText:grid.pasteText,firstError:grid.firstE
   min-width: 828px;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .cw-batch-grid th {
+  font-size: 12px;
   position: sticky;
   top: 0;
   z-index: 3;
-  height: 32px;
+  height: var(--header-height);
   padding: 0 8px;
   text-align: left;
-  background: var(--ant-color-fill-quaternary, #fafafa);
+  background: var(--cw-table-head);
   font-weight: 500;
-  color: var(--ant-color-text-secondary, #595959);
-  border-bottom: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  color: var(--cw-sub);
+  border-bottom: 1px solid var(--cw-line);
 }
 .cw-batch-grid td {
-  height: 36px;
+  height: var(--row-height);
   padding: 0 8px;
-  border-bottom: 1px solid var(--ant-color-border-secondary, #f0f0f0);
-  background: var(--ant-color-bg-container, #fff);
+  border-bottom: 1px solid var(--cw-line);
+  background: var(--cw-panel);
   overflow: hidden;
 }
 .cw-batch-grid th small {
@@ -269,20 +270,23 @@ defineExpose({commit:grid.commit,pasteText:grid.pasteText,firstError:grid.firstE
   position: sticky;
   left: 36px;
   z-index: 2;
-  box-shadow: 2px 0 3px rgb(0 0 0 / 3%);
+  box-shadow: 1px 0 var(--cw-line);
 }
 .cw-batch-grid th.cw-batch-check,
 .cw-batch-grid th.cw-batch-identity {
   z-index: 4;
 }
+.cw-batch-grid tbody tr:hover td {
+  background: var(--cw-table-head);
+}
 .cw-batch-grid .cw-batch-row-selected td {
-  background: var(--ant-color-primary-bg, #e6f4ff);
+  background: var(--cw-soft);
 }
 .cw-batch-name {
   display: flex;
   flex-direction: column;
   gap: 0;
-  line-height: 16px;
+  line-height: 18px;
 }
 .cw-batch-grid button {
   border: 0;
@@ -304,8 +308,8 @@ defineExpose({commit:grid.commit,pasteText:grid.pasteText,firstError:grid.firstE
   outline-offset: 1px;
 }
 .cw-batch-grid .cw-batch-key {
-  font-size: 11px;
-  color: var(--ant-color-text-tertiary, #8c8c8c);
+  font-size: 12px;
+  color: var(--cw-sub);
 }
 .cw-batch-cell {
   width: 100%;
@@ -324,7 +328,7 @@ defineExpose({commit:grid.commit,pasteText:grid.pasteText,firstError:grid.firstE
 .cw-batch-valid {
   color: var(--ant-color-success, #52c41a);
 }
-.cw-batch-validation {
+.cw-batch-grid .cw-batch-validation {
   text-align: center;
 }
 .cw-batch-grid [data-batch-editor] > :deep(.ant-select) {
@@ -348,5 +352,5 @@ defineExpose({commit:grid.commit,pasteText:grid.pasteText,firstError:grid.firstE
 }
 .cw-batch-cell-invalid{box-shadow:inset 0 -1px var(--ant-color-error,#ff4d4f)}
 .cw-batch-grid .cw-batch-default{color:var(--ant-color-text-tertiary,#8c8c8c)}
-.cw-batch-grid .cw-batch-row-action{position:sticky;right:0;z-index:2;text-align:center;padding:0;box-shadow:-2px 0 3px rgb(0 0 0 / 3%)}.cw-batch-grid th.cw-batch-row-action{z-index:4}.cw-batch-row-action :deep(.ant-btn){width:28px;height:28px;justify-content:center}.cw-batch-grid .cw-batch-row-deleted td{background:var(--ant-color-error-bg,#fff2f0)}.cw-batch-row-deleted .cw-batch-name,.cw-batch-row-deleted .cw-batch-cell{text-decoration:line-through;color:var(--ant-color-text-tertiary,#8c8c8c)}
+.cw-batch-grid .cw-batch-row-action{position:sticky;right:0;z-index:2;text-align:center;padding:0;box-shadow:-1px 0 var(--cw-line)}.cw-batch-grid th.cw-batch-row-action{z-index:4}.cw-batch-row-action :deep(.ant-btn){width:28px;height:28px;justify-content:center}.cw-batch-grid .cw-batch-row-deleted td{background:var(--ant-color-error-bg,#fff2f0)}.cw-batch-row-deleted .cw-batch-name,.cw-batch-row-deleted .cw-batch-cell{text-decoration:line-through;color:var(--ant-color-text-tertiary,#8c8c8c)}
 </style>
