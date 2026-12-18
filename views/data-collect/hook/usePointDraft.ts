@@ -8,7 +8,7 @@ import { accessValues, stateValue } from '../../../types/workspace'
 import { processingPending } from '../../../utils/processingDraft'
 
 /** Keep only edited drafts; a clean selected row does not leave a permanent cached form. */
-export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<CollectorObject | undefined>, saved: (oldId: string, value?: PointRow) => Promise<void>) {
+export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<CollectorObject | undefined>, saved: (oldId: string, value: PointRow, sourceChanged: boolean) => Promise<void>) {
   const { t } = useI18n()
   function editable(value: PointRow): CollectorObject {
     const result = cloneDeep(value)
@@ -21,67 +21,90 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
     result.configuration ||= {}; result.managedConfiguration ||= {}
     return result
   }
-  const drafts = shallowReactive(new Map<string, { model: CollectorObject; baseline: CollectorObject }>())
-  const model = shallowRef<CollectorObject>(), baseline = shallowRef<CollectorObject>()
-  const saving = ref(false), error = ref(''), revision = ref(0)
-  const dirty = computed(() => !!model.value && (!isEqual(model.value, baseline.value) || processingPending(model.value)))
-  const hasChanges = computed(() => dirty.value || drafts.size > 0)
+  type Draft = {
+    model: CollectorObject
+    baseline: CollectorObject
+    pending?: Promise<void>
+    error: string
+  }
+  const drafts = shallowReactive(new Map<string, Draft>())
+  const active = shallowRef<Draft>()
+  const model = computed(() => active.value?.model)
+  const changed = (draft: Draft) => !isEqual(draft.model, draft.baseline) || processingPending(draft.model)
+  const dirty = computed(() => !!active.value && changed(active.value))
+  const saving = computed(() => !!active.value?.pending)
+  const error = computed(() => dirty.value ? active.value?.error || '' : '')
+  const revision = ref(0)
+  const hasChanges = computed(() => dirty.value || saving.value || drafts.size > 0)
   // Batch operations belong to the current collector; leaving the page protects every draft.
   const currentDrafts = computed(() => {
     const id = collector.value?.id
     if (!id) return []
     const items = [...drafts.values()].map(draft => draft.model).filter(item => item.collectorId === id)
-    if (dirty.value && model.value?.collectorId === id) items.unshift(model.value)
+    if ((dirty.value || saving.value) && model.value?.collectorId === id) items.unshift(model.value)
     return items
   })
   const hasCurrentChanges = computed(() => currentDrafts.value.length > 0)
   watch([() => point.value?.id, () => stateValue(point.value?.state)], () => {
     const value = point.value
-    if (model.value && baseline.value) {
-      if (dirty.value) drafts.set(model.value.id, { model: model.value, baseline: baseline.value })
-      else drafts.delete(model.value.id)
-    }
+    if (active.value && (dirty.value || saving.value)) drafts.set(active.value.model.id, active.value)
     const draft = value && drafts.get(value.id)
-    // The active model owns its edits; the cache holds inactive drafts only.
     if (value) drafts.delete(value.id)
-    baseline.value = value ? draft?.baseline || editable(value) : undefined
-    model.value = value ? draft?.model || reactive(editable(value)) : undefined
-    error.value = ''
+    active.value = value ? draft || shallowReactive({
+      model: reactive(editable(value)),
+      baseline: editable(value),
+      error: ''
+    }) : undefined
   }, { immediate: true })
   function restore() {
-    if (!baseline.value) return
-    drafts.delete(baseline.value.id); model.value = reactive(cloneDeep(baseline.value)); ++revision.value; error.value = ''
+    const draft = active.value
+    if (!draft || draft.pending) return
+    draft.model = reactive(cloneDeep(draft.baseline))
+    draft.error = ''
+    ++revision.value
   }
   function discardNew(id: string) {
     drafts.delete(id)
-    if (model.value?.id === id) {
-      // 先释放当前模型，切换选中点时不要把已取消的输入重新缓存。
-      model.value = undefined
-      baseline.value = undefined
-      error.value = ''
-    }
+    if (model.value?.id === id) active.value = undefined
   }
   async function apply(validate: () => Promise<unknown>) {
-    const current = model.value
-    if (!current || saving.value) return
-    error.value = ''
-    saving.value = true
+    const draft = active.value
+    if (!draft) return
+    const creating = draft.model.id.startsWith('_new:')
+    if (creating && draft.pending) return
+    draft.error = ''
+    const payload = cloneDeep(draft.model)
+    delete (payload as PointRow).latest
+    // 立即用当前表单校验，同一点位按提交顺序写入。校验期间继续输入的内容留到下一次编辑完成。
+    const pending = persist(draft, payload, creating, validate)
+    draft.pending = pending
+    await pending
+    if (draft.pending !== pending) return
+    draft.pending = undefined
+    if (drafts.get(payload.id) === draft && !changed(draft)) drafts.delete(payload.id)
+  }
+  async function persist(draft: Draft, payload: CollectorObject, creating: boolean, validate: () => Promise<unknown>) {
     try {
-      await validate()
-      const payload = cloneDeep(current); delete (payload as PointRow).latest
-      const creating = current.id.startsWith('_new:')
+      const [validation] = await Promise.allSettled([validate(), draft.pending])
+      if (!creating && !isEqual(payload, draft.model)) return
+      if (validation.status === 'rejected') throw validation.reason
+      if (!creating && isEqual(payload, draft.baseline)) return
       const response = creating
         ? await savePoint({ ...payload, id: undefined })
-        : await updatePoint(current.id, payload)
+        : await updatePoint(payload.id, payload)
       if (!response.success) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
-      drafts.delete(current.id)
-      if (model.value === current) baseline.value = cloneDeep(current)
+      // 只确认这次发送的快照，保留请求期间用户在表单里的新输入。
+      const sourceChanged = !creating && !isEqual(payload.configuration, draft.baseline.configuration)
+      draft.baseline = payload
+      draft.error = ''
       const entity = { ...payload, ...(response.result && typeof response.result === 'object' ? response.result : {}) }
-      await saved(current.id, entity)
-      onlyMessage(t('collectorWorkspace.saved'))
+      await saved(payload.id, entity, sourceChanged)
+      if (creating) onlyMessage(t('collectorWorkspace.saved'))
     } catch (cause) {
-      if (cause instanceof Error) error.value = cause.message
-    } finally { saving.value = false }
+      if (isEqual(payload, draft.model)) {
+        draft.error = cause instanceof Error ? cause.message : t('collectorWorkspace.saveFailed')
+      }
+    }
   }
   function add() {
     const current = collector.value
@@ -103,11 +126,11 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
     // A new draft is supplied by the workspace as the selected row; it never starts collection automatically.
     return value
   }
-  const preventLoss = (event: BeforeUnloadEvent) => { if (dirty.value || drafts.size) { event.preventDefault(); event.returnValue = '' } }
+  const preventLoss = (event: BeforeUnloadEvent) => { if (hasChanges.value) { event.preventDefault(); event.returnValue = '' } }
   window.addEventListener('beforeunload', preventLoss)
   onBeforeUnmount(() => window.removeEventListener('beforeunload', preventLoss))
   const pointDraft = (id: string) => model.value?.id === id ? model.value : drafts.get(id)?.model
-  const hasPointDraft = (id: string) => drafts.has(id) || (model.value?.id === id && dirty.value)
+  const hasPointDraft = (id: string) => drafts.has(id) || (model.value?.id === id && (dirty.value || saving.value))
   return {
     model,
     dirty,

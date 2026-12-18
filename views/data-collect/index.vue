@@ -93,7 +93,7 @@
           </div>
           <a-dropdown v-if="collector && currentDrafts?.length" :trigger="['click']">
             <a-button type="text" size="small" class="cw-draft-link" :disabled="saving">
-              <AIcon type="EditOutlined" />{{ $t('collectorWorkspace.unsaved') }} · {{ currentDrafts.length }} <AIcon type="DownOutlined" />
+              <AIcon type="EditOutlined" />{{ $t('collectorPointDraft.unsaved') }} · {{ currentDrafts.length }} <AIcon type="DownOutlined" />
             </a-button>
             <template #overlay>
               <a-menu @click="locateDraft(String($event.key))">

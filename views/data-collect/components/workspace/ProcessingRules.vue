@@ -40,7 +40,7 @@
         </span>
         <ProcessingSignal v-else-if="(rule.key === 'processor' || rule.key === 'outlier') && managed[rule.key].provider === 'signal'" v-model:configuration="managed[rule.key].configuration" />
         <ProcessingChange v-else-if="rule.key === 'deadband' && managed.deadband.provider === 'change'" v-model:configuration="managed.deadband.configuration" />
-        <ProcessingFormula v-else-if="rule.key === 'converter' || rule.key === 'outlier' || rule.key === 'deadband'" :editor="formulas[rule.key]">
+        <ProcessingFormula v-else-if="rule.key === 'converter' || rule.key === 'outlier' || rule.key === 'deadband'" :editor="formulas[rule.key]" :save-on-finish="saveOnFinish">
           <template v-if="rule.key === 'converter' && managed.converter.provider === 'scale'" #default>
           <I18nT keypath="collectorProcessing.scaleSentence" scope="global" tag="span" class="cw-processing-clause">
             <template #factor><a-input-number v-model:value="managed.converter.configuration.factor" :controls="false" size="small" :aria-label="$t('collectorProcessing.factor')" /></template>
@@ -54,7 +54,7 @@
           <span v-else class="cw-muted">{{ $t('collectorProcessing.customProvider', { provider: managed[rule.key]?.provider }) }}</span>
           <template v-if="rule.key === 'converter' && managed.converter.provider === 'expression' && (!simpleConversion || writable)" #details>
             <small v-if="!simpleConversion" class="cw-muted">{{ $t('collectorProcessing.formulaIgnoreHint') }}</small>
-            <template v-if="writable"><span class="cw-muted">{{ $t('collectorProcessing.writeFormula') }}</span><ProcessingFormula :editor="writeFormula" formula-only /></template>
+            <template v-if="writable"><span class="cw-muted">{{ $t('collectorProcessing.writeFormula') }}</span><ProcessingFormula :editor="writeFormula" :save-on-finish="saveOnFinish" formula-only /></template>
           </template>
       </ProcessingRuleLine>
     </div>
@@ -80,6 +80,7 @@ import ConfigSelect from '../../../../components/ConfigSelect.vue'
 import ProcessingAlgorithmChoice from './ProcessingAlgorithmChoice.vue'
 const edge = moduleRegistry.hasModule('edge-basic-ui')
 const props = defineProps<{ model: CollectorObject; capabilities?: PointCapabilities; pointDefaults?: boolean }>()
+const saveOnFinish = computed(() => !props.pointDefaults && !props.model.id.startsWith('_new:'))
 const { t } = useI18n()
 const signalMenuOpen=ref(false),cleaningMenuOpen=ref(false)
 const signalDocumentation=useProcessorDocumentation(()=>'signal',()=>props.model.managedConfiguration?.processor?.configuration?.algorithm,()=>signalMenuOpen.value || cleaningMenuOpen.value || !!props.model.managedConfiguration?.processor?.enabled || !!(props.model.managedConfiguration?.outlier?.enabled && props.model.managedConfiguration?.outlier?.provider === 'signal'))

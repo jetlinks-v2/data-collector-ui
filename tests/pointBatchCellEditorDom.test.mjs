@@ -34,7 +34,7 @@ function loader(overrides={}) {
     const module={exports:{}}
     new Function('require','module','exports',transformSync(source,{loader:'ts',format:'cjs'}).code)(name=>{
       if(name==='vue')return vue
-      if(name==='vue-i18n')return {useI18n:()=>({t,te:key=>t(key)!==key,locale:vue.ref('zh')})}
+      if(name==='vue-i18n')return {I18nT:{setup:(_, {slots})=>()=>vue.h('span', slots.value?.())},useI18n:()=>({t,te:key=>t(key)!==key,locale:vue.ref('zh')})}
       if(name==='@jetlinks-web-core/components')return {SelectOption:load('../../jetlinks-web-core/src/components/SelectOption/index.vue').default,AutoFitText:load('../../jetlinks-web-core/src/components/AutoFitText/index.vue').default}
       if(Object.hasOwn(overrides,name))return overrides[name]
       if(name.startsWith('.')){let path=resolve(dirname(filename),name);if(!existsSync(path))path+='.ts';return load(path)}
@@ -48,8 +48,8 @@ function mount(component,components={}) {
   const container=document.createElement('div');document.body.append(container)
   const app=vue.createApp(component)
   app.config.globalProperties.$t=t
-  app.component('a-form',Form).component('a-form-item',FormItem).component('a-select',Select).component('a-tag',Tag).component('a-tooltip',passthrough).component('a-checkbox',passthrough).component('a-input',passthrough).component('a-button',passthrough).component('a-empty',passthrough).component('AIcon',{render:()=>null})
-  for(const [name,control] of Object.entries(components))app.component(name,control)
+  app.component('a-form',Form).component('a-form-item',FormItem).component('a-select',Select).component('a-tag',Tag).component('a-tooltip',passthrough).component('a-checkbox',passthrough).component('a-input',components['a-input'] || passthrough).component('a-button',components['a-button'] || passthrough).component('a-empty',passthrough).component('AIcon',{render:()=>null})
+  for(const [name,control] of Object.entries(components))if(app.component(name)!==control)app.component(name,control)
   app.mount(container)
   return {container,close(){app.unmount();container.remove()}}
 }
@@ -414,13 +414,14 @@ test('the actual point editor translates a saved subscription absent from candid
     '@jetlinks-web-core/components/IconValue':{IconValueEditor:passthrough},
     './EditorIconPicker.vue':stub,
     './RuntimeCardMetrics.vue':stub,'./PointValueDisplay.vue':stub,'./PointReadFeedback.vue':stub,
-    '../../hook/usePointPlugin':{usePointPlugin:()=>({loading:vue.ref(false),error:vue.ref(''),source:vue.ref(),capabilities})},
+    '@jetlinks-web-core/store':{useAuthStore:()=>({hasPermission:()=>true})},
+    '../../hook/usePointPlugin':{usePointPlugin:()=>({loading:vue.ref(false),metadataLoading:vue.ref(false),error:vue.ref(''),source:vue.ref(),capabilities})},
     '../../../../components/RenderComponents':stub,'./PointDecoding.vue':stub,'./ProcessingRules.vue':stub,'./WorkspaceIcon.vue':stub,
     '../../../../api/data-collect/collector':{_validateField:async()=>({success:true})},
   })
   const PointEditor=load('views/data-collect/components/workspace/PointEditor.vue').default
   const model=vue.reactive({id:'point',name:'Verify_Counter',pointKey:'counter',provider:'test',configuration:{},accessModes:['subscribe']})
-  const page=mount({setup:()=>()=>vue.h(PointEditor,{model,collector:{id:'collector',name:'Collector',configuration:{}},dirty:false,saving:false})},{'a-popover':passthrough,'a-spin':passthrough,'a-input-number':passthrough,'a-textarea':TextArea,'j-permission-button':passthrough})
+  const page=mount({setup:()=>()=>vue.h(PointEditor,{model,collector:{id:'collector',name:'Collector',configuration:{}},dirty:false,saving:false})},{'a-popover':passthrough,'a-spin':passthrough,'a-input-number':passthrough,'a-textarea':TextArea,'a-alert':passthrough,'a-skeleton':passthrough,'j-permission-button':passthrough})
   try {
     await settle()
     assert.equal(model.description,undefined)
@@ -441,6 +442,113 @@ test('the actual point editor translates a saved subscription absent from candid
     model.accessModes=['subscribe'];await settle()
     assert.equal(access.querySelector('.collector-config-access-tag .collector-config-selection').textContent,words.collectorOptions.subscribe)
   }finally{page.close()}
+})
+
+test('点位编辑失焦、选择完成、确认公式时才触发保存，新增和无更新权限保留输入', async () => {
+  const stub = { __esModule:true, default:passthrough }
+  const point = vue.ref({
+    id:'existing', name:'Meter', pointKey:'meter', provider:'test', configuration:{}, accessModes:['read'],
+    managedConfiguration:{deadband:{enabled:true,provider:'expression',configuration:{
+      expression:{version:1,root:{type:'literal',valueType:'boolean',value:true}}
+    }}}
+  })
+  let allowed = true, formula, model, draft, pending
+  const saves = []
+  const shared=loader()
+  const collector=vue.ref({id:'collector',configuration:{}})
+  const load = loader({
+    '@jetlinks-web-core/store':{useAuthStore:()=>({hasPermission:permission=>allowed && permission === 'data-collect:update'})},
+    '@jetlinks-web-core/components/Expression':{
+      useExpressionFunctions:()=>({functions:vue.ref([]),error:vue.ref(false)}),
+      ...shared('../../jetlinks-web-core/src/components/Expression/editor.ts'),
+      ...shared('../../jetlinks-web-core/src/components/Expression/arithmetic.ts'),
+      MathExpressionEditor:{inheritAttrs:false,setup:(_, {slots})=>()=>slots['view-tools']({finish:()=>true})},
+      MathExpressionView:passthrough, ArithmeticSteps:passthrough
+    },
+    './EditorIconPicker.vue':stub, './RuntimeCardMetrics.vue':stub, './PointValueDisplay.vue':stub,
+    './WorkspaceIcon.vue':stub, './PointDecoding.vue':stub, '../../../../components/RenderComponents':stub,
+    '../../../../api/data-collect/collector':{_validateField:async()=>({success:true})},
+    '@jetlinks-web/utils':{onlyMessage(){}},
+    '../../../api/data-collect/collector':{updatePoint:async(id,payload)=>{
+      saves.push({id,payload})
+      return {success:true,result:1}
+    }},
+    '../../hook/usePointPlugin':{usePointPlugin:()=>({loading:vue.ref(false),metadataLoading:vue.ref(false),error:vue.ref(''),source:vue.ref(),capabilities:vue.ref({autoCodec:true,accessModes:[{value:'read'}]})})},
+    './ProcessingRules.vue':{__esModule:true,default:{setup(_, {expose}) {
+      const { useProcessingRules } = load('views/data-collect/hook/useProcessingRules.ts')
+      const rules=useProcessingRules(()=>model,()=>({dataType:{id:'double'}}))
+      expose({validate:rules.validate,error:rules.error})
+      formula=rules.formulas.deadband
+      const Formula = load('views/data-collect/components/workspace/ProcessingFormula.vue').default
+      return ()=>vue.h(Formula,{editor:formula,saveOnFinish:true})
+    }}}
+  })
+  const Editor=load('views/data-collect/components/workspace/PointEditor.vue').default
+  const {usePointDraft}=load('views/data-collect/hook/usePointDraft.ts')
+  const page=mount({setup(){
+    draft=usePointDraft(point,collector,async()=>{})
+    model=draft.model.value
+    return ()=>vue.h(Editor,{
+      model, collector:collector.value, dirty:draft.dirty.value, saving:draft.saving.value,
+      error:draft.error.value, onApply:validate=>{pending=draft.apply(validate)}
+    })
+  }},{'a-input':require('ant-design-vue/lib/input').default,'a-popover':passthrough,'a-spin':passthrough,
+    'a-input-number':passthrough,'a-textarea':TextArea,'a-button':require('ant-design-vue/lib/button').default,
+    'a-alert':passthrough,'a-skeleton':passthrough,'j-permission-button':passthrough})
+  try {
+    await settle()
+    assert.equal(saves.length,0)
+    const condition={version:1,root:{type:'binary',operator:'gt',
+      left:{type:'reference',id:'currentValue',path:[]},right:{type:'literal',valueType:'int',value:2}}}
+    formula.start()
+    formula.update(condition)
+    await settle()
+    assert.equal(saves.length,0)
+    mouse(page.container.querySelector('.cw-finish-formula'),'click')
+    await settle()
+    await pending
+    assert.equal(saves.length,1)
+    assert.equal(saves[0].id,'existing')
+    assert.deepEqual(saves[0].payload.managedConfiguration.deadband.configuration.expression,condition)
+    assert.equal(draft.dirty.value,false)
+    const input=page.container.querySelector('.cw-name-field input')
+    input.focus()
+    input.value='Meter A'
+    input.dispatchEvent(new dom.window.Event('input',{bubbles:true}))
+    await settle()
+    assert.equal(saves.length,1)
+    input.blur()
+    await settle()
+    await pending
+    assert.equal(saves[1].payload.name,'Meter A')
+    mouse(page.container.querySelector('.ant-tag-close-icon'),'click')
+    await settle()
+    await pending
+    assert.deepEqual(saves[2].payload.accessModes,[])
+    formula.start()
+    formula.update({version:1,root:{type:'literal',valueType:'int',value:2}})
+    await settle()
+    mouse(page.container.querySelector('.cw-finish-formula'),'click')
+    await settle()
+    assert.equal(formula.typeError.value,true)
+    assert.equal(saves.length,3)
+    formula.cancel()
+    await settle()
+    await pending
+    assert.equal(draft.dirty.value,false)
+    allowed=false
+    model.name='denied'
+    await settle()
+    await pending
+    assert.equal(saves.length,3)
+    assert.ok(page.container.querySelector('.cw-editor-footer .ant-btn'))
+    allowed=true
+    model.id='_new:1'
+    model.name='new'
+    await settle()
+    await pending
+    assert.equal(saves.length,3)
+  } finally {page.close()}
 })
 
 test('the real diagnostic trigger names its action and retains hover, pinned and outside-close behavior',async()=>{

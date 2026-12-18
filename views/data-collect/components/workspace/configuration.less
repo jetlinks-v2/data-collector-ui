@@ -191,6 +191,21 @@
     }
   }
   .cw-editor {
+    .cw-point-settings .collector-config-access-tag {
+      display:inline-flex;
+      align-items:center;
+      gap:5px;
+      padding-inline:7px;
+      line-height:18px;
+      background:var(--cw-panel);
+      border-color:color-mix(in srgb, var(--cw-blue) 35%, var(--cw-line));
+      border-radius:var(--shell-radius-control);
+      color:var(--cw-ink);
+
+      .collector-config-selection .anticon { color:var(--cw-blue); }
+      .ant-tag-close-icon { margin:0; color:var(--cw-sub); }
+      .ant-tag-close-icon:hover { color:var(--cw-blue); }
+    }
     .cw-content-fields {
       .ant-form-item-label { flex-basis: clamp(80px, 24%, 110px); padding-bottom: 0; }
       .ant-form-item-label>label { color: color-mix(in srgb, var(--cw-ink) 35%, var(--cw-sub)); }

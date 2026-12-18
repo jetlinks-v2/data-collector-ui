@@ -18,12 +18,12 @@ interface ObjectEditorHandle { dirty:boolean; saving:boolean; prepared:boolean; 
 /** Layout and selection have one owner; Teleport moves the existing plugin form. */
 export function useCollectionWorkspace() {
   const data = useWorkspaceData(), runtime = useWorkspaceRuntime(data.collector, data.paused, data.observation, data.recording, data.recordingTarget, data)
-  const draft = usePointDraft(data.selectedPoint, data.collector, async (oldId, value) => {
-    if (value?.id) {
-      data.applyPoint(oldId,value)
+  const draft = usePointDraft(data.selectedPoint, data.collector, async (oldId, value, sourceChanged) => {
+    if (value.id) {
       if (editingId.value === oldId) editingId.value = value.id
+      await data.applyPoint(oldId, value, sourceChanged)
     }
-    await data.loadPoints()
+    if (oldId.startsWith('_new:')) await data.loadPoints()
   })
   const batch = useWorkspaceActions(data, draft.hasCurrentChanges)
   const root = ref<HTMLElement>(), main = ref<HTMLElement>(), content = ref<HTMLElement>()
@@ -124,7 +124,7 @@ export function useCollectionWorkspace() {
     if (batch.state.value.selecting) { closePoint(); closeDiagnostic() }
   }
   function closePoint(restoreFocus = true) {
-    if (draft.saving.value || batch.busy.value) return
+    if (batch.busy.value || (draft.saving.value && draft.model.value?.id.startsWith('_new:'))) return
     const trigger = root.value?.querySelector<HTMLButtonElement>('.cw-point-select[aria-current="true"]')
     // Hide the editor without changing the selected model or discarding its draft.
     editingId.value = ''

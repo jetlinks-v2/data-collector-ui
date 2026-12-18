@@ -110,7 +110,10 @@ test('another collector draft does not block batch editing, while page exit stil
 test('save completion carries the edited row for count-only updates and the server identity for new points',async()=>{
   const state=environment()
   try {
-    state.api.updatePoint=async()=>({success:true,result:1})
+    state.api.updatePoint = async (id, payload) => {
+      state.calls.push({ id, payload })
+      return { success: true, result: 1 }
+    }
     state.draft.model.value.name='Saved point'
     state.draft.model.value.configuration = { address: 42, outputHandler: 'edgeCollectorDataHandler' }
     state.draft.model.value.features = ['storageData']
@@ -182,5 +185,81 @@ test('unfinished processing edits remain protected within their collector withou
     processingDraft(state.draft.model.value).outlier.editing = false
     assert.equal(state.draft.hasChanges.value, false)
     assert.equal(state.draft.hasCurrentChanges.value, false)
+  } finally { state.close() }
+})
+
+test('同一点位按提交顺序保存，发送之后的新输入继续保留', async () => {
+  const state = environment()
+  try {
+    const { draft } = state
+    const started = Promise.withResolvers()
+    const first = Promise.withResolvers()
+    state.api.updatePoint = async (id, payload) => {
+      state.calls.push(payload.name)
+      if (state.calls.length === 1) { started.resolve(); await first.promise }
+      return { success: true, result: 1 }
+    }
+    draft.model.value.name = 'first'
+    const a = draft.apply(async () => {})
+    await started.promise
+    draft.model.value.name = 'second'
+    const b = draft.apply(async () => {})
+    await vue.nextTick()
+    assert.deepEqual(state.calls, ['first'])
+    first.resolve()
+    await Promise.all([a, b])
+    assert.deepEqual(state.calls, ['first', 'second'])
+    assert.equal(draft.dirty.value, false)
+    assert.equal(draft.saving.value, false)
+    assert.equal(state.saved.at(-1).value.name, 'second')
+  } finally { state.close() }
+})
+
+test('校验过程中继续输入时不写入未校验的值，保存时切换点位仍保留原点位的新修改', async () => {
+  const state = environment()
+  try {
+    const { draft } = state
+    draft.model.value.name = 'A'
+    const validating = draft.apply(async () => {})
+    draft.model.value.name = 'AB'
+    await validating
+    assert.equal(state.calls.length, 0)
+    const started = Promise.withResolvers()
+    const response = Promise.withResolvers()
+    state.api.updatePoint = () => { started.resolve(); return response.promise }
+    const saving = draft.apply(async () => {})
+    await started.promise
+    draft.model.value.name = 'ABC'
+    await state.select('b')
+    response.resolve({ success: true })
+    await saving
+    assert.equal(draft.model.value.name, 'Point b')
+    await state.select('a')
+    assert.equal(draft.model.value.name, 'ABC')
+    assert.equal(draft.dirty.value, true)
+    draft.restore()
+    assert.equal(draft.model.value.name, 'AB')
+  } finally { state.close() }
+})
+
+test('校验或请求失败保留修改及所属点位错误，手动重试成功后解除草稿保护', async () => {
+  const state = environment()
+  try {
+    const { draft } = state
+    draft.model.value.name = 'updated'
+    await draft.apply(async () => { throw new Error('invalid') })
+    assert.equal(state.calls.length, 0)
+    assert.equal(draft.error.value, 'invalid')
+    state.api.updatePoint = async () => ({ success: false, message: 'failed' })
+    await draft.apply(async () => {})
+    await state.select('b')
+    assert.equal(draft.error.value, '')
+    await state.select('a')
+    assert.equal(draft.error.value, 'failed')
+    assert.equal(draft.model.value.name, 'updated')
+    state.api.updatePoint = async () => ({ success: true })
+    await draft.apply(async () => {})
+    assert.equal(draft.error.value, '')
+    assert.equal(draft.hasChanges.value, false)
   } finally { state.close() }
 })

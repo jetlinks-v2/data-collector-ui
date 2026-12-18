@@ -406,7 +406,7 @@ export function useWorkspaceData() {
     collectorOrder.value=workspaceOrder(scopedCollectors.value,collectorSort.value,collectorMatch.value,collectorState.value,collectorIndex.value)
   }
   /** Apply the saved row in place; only the selected point retains its full editing configuration. */
-  function applyPoint(oldId:string, value:PointRow) {
+  async function applyPoint(oldId: string, value: PointRow, sourceChanged = false) {
     if(value.collectorId !== collector.value?.id)return
     const previous=pointsById.value.get(oldId)
     const saved={...previous,...value,latest:previous?.latest,runtime:previous?.runtime,monitoring:previous?.monitoring}
@@ -421,6 +421,22 @@ export function useWorkspaceData() {
     unsavedPoints.value=unsavedPoints.value.filter(point=>point.id !== oldId)
     visibleIds=visibleIds.map(id=>id === oldId ? value.id : id)
     setOrder(pointOrder,pointOrder.value.map(id=>id === oldId ? value.id : id))
+    if (!sourceChanged) return
+    // 地址由协议插件解析。修改数据源后只取当前点位的目录信息，保留可视点位的观测订阅。
+    const row = pointsById.value.get(value.id)
+    if (!row) return
+    try {
+      const response = await listWorkspacePoints({
+        terms: [{ column: 'collectorId', value: value.collectorId }, { column: 'id', value: value.id }]
+      })
+      if (pointsById.value.get(value.id) !== row) return
+      const updated = response.result?.find(item => item.id === value.id)
+      if (!response.success || !updated) throw new Error(t('collectorWorkspace.loadFailed'))
+      row.address = updated.address
+      if (!orderHeld.value) applyPointOrder()
+    } catch (cause) {
+      if (pointsById.value.get(value.id) === row) error.value = describe(cause)
+    }
   }
   function addPointDraft(point: PointRow) {
     unsavedPoints.value = [point, ...unsavedPoints.value]

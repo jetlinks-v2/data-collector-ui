@@ -751,6 +751,13 @@
     border-radius: var(--jet-theme-radius-sm);
   }
 }
+// 点位浮层与下方表格、卡片共用面板色，用轮廓和投影区分层级。
+.cw-point-editor-overlay.cw-point-card-editor,
+.cw-point-editor-overlay .ant-popover-inner {
+  outline:1px solid color-mix(in srgb, var(--cw-blue) 26%, var(--cw-line));
+  outline-offset:-1px;
+  box-shadow:0 4px 10px rgb(15 30 54 / 10%), 0 14px 36px rgb(15 30 54 / 18%);
+}
 // Only opening and closing animate. Geometry updates and live values stay immediate.
 .cw-point-card-editor.cw-point-card-motion-enter { visibility:visible; animation:cw-point-card-open 160ms ease-out; }
 .cw-point-card-motion-leave { animation:cw-point-card-close 140ms ease-in both; }

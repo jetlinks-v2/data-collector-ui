@@ -281,6 +281,31 @@ test('search inputs filter after typing or clearing and cancel pending work when
   } finally {value.close()}
 })
 
+test('修改数据源后只刷新该点的协议地址，保留原位编辑和实时值', async () => {
+  const value = await reconnectingWorkspace()
+  try {
+    const { data, api } = value
+    data.selectedPointId.value = 'first'
+    await vue.nextTick()
+    await new Promise(resolve => setImmediate(resolve))
+    const observed = value.observations.at(-1)
+    const latest = { timestamp: 12, parsedData: 23 }
+    data.points.value[0].latest = latest
+    const queries = []
+    api.listWorkspacePoints = async query => {
+      queries.push(query)
+      return { success: true, result: [{ id:'first', address:'40322' }] }
+    }
+    await data.applyPoint('first', { ...data.selectedPoint.value, configuration:{ address:2 } }, true)
+    assert.equal(queries.length, 1)
+    assert.deepEqual(queries[0].terms.map(term => term.value), ['collector', 'first'])
+    assert.equal(data.selectedPoint.value.address, '40322')
+    assert.equal(data.points.value[0].latest, latest)
+    assert.equal(value.observations.at(-1), observed)
+    assert.equal(data.points.value.length, 2)
+  } finally { value.close() }
+})
+
 test('saving and refreshing a point retain its list, live values and editor until the replacement directory arrives',async()=>{
   const value=await reconnectingWorkspace()
   try {
