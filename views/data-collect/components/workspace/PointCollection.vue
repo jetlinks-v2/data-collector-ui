@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="cw-point-workspace" :class="{ 'cw-inline': inline, 'cw-no-editor': !selected }">
+  <div ref="root" class="cw-point-workspace" :class="{ 'cw-selecting': selection.selecting, 'cw-inline': inline, 'cw-no-editor': !selected }">
     <div ref="content" class="cw-points-content" :class="{ 'cw-table-selecting': !cards && selection.selecting }" :role="cards ? undefined : 'table'" :aria-rowcount="cards ? undefined : points.length + 1">
       <div v-if="!cards" ref="header" class="cw-virtual-table-head">
         <div
@@ -7,24 +7,26 @@
           role="row"
         >
           <span v-if="selection.selecting" role="columnheader" />
-          <span role="columnheader">{{ $t('collectorWorkspace.name') }}</span>
-          <span role="columnheader">{{ $t('collectorWorkspace.value') }}</span>
-          <span role="columnheader">{{ $t('Collector.data.400141-40') }}</span>
-          <span role="columnheader" class="cw-table-status">{{ $t('collectorWorkspace.state') }}</span>
+          <span role="columnheader" class="cw-table-name">{{ $t('collectorWorkspace.name') }}</span>
+          <span role="columnheader">{{ $t('collectorWorkspace.state') }}</span>
+          <span role="columnheader">{{ $t('PointWorkspace.realtimeValue') }}</span>
+          <span role="columnheader">{{ $t('collectorPointView.raw') }}</span>
+          <span role="columnheader">{{ $t('collectorWorkspace.updated') }}</span>
           <span role="columnheader">{{ $t('collectorMonitoring.scheduledInterval') }}</span>
           <span role="columnheader">{{ $t('collectorMonitoring.monitoring') }}</span>
+          <span role="columnheader">{{ $t('Collector.data.400141-40') }}</span>
         </div>
       </div>
       <VirtualScroll v-if="points.length" ref="scroll" class="cw-point-scroll" :data="rows" :item-height="rowHeight" :end-padding="endPadding" :style="{ height: height + 'px' }" @horizontal-scroll="onHorizontalScroll">
         <template #renderItem="{ points: rowPoints, rowIndex }">
           <div v-if="cards" class="cw-point-grid cw-virtual-card-row" :style="{ gridTemplateColumns: 'repeat(' + columnCount + ', minmax(0, 1fr))',height:rowHeight + 'px' }">
-            <article v-for="point in rowPoints" :key="point.id" class="cw-point" :data-point-id="point.id" :class="{ selected: point.id === selected && !selection.selecting, 'cw-point-editing': editorOpen && point.id === selected, 'cw-checked': selection.selecting && selection.keys.includes(point.id) }" @click="$emit('select', point.id)">
+            <article v-for="point in rowPoints" :key="point.id" class="cw-point" :data-point-id="point.id" :class="{ selected: point.id === selected && !selection.selecting, 'cw-point-editing': editorOpen && point.id === selected, 'cw-checked': selection.selecting && selection.keys.includes(point.id) }" @click="selection.selecting && $emit('select', point.id)">
               <div class="cw-point-heading"><span v-if="selection.selecting && !point.id.startsWith('_new:')" class="cw-point-check" @click.stop><a-checkbox :checked="selection.keys.includes(point.id)" :disabled="selection.busy" :aria-label="$t('collectorList.selectPoint', { name: point.name })" @change="$emit('check', point.id)" /></span><button class="cw-point-select" :disabled="selection.selecting && point.id.startsWith('_new:')" :aria-expanded="!selection.selecting ? point.id === selected : undefined" :aria-pressed="selection.selecting ? selection.keys.includes(point.id) : undefined" :aria-current="!selection.selecting && point.id === selected ? 'true' : undefined" @click.stop="$emit('select', point.id)">
-                <PointIdentity :point="point" /><AIcon v-if="!selection.selecting" :type="point.id === selected ? editorReady ? 'UpOutlined' : 'LoadingOutlined' : 'SettingOutlined'" />
+                <PointIdentity :point="point.id.startsWith('_new:') ? pointDraft(point.id) || point : point" /><span v-if="hasDraft(point.id) || point.id.startsWith('_new:')" class="cw-draft-pending">{{ $t('collectorPointDraft.unsaved') }}</span><AIcon v-if="!selection.selecting" :type="point.id === selected ? editorReady ? 'UpOutlined' : 'LoadingOutlined' : 'SettingOutlined'" />
               </button><span class="cw-point-status"><RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span></div>
               <div class="cw-point-reading">
                 <PointValueDisplay
-                  preview-bytes
+                  preview-bytes="inline"
                   :point="point"
                   :empty-text="reading(point)"
                   :unit="unit(point)"
@@ -59,34 +61,30 @@
               </div>
             </article>
           </div>
-          <div v-else v-for="point in rowPoints" :key="point.id" :data-point-id="point.id" class="cw-virtual-table-row cw-virtual-point-row" role="row" :aria-rowindex="rowIndex" :class="{ selected: point.id === selected && !selection.selecting, 'cw-checked': selection.selecting && selection.keys.includes(point.id) }" @click="$emit('select', point.id)">
+          <div v-else v-for="point in rowPoints" :key="point.id" :data-point-id="point.id" class="cw-virtual-table-row cw-virtual-point-row" role="row" :aria-rowindex="rowIndex" :class="{ selected: point.id === selected && !selection.selecting, 'cw-checked': selection.selecting && selection.keys.includes(point.id) }" @click="selection.selecting && $emit('select', point.id)">
             <span v-if="selection.selecting" role="cell" @click.stop><a-checkbox :checked="selection.keys.includes(point.id)" :disabled="selection.busy || point.id.startsWith('_new:')" :aria-label="$t('collectorList.selectPoint', {name:point.name})" @change="$emit('check', point.id)" /></span>
-            <div role="cell"><button class="cw-point-select" :disabled="selection.selecting && point.id.startsWith('_new:')" :aria-pressed="selection.selecting ? selection.keys.includes(point.id) : undefined" :aria-current="!selection.selecting && point.id === selected ? 'true' : undefined" @click.stop="$emit('select', point.id)"><PointIdentity :point="point" /></button></div>
-            <div
-              role="cell"
+            <div role="cell"><button class="cw-point-select" :disabled="selection.selecting && point.id.startsWith('_new:')" :aria-pressed="selection.selecting ? selection.keys.includes(point.id) : undefined" :aria-current="!selection.selecting && point.id === selected ? 'true' : undefined" @click.stop="$emit('select', point.id)"><PointIdentity :point="point.id.startsWith('_new:') ? pointDraft(point.id) || point : point" /><span v-if="hasDraft(point.id) || point.id.startsWith('_new:')" class="cw-draft-pending">{{ $t('collectorPointDraft.unsaved') }}</span></button></div>
+            <span role="cell" class="cw-point-status cw-table-status"><RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span>
+            <PointValueDisplay
               class="cw-table-value"
-            >
-              <PointValueDisplay
-                preview-bytes
-                :point="point"
-                :empty-text="reading(point)"
-                :unit="unit(point)"
-              />
-              <time
-                v-if="timestamp(point)"
-                :title="$t('collectorWorkspace.updated')"
-              >
-                {{ timestamp(point) }}
-              </time>
+              preview-bytes="column"
+              :point="point"
+              :empty-text="reading(point)"
+              :unit="unit(point)"
+            />
+            <div role="cell" class="cw-table-time">
+              <time v-if="point.latest?.timestamp">{{ timestamp(point) }}</time>
+              <span v-else>—</span>
+            </div>
+            <div role="cell" class="cw-table-cadence">
+              <RuntimeDataFlow :object="point" point compact />
             </div>
             <div role="cell">
-              <slot
-                name="commands"
-                :point="point"
-              />
+              <RuntimeCardMetrics :object="point" kind="point" variant="values" />
             </div>
-            <span role="cell" class="cw-point-status cw-table-status"><RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span>
-            <div role="cell" class="cw-table-cadence"><RuntimeDataFlow :object="point" point compact /></div><div role="cell"><RuntimeCardMetrics :object="point" kind="point" variant="values" /></div>
+            <div role="cell" class="cw-table-actions">
+              <slot name="commands" :point="point" />
+            </div>
           </div>
         </template>
       </VirtualScroll>
@@ -114,7 +112,7 @@ import RuntimeDataFlow from './RuntimeDataFlow.vue'
 import PointValueDisplay from './PointValueDisplay.vue'
 import { usePointEditorOverlay } from '../../hook/usePointEditorOverlay'
 import { useEditorDismiss } from '../../hook/useEditorDismiss'
-const props = defineProps<{ points: PointRow[]; selected?: string; editor:{ready?:string;error?:string}; inline: boolean; view: 'cards' | 'table'; selection: PointSelection }>()
+const props = defineProps<{ points: PointRow[]; hasDraft: (id: string) => boolean; pointDraft: (id: string) => PointRow | undefined; selected?: string; editor:{ready?:string;error?:string}; inline: boolean; view: 'cards' | 'table'; selection: PointSelection }>()
 const emit = defineEmits<{ select: [id: string]; diagnosticVisibility: [point: PointRow, visible: boolean]; check: [id: string]; checks: [ids: string[]]; visible: [ids:string[]]; editorTarget: [target:HTMLElement | undefined]; closeEditor: [restoreFocus?: boolean] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>(), content=ref<HTMLElement>(), header=ref<HTMLElement>()
@@ -123,11 +121,13 @@ const width=ref(340),height=ref(400)
 const cards=computed(()=>props.view === 'cards' || props.inline)
 const editorReady=computed(()=>!!props.selected && (props.editor.ready === props.selected || !!props.editor.error))
 const { open:editorOpen, placement:editorPlacement, position:editorPosition, anchorStyle:editorAnchorStyle, target:editorTarget, popupContainer, update:updateEditor }=usePointEditorOverlay({root,selected:toRef(props,'selected'),width,cards,ready:editorReady})
-useEditorDismiss({ active: computed(() => !!props.selected), panel: editorTarget, anchor: () => Array.from(root.value?.querySelectorAll<HTMLElement>('[data-point-id]') || []).find(element => element.dataset.pointId === props.selected), dismiss: restoreFocus => emit('closeEditor', restoreFocus) })
+useEditorDismiss({ active: computed(() => !!props.selected), panel: editorTarget, anchor: () => Array.from(root.value?.querySelectorAll<HTMLElement>('[data-point-id]') || []).find(element => element.dataset.pointId === props.selected), dismiss: restoreFocus => {
+  if (restoreFocus || !props.selected?.startsWith('_new:')) emit('closeEditor', restoreFocus)
+} })
 watch(editorTarget,target=>emit('editorTarget',target),{flush:'post'})
 const onHorizontalScroll=(left:number)=>{if(header.value)header.value.scrollLeft=left}
 const columnCount=computed(()=>cards.value && !props.inline ? Math.max(1,Math.floor((width.value+12)/352)) : 1)
-const rowHeight = computed(() => (cards.value ? (width.value / columnCount.value < 310 ? 182 : 160) : 64))
+const rowHeight = computed(() => (cards.value ? (width.value / columnCount.value < 340 ? 218 : 196) : 64))
 // Keep the last opened point's scroll room on close, so its card does not jump down mid-transition.
 const hasOpened=ref(false)
 watch(editorReady,ready=>{if(ready)hasOpened.value=true},{immediate:true})

@@ -255,6 +255,21 @@ test('validation respects range bounds and optional scale defaults', async t => 
   await assert.doesNotReject(rules.validate())
 })
 
+test('编辑条件公式时切换到最小变化可继续应用，切回公式保留原配置', async t => {
+  const model = point()
+  const rules = createRules(t, () => model, () => ({ dataType: { id: 'double' } }))
+  rules.add('deadband')
+  const formula = rules.formulas.deadband
+  const original = formula.value.value
+  formula.start()
+  await assert.rejects(rules.validate(), /finishFormula/)
+  rules.pushMode.value = 'absolute'
+  assert.equal(formula.editing.value, false)
+  await assert.doesNotReject(rules.validate())
+  rules.pushMode.value = 'formula'
+  assert.deepEqual(formula.value.value, original)
+})
+
 test('MathLive edits the pass predicate without inversion or rewriting the original on read', async t => {
   const model = point(), rules = createRules(t, () => model)
   rules.add('deadband')

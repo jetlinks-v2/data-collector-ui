@@ -46,6 +46,16 @@
       />
       {{ $t('collectorOptions.write') }}
     </j-permission-button>
+    <j-permission-button
+      v-if="!selecting && !point.id.startsWith('_new:')"
+      hasPermission="data-collect:view"
+      type="link"
+      size="small"
+      :aria-label="`${$t('collectorHistory.open')} ${point.name}`"
+      @click="$emit('history', $event.currentTarget)"
+    >
+      <AIcon type="HistoryOutlined" />{{ $t('collectorHistory.short') }}
+    </j-permission-button>
   </div>
 </template>
 <script setup lang="ts">
@@ -61,7 +71,7 @@ const props = defineProps<{
   writing?: boolean
   trial?: PointTrialState
 }>()
-defineEmits<{ read: []; write: []; stop: [] }>()
+defineEmits<{ read: []; write: []; stop: []; history: [trigger: HTMLElement] }>()
 const { t } = useI18n()
 const reading = computed(() => props.trial?.running && props.trial.scope === 'point' && props.trial.ids.includes(props.point.id))
 const modes = computed(() => accessValues(props.point)),
@@ -86,8 +96,8 @@ const reason = computed(() =>
 }
 .cw-point-commands :deep(.ant-btn) {
   flex: none;
-  height: 24px;
-  padding-inline: 4px;
+  height: 30px;
+  padding-inline: 6px;
   font-size: 12px;
 }
 </style>

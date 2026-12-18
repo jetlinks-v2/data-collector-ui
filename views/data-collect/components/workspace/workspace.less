@@ -120,16 +120,22 @@
   .cw-list-control.active { color:var(--cw-blue); background:var(--cw-soft); }
   .cw-list-control>.anticon:first-child { color:var(--cw-sub); }
   .cw-list-control>.anticon:last-child { color:var(--cw-sub); font-size:10px; margin-left:2px; }
-  .cw-batch-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-height:28px; margin:0 0 8px; font-size:12px; }
+  .cw-batch-toolbar { min-width:0; max-width:100%; display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-height:28px; margin:0 0 8px; font-size:12px; }
   .cw-selecting>.cw-batch-toolbar { flex:1 0 100%; }
   .cw-batch-summary { white-space:nowrap; }
   .cw-batch-actions { display:inline-flex; gap:8px; margin-left:auto; }
   .cw-batch-exit { margin-left:0; }
-  .cw-batch-feedback { display:inline-flex; flex-basis:100%; gap:5px; align-items:center; color:var(--cw-sub); overflow-wrap:anywhere; }
+  .cw-batch-feedback { display:inline-flex; gap:5px; align-items:center; color:var(--cw-sub); overflow-wrap:anywhere; }
   .cw-batch-feedback.failed { color:#d48806; }
   .cw-point-check { display:inline-flex; align-items:center; padding:4px 0; }
   @container cw-content (max-width:520px) {
-    .cw-batch-actions { order:3; flex-basis:100%; }
+    .cw-head { flex-wrap:wrap; }
+    .cw-head-identity { flex-basis:100%; }
+    .cw-head-identity .cw-object-identity-header { flex-wrap:wrap; row-gap:4px; }
+    .cw-head-identity .cw-object-title { flex:1 0 calc(100% - 33px); flex-wrap:wrap; column-gap:8px; }
+    .cw-head-identity .cw-heading-count { margin-left:0; line-height:16px; }
+    .cw-batch-actions { order:3; flex-basis:100%; flex-wrap:wrap; }
+    .cw-batch-actions .ant-btn { flex:1 0 40%; }
     .cw-channel-action { width:var(--cw-action-height); padding-inline:0; }
     .cw-channel-action-label { display:none; }
   }
@@ -269,34 +275,60 @@
   .cw-virtual-card-row { padding:0 2px 12px 0; box-sizing:border-box; }
   .cw-virtual-card-row>.cw-point { min-width:0; height:100%; box-sizing:border-box; overflow:hidden; }
   .cw-virtual-card-row .cw-point-actions {
+    gap:4px;
     margin-top: auto;
     align-items: center;
   }
   .cw-virtual-table-head { overflow:hidden; color:var(--cw-sub); font-size:12px; background:var(--cw-table-head); }
   .cw-virtual-table-row {
     display: grid;
-    --cw-table-columns: minmax(176px, 1.35fr) minmax(160px, 1.25fr) minmax(156px, .85fr) 96px minmax(148px, .9fr) minmax(120px, .8fr);
+    --cw-table-columns: minmax(156px, 1.3fr) minmax(48px, .55fr) minmax(124px, 1.1fr) minmax(136px, 1.05fr)
+      minmax(82px, .85fr) minmax(128px, 1.05fr) minmax(110px, .95fr) minmax(168px, 1.1fr);
     grid-template-columns: var(--cw-table-columns);
     align-items: center;
-    column-gap: 16px;
-    min-width: 1040px;
+    column-gap: 12px;
+    min-width: min-content;
     padding-inline: 16px;
     box-sizing: border-box;
   }
   .cw-table-selecting .cw-virtual-table-row { grid-template-columns: 16px var(--cw-table-columns); }
   .cw-virtual-table-head>.cw-virtual-table-row { height:36px; font-weight:500; }
-  .cw-table-status { text-align:center; justify-content:center; }
+  .cw-virtual-table-head [role=columnheader]:not(.cw-table-name) { text-align:center; }
+  .cw-table-status { justify-content:center; }
+  .cw-table-time { text-align:center; color:var(--cw-sub); font-size:13px; font-variant-numeric:tabular-nums; }
+  // 实时值和原始字节共用详情浮层，两个单元格沿用表头所在的网格列。
+  .cw-table-value.cw-value-display,.cw-table-value.cw-value-display .cw-value-anchor {
+    display:grid;
+    grid-column:span 2;
+    grid-template-columns:subgrid;
+    column-gap:normal;
+    width:100%;
+  }
+  .cw-table-value>.cw-metric-skeleton { text-align:center; }
+  .cw-table-value .cw-value-content,.cw-table-value .cw-sample-bytes {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    min-width:0;
+    gap:5px;
+  }
+  .cw-table-value .cw-sample-bytes { order:0; padding:0; border:0; }
+  .cw-table-value .cw-sample-bytes button { justify-content:center; width:100%; min-height:28px; white-space:nowrap; }
+  .cw-table-value .cw-sample-bytes b { overflow:hidden; text-overflow:ellipsis; }
+  .cw-table-value .cw-reading { display:block; font-size:15px; line-height:24px; }
+  .cw-table-value .cw-reading small { margin-inline-start:4px; }
+  .cw-table-value.cw-long-value .cw-value-trigger .cw-reading { font-size:14px; }
   .cw-table-status .cw-runtime-status { justify-content:center; }
-  .cw-virtual-point-row .cw-point-commands { gap:12px; }
+  .cw-table-actions .cw-point-commands { justify-content:center; flex-wrap:wrap; gap:0 10px; }
   .cw-virtual-point-row .cw-point-commands .ant-btn-link { padding-inline:0; }
-  .cw-virtual-point-row .cw-runtime-values { display:flex; }
-  .cw-virtual-point-row { height:64px; border-bottom:1px solid var(--cw-line); cursor:pointer; }
+  .cw-virtual-point-row .cw-runtime-values { display:flex; justify-content:center; }
+  .cw-virtual-point-row { height:64px; border-bottom:1px solid var(--cw-line); }
   .cw-virtual-point-row>* { min-width:0; }
   .cw-virtual-point-row.selected,.cw-virtual-point-row.cw-checked { background:var(--cw-soft); }
   .cw-virtual-point-row:hover { background:var(--cw-soft); }
   .cw-virtual-point-row .cw-runtime-key-values { display:grid; gap:2px!important; line-height:18px; }
   .cw-virtual-point-row .cw-runtime-indicators { flex-wrap:nowrap; padding:0; }
-  .cw-virtual-point-row .cw-data-flow { gap:2px; }
+  .cw-virtual-point-row .cw-data-flow { align-items:center; gap:2px; }
   // The interval column contains cadence only; other signals stay in status and monitoring.
   .cw-table-cadence .cw-cadence-inline { flex-direction:column; align-items:flex-start; gap:2px; line-height:18px; }
   .cw-table-cadence .cw-cadence-inline>span { flex-wrap:nowrap; white-space:nowrap; }
@@ -305,8 +337,17 @@
   .cw-table-cadence .cw-outcome-bar,.cw-table-cadence .cw-flow-summary,
   .cw-table-cadence .cw-flow-note,.cw-table-cadence .cw-flow-window { display:none; }
   .cw-virtual-point-row>[role=cell] { max-height:62px; overflow:hidden; }
-  .cw-point { position: relative; container-type:inline-size; display: flex; flex-direction: column; gap: 6px; padding: 12px; cursor: pointer; }
-  .cw-point:hover { border-color: var(--cw-blue); }
+  .cw-point { position: relative; container-type:inline-size; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+  .cw-point-workspace.cw-selecting :is(.cw-point,.cw-virtual-point-row), button.cw-point-select { cursor:pointer; }
+  .cw-point-workspace.cw-selecting .cw-point:hover, .cw-point:has(.cw-point-select:focus-visible) { border-color:var(--cw-blue); }
+  button.cw-point-select:hover :is(strong,.anticon) { color:var(--cw-blue); }
+  .cw-draft-link, .cw-point-select .cw-draft-pending { flex:none; color:var(--jet-theme-warning); font-size:12px; }
+  .cw-point-heading .cw-point-select>.anticon, .cw-point-heading .cw-point-status .cw-runtime-status { min-width:30px; min-height:30px; }
+  .cw-point-actions time { white-space:nowrap; }
+  .cw-point:has(.cw-long-value) { gap:4px; }
+  .cw-point-reading:has(.cw-long-value) { flex-wrap:wrap; gap:2px 8px; }
+  .cw-point-reading:has(.cw-long-value)>.cw-value-display { flex-basis:100%; }
+  .cw-point-reading:has(.cw-long-value)>.cw-runtime-indicators { margin-left:auto; }
   .cw-point.selected,.cw-point.cw-checked { border-color: var(--cw-blue); background: var(--cw-soft); }
   .cw-point.cw-point-editing { visibility:hidden; }
   .cw-point-heading { display:flex; align-items:center; gap:8px; min-width:0; }
@@ -350,7 +391,7 @@
   .cw-point-footer .has-outcomes .cw-flow-summary>span:not(.cw-flow-result) { display:none; }
   @container(max-width:420px) { .cw-point-footer .cw-outcome-bar { display:none; } }
   .cw-point-footer>time { flex:none; margin-left:auto; font-variant-numeric:tabular-nums; }
-  @container(max-width:300px) { .cw-point-reading { flex-wrap:wrap; gap:2px 12px; } .cw-point-reading>.cw-value-display { flex-basis:100%; } .cw-point-reading>.cw-runtime-indicators { margin-left:auto; } }
+  @container(max-width:300px) { .cw-point-actions .cw-point-commands .ant-btn { padding-inline:3px; } .cw-point-reading { flex-wrap:wrap; gap:2px 12px; } .cw-point-reading>.cw-value-display { flex-basis:100%; } .cw-point-reading>.cw-runtime-indicators { margin-left:auto; } }
   .cw-point-table .ant-table-tbody>tr { cursor: pointer; }
   .cw-point-table tr.selected>td { background: var(--cw-soft); }
   .cw-point-table .ant-table-cell { padding:6px 8px!important; vertical-align:middle; font-size:12px; }
@@ -360,10 +401,6 @@
   .cw-point-identifiers>span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .cw-point-identifiers>span:last-child:not(:only-child) { flex:none; max-width:45%; }
   .cw-point-identifiers .anticon { margin-right:3px; }
-  .cw-table-value { min-width:0; }
-  .cw-table-value>.cw-value-display { width:100%; }
-  .cw-table-value .cw-reading { font-size:16px; line-height:24px; }
-  .cw-table-value>time { display:block; margin-top:2px; font-size:11px; line-height:14px; color:var(--cw-sub); font-variant-numeric:tabular-nums; }
   .cw-point-table .cw-runtime-indicators { flex-wrap:nowrap; padding:0; gap:6px; }
   .cw-point-table .cw-runtime-key-values { display:grid; gap:2px!important; }
   .cw-point-table .cw-data-flow { gap:2px; }
@@ -713,6 +750,13 @@
     border-color: color-mix(in srgb, var(--cw-blue) 32%, var(--cw-line));
     border-radius: var(--jet-theme-radius-sm);
   }
+}
+// 点位浮层与下方表格、卡片共用面板色，用轮廓和投影区分层级。
+.cw-point-editor-overlay.cw-point-card-editor,
+.cw-point-editor-overlay .ant-popover-inner {
+  outline:1px solid color-mix(in srgb, var(--cw-blue) 26%, var(--cw-line));
+  outline-offset:-1px;
+  box-shadow:0 4px 10px rgb(15 30 54 / 10%), 0 14px 36px rgb(15 30 54 / 18%);
 }
 // Only opening and closing animate. Geometry updates and live values stay immediate.
 .cw-point-card-editor.cw-point-card-motion-enter { visibility:visible; animation:cw-point-card-open 160ms ease-out; }

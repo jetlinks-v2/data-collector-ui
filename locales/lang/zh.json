@@ -1,6 +1,8 @@
 {
   "cloudReport.destination": "输出去向",
   "cloudReport.pointHint": "将通过输出条件的点位数据上报云端。",
+  "collectorPointDraft.saveFormula": "保存公式",
+  "collectorPointDraft.unsaved": "未保存",
   "collectorPointDraft.cancel": "取消新建",
   "collectorPointDraft.hint": "填写点位信息后点击“应用”，才会创建点位。",
   "cloudReport.title": "上报云端",
@@ -329,7 +331,7 @@
     "thisPage": "本页",
     "selected": "已选 {count} 项",
     "clear": "取消选择",
-    "applyDraft": "先应用或还原点位草稿",
+    "applyDraft": "请先保存或还原点位修改",
     "working": "正在执行",
     "noChange": "所选点位已是该状态",
     "readDone": "已试读 {count} 个点位",
@@ -2276,6 +2278,7 @@
     "pointBatchEditing": "点位批量编辑"
   },
   "collectorHistory": {
+    "short": "历史",
     "normal": "正常变化",
     "loaded": "已加载 {count} / {total} 条",
     "chartLimit": "曲线最多显示 {count} 条原始样本，可框选更短时间继续查看。",
@@ -2296,7 +2299,7 @@
     "notStored": "未开启历史保存",
     "storageOn": "历史保存已开启",
     "storageUnknown": "保存状态待确认",
-    "storageHint": "应用后按所选策略保存新数据。清空选项停止新增，已保存记录仍可查询。",
+    "storageHint": "按所选策略保存新数据。清空选项后停止新增，已有记录仍可查询。",
     "timeRange": "时间范围",
     "from": "开始时间",
     "to": "结束时间",

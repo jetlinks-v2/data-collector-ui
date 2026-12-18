@@ -72,5 +72,5 @@ export function usePointPlugin(model: CollectorObject, collector: CollectorObjec
   }
   void load()
   onBeforeUnmount(() => { disposed = true })
-  return { source, capabilities: context.capabilities, loading, error, retry: load }
+  return { source, capabilities: context.capabilities, metadataLoading: context.metadataLoading, loading, error, retry: load }
 }

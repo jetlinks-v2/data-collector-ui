@@ -1,6 +1,16 @@
 <template>
-  <div class="cw-value-display">
-  <a-skeleton-input v-if="!point.runtime && !point.latest && !point.id.startsWith('_new:')" active size="small" class="cw-metric-skeleton" :aria-label="$t('collectorWorkspace.loading')" />
+  <div class="cw-value-display" :class="{ 'cw-long-value': longValue }">
+  <template v-if="!point.runtime && !point.latest && !point.id.startsWith('_new:')">
+    <a-skeleton-input
+      v-for="index in (previewBytes === 'column' ? 2 : 1)"
+      :key="index"
+      :role="previewBytes === 'column' ? 'cell' : undefined"
+      active
+      size="small"
+      class="cw-metric-skeleton"
+      :aria-label="$t('collectorWorkspace.loading')"
+    />
+  </template>
   <template v-else>
   <a-popover :open="open" :trigger="['hover', 'focus']" :mouse-enter-delay="0.15" :mouse-leave-delay="0.15" :placement="side === 'top' ? 'topLeft' : 'bottomLeft'" transition-name="" :auto-adjust-overflow="false" :arrow="true" :overlay-style="position" :destroy-tooltip-on-hide="true" overlay-class-name="cw-workspace-popover cw-point-value-overlay" @open-change="onVisibility">
     <template #content>
@@ -46,12 +56,22 @@
       :class="{ 'is-open': open }"
       @click.stop="previewBytes ? inspect('value') : toggle()"
     >
+      <div class="cw-value-content" :role="previewBytes === 'column' ? 'cell' : undefined">
+        <!-- Array previews and scalar values share the same hover target. -->
+        <PointValueStrip v-if="Array.isArray(value) && value.length" :key="booleanArray ? 'boolean' : 'value'" :value="value" :compact="booleanArray" />
+        <button type="button" class="cw-value-trigger" :class="{'is-empty':value == null}" :aria-label="$t('collectorValue.inspect')"  :aria-expanded="open">
+          <small v-if="Array.isArray(value)" class="cw-value-count">{{ $t('collectorValue.elements',{count:value.length}) }}</small>
+          <span v-else class="cw-reading" :title="value == null ? emptyText : format(value)">{{ value == null ? emptyText : format(value) }}<small v-if="value != null && unit">{{ unit }}</small></span>
+          <AIcon type="ExpandAltOutlined" class="cw-value-expand" />
+        </button>
+      </div>
       <div
         v-if="previewBytes"
         class="cw-sample-bytes"
+        :role="previewBytes === 'column' ? 'cell' : undefined"
         @click.stop
       >
-        <small class="cw-sample-label">{{ $t('collectorPointView.raw') }}</small>
+        <small v-if="previewBytes === 'inline'" class="cw-sample-label">{{ $t('collectorPointView.raw') }}</small>
         <button
           type="button"
           :id="`cw-bytes-${point.id}`"
@@ -67,13 +87,6 @@
           <AIcon :type="bytesExpanded ? 'UpOutlined' : 'DownOutlined'" />
         </button>
       </div>
-    <!-- Array previews and scalar values share the same hover target. -->
-    <PointValueStrip v-if="Array.isArray(value) && value.length" :key="booleanArray ? 'boolean' : 'value'" :value="value" :compact="booleanArray" />
-    <button type="button" class="cw-value-trigger" :class="{'is-empty':value == null}" :aria-label="$t('collectorValue.inspect')"  :aria-expanded="open">
-      <small v-if="Array.isArray(value)" class="cw-value-count">{{ $t('collectorValue.elements',{count:value.length}) }}</small>
-      <span v-else class="cw-reading">{{ value == null ? emptyText : format(value) }}<small v-if="value != null && unit">{{ unit }}</small></span>
-      <AIcon type="ExpandAltOutlined" class="cw-value-expand" />
-    </button>
     </div>
   </a-popover>
   </template>
@@ -92,7 +105,7 @@ import { usePointValueView } from '../../hook/usePointValueView'
 import { useHoverPanel } from '../../hook/useHoverPanel'
 import { POINT_HISTORY } from '../../hook/context'
 
-const props = defineProps<{ point: PointRow; emptyText: string; unit?: string; previewBytes?: boolean }>()
+const props = defineProps<{ point: PointRow; emptyText: string; unit?: string; previewBytes?: 'inline' | 'column' }>()
 const {t}=useI18n()
 const history=inject(POINT_HISTORY, undefined)
 const open=ref(false),mode=ref('value')
@@ -119,6 +132,10 @@ function inspect(next: 'bytes' | 'value') {
   activeTrigger = open.value ? next : undefined
 }
 const value=computed(()=>props.point.latest && ('parsedData' in props.point.latest ? props.point.latest.parsedData : props.point.latest.parseData))
+const longValue = computed(() => {
+  const item = value.value
+  return (typeof item === 'string' || typeof item === 'number' || typeof item === 'bigint') && String(item).length > 10
+})
 const booleanArray=computed(()=>Array.isArray(value.value) && value.value.length > 0 && value.value.every(item=>typeof item === 'boolean'))
 const bytes = computed(() => pointRawBytes(sample.value?.hex))
 const byteCount = computed(() => sample.value?.rawByteLength ?? bytes.value?.length ?? 0)
@@ -138,7 +155,9 @@ const format=(item:unknown)=>formatPointValue(item,t('collectorWorkspace.noData'
 .cw-value-anchor { display:inline-flex; align-items:center; gap:6px; min-width:0; width:fit-content; max-width:100%; border-radius:4px; cursor:pointer; }
 .cw-value-anchor:is(:hover,:focus-within,.is-open) { background:color-mix(in srgb,var(--primary-color) 6%,var(--bg-color-container)); box-shadow:0 0 0 3px color-mix(in srgb,var(--primary-color) 6%,var(--bg-color-container)); }
 .cw-value-display { display:flex; align-items:center; gap:6px; min-width:0; flex:1; }
+.cw-value-content { display:contents; }
 .cw-sample-bytes {
+  order: -1;
   flex: none;
   padding-inline-end: 8px;
   border-inline-end: 1px solid var(--cw-line);
@@ -168,6 +187,14 @@ const format=(item:unknown)=>formatPointValue(item,t('collectorWorkspace.noData'
 .cw-value-trigger.is-empty .cw-reading { font-size:12px; font-weight:400; color:var(--text-color-secondary); }
 .cw-value-anchor:is(:hover,:focus-within,.is-open) :is(.cw-reading,.cw-value-count,.cw-value-expand) { color:var(--primary-color); }
 .cw-value-trigger .cw-reading { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cw-long-value .cw-value-anchor { width:100%; flex-wrap:wrap; gap:0 8px; }
+.cw-long-value .cw-sample-bytes { display:flex; align-items:center; gap:6px; padding:0; border:0; }
+.cw-long-value .cw-value-trigger { flex:none; max-width:100%; }
+.cw-long-value .cw-value-trigger .cw-reading { font-size:16px; }
+@container (max-width:300px) {
+  .cw-long-value .cw-value-trigger .cw-reading { font-size:14px; }
+}
+.cw-long-value .cw-value-trigger .cw-reading small { flex:none; }
 .cw-value-expand { opacity:.6; color:var(--text-color-secondary); font-size:11px; flex:none; }
 .cw-value-anchor:is(:hover,:focus-within,.is-open) .cw-value-expand { opacity:1; }
 .cw-value-inspector { width:404px; max-width:calc(100vw - 24px); max-height:var(--cw-panel-height); box-sizing:border-box; overflow:auto; overscroll-behavior:contain; padding:10px; color:var(--text-color); }

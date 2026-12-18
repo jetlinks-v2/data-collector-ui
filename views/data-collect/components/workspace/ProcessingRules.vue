@@ -4,7 +4,7 @@
       <a-dropdown :trigger="['click']">
         <a-button type="text" size="small" class="cw-processing-add"><AIcon type="PlusOutlined" />{{ $t('collectorWorkspace.add') }}</a-button>
         <template #overlay><a-menu class="cw-processing-menu">
-          <a-menu-item-group v-for="group in groups" :key="group.key" :title="group.title">
+          <a-menu-item-group v-for="group in addGroups" :key="group.key" :title="group.title">
             <a-menu-item v-for="rule in group.rules" :key="rule.key" :disabled="enabled(rule.key) || rule.disabled" @click="add(rule.key)">
               <span class="collector-config-option"><AIcon :type="rule.icon" class="collector-config-option-icon" /><span class="collector-config-option-copy"><span>{{ rule.title }}</span><small>{{ rule.disabled ? $t('collectorProcessing.numericOnly') : rule.description }}</small></span><AIcon v-if="enabled(rule.key)" type="CheckOutlined" /></span>
             </a-menu-item>
@@ -40,7 +40,7 @@
         </span>
         <ProcessingSignal v-else-if="(rule.key === 'processor' || rule.key === 'outlier') && managed[rule.key].provider === 'signal'" v-model:configuration="managed[rule.key].configuration" />
         <ProcessingChange v-else-if="rule.key === 'deadband' && managed.deadband.provider === 'change'" v-model:configuration="managed.deadband.configuration" />
-        <ProcessingFormula v-else-if="rule.key === 'converter' || rule.key === 'outlier' || rule.key === 'deadband'" :editor="formulas[rule.key]">
+        <ProcessingFormula v-else-if="rule.key === 'converter' || rule.key === 'outlier' || rule.key === 'deadband'" :editor="formulas[rule.key]" :save-on-finish="saveOnFinish">
           <template v-if="rule.key === 'converter' && managed.converter.provider === 'scale'" #default>
           <I18nT keypath="collectorProcessing.scaleSentence" scope="global" tag="span" class="cw-processing-clause">
             <template #factor><a-input-number v-model:value="managed.converter.configuration.factor" :controls="false" size="small" :aria-label="$t('collectorProcessing.factor')" /></template>
@@ -54,7 +54,7 @@
           <span v-else class="cw-muted">{{ $t('collectorProcessing.customProvider', { provider: managed[rule.key]?.provider }) }}</span>
           <template v-if="rule.key === 'converter' && managed.converter.provider === 'expression' && (!simpleConversion || writable)" #details>
             <small v-if="!simpleConversion" class="cw-muted">{{ $t('collectorProcessing.formulaIgnoreHint') }}</small>
-            <template v-if="writable"><span class="cw-muted">{{ $t('collectorProcessing.writeFormula') }}</span><ProcessingFormula :editor="writeFormula" formula-only /></template>
+            <template v-if="writable"><span class="cw-muted">{{ $t('collectorProcessing.writeFormula') }}</span><ProcessingFormula :editor="writeFormula" :save-on-finish="saveOnFinish" formula-only /></template>
           </template>
       </ProcessingRuleLine>
     </div>
@@ -78,7 +78,9 @@ import ProcessingSignal from './ProcessingSignal.vue'
 import ProcessingChange from './ProcessingChange.vue'
 import ConfigSelect from '../../../../components/ConfigSelect.vue'
 import ProcessingAlgorithmChoice from './ProcessingAlgorithmChoice.vue'
+const edge = moduleRegistry.hasModule('edge-basic-ui')
 const props = defineProps<{ model: CollectorObject; capabilities?: PointCapabilities; pointDefaults?: boolean }>()
+const saveOnFinish = computed(() => !props.pointDefaults && !props.model.id.startsWith('_new:'))
 const { t } = useI18n()
 const signalMenuOpen=ref(false),cleaningMenuOpen=ref(false)
 const signalDocumentation=useProcessorDocumentation(()=>'signal',()=>props.model.managedConfiguration?.processor?.configuration?.algorithm,()=>signalMenuOpen.value || cleaningMenuOpen.value || !!props.model.managedConfiguration?.processor?.enabled || !!(props.model.managedConfiguration?.outlier?.enabled && props.model.managedConfiguration?.outlier?.provider === 'signal'))
@@ -105,22 +107,32 @@ const {
   writable,
   alarm,
   errors,
+  error,
   validate
 } = useProcessingRules(
   () => props.model,
   () => props.capabilities || {},
   (algorithm) => signalDocumentation.catalog.value[algorithm]?.inputTypes,
-  moduleRegistry.hasModule('edge-basic-ui') ? (props.pointDefaults ? 'template' : 'point') : undefined
+  edge ? (props.pointDefaults ? 'template' : 'point') : undefined
 )
+const addGroups = computed(() => groups.value.filter(group => !edge || group.key !== 'actions'))
 function documentedOptions(options:typeof signalOptions.value | typeof cleaningOptions.value){return options.map(option=>{
   const documentation=signalDocumentation.catalog.value[option.value]
-  return {...option,label:documentation?.name || option.label,description:documentation?.description || option.description,formula:documentation?.formula,
+  return {...option,formula:documentation?.formula,
     disabledReason:option.disabled ? t('collectorSignal.unsupportedInput') : undefined}
 })}
 const documentedSignalOptions=computed(()=>documentedOptions(signalOptions.value))
 const documentedCleaningOptions=computed(()=>documentedOptions(cleaningOptions.value))
-const guideFor=(algorithm:string)=>({documentation:signalDocumentation.catalog.value[algorithm],loading:signalDocumentation.loading.value,error:signalDocumentation.error.value})
-defineExpose({ validate })
+function guideFor(algorithm: string) {
+  const documentation = signalDocumentation.catalog.value[algorithm]
+  const option = [...signalOptions.value, ...cleaningOptions.value].find(item => item.value === algorithm)
+  return {
+    documentation: documentation && option ? { ...documentation, name: option.label, description: option.description } : documentation,
+    loading: signalDocumentation.loading.value,
+    error: signalDocumentation.error.value
+  }
+}
+defineExpose({ validate, error })
 </script>
 <style scoped lang="less">
 .cw-processing { container:rule-fields / inline-size; }
@@ -138,6 +150,7 @@ defineExpose({ validate })
 .cw-valid-numbers :deep(.ant-select) { flex:1; min-width:100px; max-width:220px; }
 </style>
 <style>
+.cw-algorithm-options { max-width:calc(100vw - 24px); }
 .cw-algorithm-options .select-option__text small { display:grid; gap:4px; white-space:normal; overflow:visible; }
 .cw-algorithm-options .latex-view { font-size:12px; }
 .cw-algorithm-options .select-option__text small > span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:12px; line-height:18px; }

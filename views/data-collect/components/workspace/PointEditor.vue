@@ -1,28 +1,44 @@
 <template>
-  <section class="cw-editor" :aria-label="$t('collectorWorkspace.pointEditor')">
+  <section
+    class="cw-editor"
+    :aria-label="$t('collectorWorkspace.pointEditor')"
+    @pointerdown.capture="beginEdit"
+    @click.capture="beginEdit"
+    @keydown.capture="beginEdit"
+    @input.capture="trackInput"
+    @focusout.capture="finishInput"
+  >
     <a-form ref="form" layout="vertical" :model="model">
       <div class="cw-editor-heading">
-        <div class="cw-point-select cw-point-identity">
+        <div class="cw-point-select cw-point-identity" :class="{ 'cw-content-fields': isNew }">
           <PointIdentity :point="model">
             <template #icon><EditorIconPicker v-model:value="model.icon"><button type="button" class="cw-icon-button cw-point-icon-edit" :aria-label="$t('collectorWorkspace.icon')"><span class="cw-point-icon-preview"><WorkspaceIcon :object="model" kind="point" :size="16" /></span><AIcon type="EditOutlined" class="cw-icon-edit-mark" aria-hidden="true" /></button></EditorIconPicker></template>
-            <template #title><a-form-item name="name" :rules="[{ required: true, message: $t('collectorWorkspace.nameRequired') }]" class="cw-name-field"><a-input v-model:value="model.name" :bordered="false" :aria-label="$t('collectorWorkspace.pointName')" /></a-form-item></template>
-            <template #identifier><span class="cw-key-input" :data-value="model.pointKey || (model.id.startsWith('_new:') ? $t('collectorWorkspace.identifier') : model.id)"><a-form-item name="pointKey" class="cw-identifier" :rules="[{ validator: validateKey, trigger: 'blur' }]"><a-input v-model:value="model.pointKey" :bordered="false" :aria-label="$t('collectorWorkspace.identifier')" :placeholder="model.id.startsWith('_new:') ? $t('collectorWorkspace.identifier') : model.id" /></a-form-item></span></template>
+            <template #title>
+              <a-form-item
+                name="name"
+                :class="{ 'cw-name-field': !isNew }"
+                :label="isNew ? $t('collectorWorkspace.pointName') : undefined"
+                :rules="[{ required: true, message: $t('collectorWorkspace.nameRequired') }]"
+              >
+                <a-input v-model:value="model.name" :bordered="isNew" :aria-label="$t('collectorWorkspace.pointName')" />
+              </a-form-item>
+            </template>
+            <template #identifier>
+              <span class="cw-key-input">
+                <a-form-item
+                  name="pointKey"
+                  :class="{ 'cw-identifier': !isNew }"
+                  :label="isNew ? $t('collectorWorkspace.identifier') : undefined"
+                  :rules="[{ validator: validateKey, trigger: isNew ? 'blur' : 'submit' }]"
+                >
+                  <a-input v-model:value="model.pointKey" :bordered="isNew" :aria-label="$t('collectorWorkspace.identifier')" :placeholder="isNew ? undefined : model.id" />
+                </a-form-item>
+              </span>
+            </template>
           </PointIdentity>
-          <button type="button" class="cw-icon-button cw-editor-collapse" :disabled="saving" :aria-label="$t('collectorWorkspace.collapse')" :title="$t('collectorWorkspace.collapse')" :aria-expanded="true" @click="$emit('close')"><AIcon type="DownOutlined" /></button>
+          <button type="button" class="cw-icon-button cw-editor-collapse" :disabled="isNew && saving" :aria-label="$t('collectorWorkspace.collapse')" :title="$t('collectorWorkspace.collapse')" :aria-expanded="true" @click="$emit('close')"><AIcon type="DownOutlined" /></button>
         </div>
-        <a-button
-          v-if="isNew"
-          size="small"
-          type="text"
-          :disabled="saving"
-          @click="$emit('cancelNew')"
-        >
-          {{ $t('collectorPointDraft.cancel') }}
-        </a-button>
-        <span
-          v-else
-          class="cw-point-status"
-        >
+        <span v-if="!isNew" class="cw-point-status">
           <RuntimeCardMetrics
             v-if="resolved"
             :object="resolved"
@@ -94,8 +110,14 @@
         <div v-if="!isNew" class="cw-row">
           <slot name="actions" />
         </div>
-        <small :class="isNew || dirty ? 'cw-draft-pending' : 'cw-muted'">
-          {{ $t(isNew || dirty ? 'collectorWorkspace.unsaved' : 'collectorWorkspace.applied') }}
+        <small v-if="formulaPending" class="cw-draft-pending">
+          {{ $t('collectorProcessing.finishFormula') }}
+        </small>
+        <small v-else-if="!isNew && saving" class="cw-muted" role="status">
+          <AIcon type="LoadingOutlined" /> {{ $t('PointWorkspace.saving') }}
+        </small>
+        <small v-else-if="isNew || dirty" class="cw-draft-pending">
+          {{ $t('collectorPointDraft.unsaved') }}
         </small>
         <a-button
           v-if="isNew"
@@ -106,23 +128,23 @@
           {{ $t('collectorPointDraft.cancel') }}
         </a-button>
         <a-button
-          v-else
+          v-else-if="showRecovery"
           size="small"
-          :disabled="!dirty || saving"
           @click="$emit('restore')"
         >
           {{ $t('collectorWorkspace.restore') }}
         </a-button>
         <j-permission-button
+          v-if="isNew || (showRecovery && (error || recovered))"
           size="small"
           type="primary"
-          :hasPermission="model.id.startsWith('_new:') ? 'data-collect:add' : 'data-collect:update'"
+          :hasPermission="isNew ? 'data-collect:add' : 'data-collect:update'"
           :loading="saving"
-          :disabled="!dirty || !!pluginError || !!plugin.error.value"
+          :disabled="!dirty || !!rules?.error || !!pluginError || !!plugin.error.value || plugin.metadataLoading.value"
           @click="apply"
         >
-          <AIcon type="CheckOutlined" />
-          {{ $t('collectorWorkspace.apply') }}
+          <AIcon :type="isNew ? 'CheckOutlined' : 'ReloadOutlined'" />
+          {{ $t(isNew ? 'collectorWorkspace.apply' : 'collectorWorkspace.retry') }}
         </j-permission-button>
       </div>
     </a-form>
@@ -130,6 +152,8 @@
 </template>
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useAuthStore } from '@jetlinks-web-core/store'
+import { processingPending } from '../../../../utils/processingDraft'
 import type { FormInstance } from 'ant-design-vue'
 import EditorIconPicker from './EditorIconPicker.vue'
 import type { CollectorObject, PointRow } from '../../../../types/workspace'
@@ -165,14 +189,60 @@ const form = ref<FormInstance>(), rules = ref<InstanceType<typeof ProcessingRule
 const noteExpanded = ref(!!props.model.description), noteInput = ref<{ focus: () => void }>()
 function toggleNote() { noteExpanded.value = !noteExpanded.value; if (noteExpanded.value) void nextTick(() => noteInput.value?.focus()) }
 const plugin = usePointPlugin(props.model, props.collector, props.resolved)
-const initialKey = props.model.pointKey
 function ready() { emit('ready', props.model) }
 function onPluginError(cause: Error) { pluginError.value = cause.message; ready() }
 watch(plugin.error, error => { if (error) ready() })
 async function validateKey() {
-  if (!props.model.pointKey || !props.model.id.startsWith('_new:') && props.model.pointKey === initialKey) return
+  if (!props.model.pointKey || !isNew.value && props.model.pointKey === props.resolved?.pointKey) return
   const response = await _validateField(props.collector.id, { pointKey: props.model.pointKey, id: props.model.id.startsWith('_new:') ? undefined : props.model.id })
   if (!response.success || response.result?.passed === false) throw new Error(response.result?.reason || response.message || t('collectorWorkspace.identifierDuplicate'))
 }
-function apply() { emit('apply', async () => { await form.value?.validate(); await rules.value?.validate() }) }
+const auth = useAuthStore()
+const formulaPending = computed(() => processingPending(props.model))
+// 切换点位时，等待插件信息的修改会随草稿保留，重新打开后由用户决定是否重试。
+const recovered = ref(props.dirty && !props.saving && !formulaPending.value)
+watch(() => props.dirty, dirty => { if (!dirty) recovered.value = false })
+const showRecovery = computed(() => props.dirty && !props.saving && !formulaPending.value &&
+  (recovered.value || props.error || pluginError.value || plugin.error.value || rules.value?.error || !auth.hasPermission('data-collect:update')))
+let interacted = false
+let typing: EventTarget | null = null
+let pendingEdit = false
+
+function beginEdit() { interacted = true }
+function trackInput(event: Event) {
+  beginEdit()
+  const field = event.target
+  if (field instanceof Element && field.matches('textarea,input:not([type=checkbox],[type=radio],[role=combobox])') &&
+    !field.closest('.formula-editor')) {
+    typing = field
+  }
+}
+function finishInput(event: FocusEvent) {
+  if (typing !== event.target) return
+  typing = null
+  void nextTick(saveEdit)
+}
+
+// 插件初始化和实时数据回显不触发保存。文本等失焦，选择器和规则在本轮联动结束后提交。
+watch(() => props.model, () => {
+  if (isNew.value || !interacted) return
+  pendingEdit = true
+  saveEdit()
+}, { deep: true, flush: 'post' })
+watch([plugin.loading, plugin.metadataLoading, formulaPending], saveEdit, { flush: 'post' })
+function saveEdit() {
+  if (!pendingEdit || typing || plugin.loading.value || plugin.metadataLoading.value || formulaPending.value) return
+  pendingEdit = false
+  if (props.dirty || props.saving) apply()
+}
+function apply() {
+  if (!isNew.value && !auth.hasPermission('data-collect:update')) return
+  if (!form.value || !rules.value || pluginError.value || plugin.error.value || plugin.loading.value) return
+  const editor = form.value
+  const processing = rules.value
+  emit('apply', async () => {
+    await processing.validate()
+    await editor.validate()
+  })
+}
 </script>

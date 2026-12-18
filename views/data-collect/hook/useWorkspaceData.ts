@@ -54,7 +54,7 @@ export function useWorkspaceData() {
     target.value=index
   }
   const stateCounts=computed(()=>{
-    const rows=collector.value ? points.value : scopedCollectors.value
+    const rows=collector.value ? points.value.filter(point => !point.id.startsWith('_new:')) : scopedCollectors.value
     const index=new Map(collector.value ? pointIndex.value : collectorIndex.value)
     for(const row of rows)if(row.runtime && !index.has(row.id))index.set(row.id,workspaceRuntimeIndex(row))
     return workspaceStateCounts(rows,collector.value ? pointMatch.value : collectorMatch.value,index)
@@ -302,7 +302,12 @@ export function useWorkspaceData() {
     if(firstRange && next.length){firstRange=false;subscribe()}
     else updateVisible()
   }
-  function filterPoints() { updateSearch.cancel(); refreshPointIndex() }
+  function filterPoints() {
+    updateSearch.cancel()
+    // 清除筛选后先用已有索引恢复目录，草稿可立即定位，运行排序再按快照更新。
+    if (runtimeSort(pointSort.value) && !pointState.value) applyPointOrder()
+    refreshPointIndex()
+  }
   function refreshPointIndex(background=false) {
     stopIndexRefresh();indexSubscription?.unsubscribe();ordering.value=false
     if(!collector.value || !runtimeSort(pointSort.value) && !runtimeFilter(pointState.value)) {applyPointOrder();return}
@@ -401,7 +406,7 @@ export function useWorkspaceData() {
     collectorOrder.value=workspaceOrder(scopedCollectors.value,collectorSort.value,collectorMatch.value,collectorState.value,collectorIndex.value)
   }
   /** Apply the saved row in place; only the selected point retains its full editing configuration. */
-  function applyPoint(oldId:string, value:PointRow) {
+  async function applyPoint(oldId: string, value: PointRow, sourceChanged = false) {
     if(value.collectorId !== collector.value?.id)return
     const previous=pointsById.value.get(oldId)
     const saved={...previous,...value,latest:previous?.latest,runtime:previous?.runtime,monitoring:previous?.monitoring}
@@ -416,6 +421,29 @@ export function useWorkspaceData() {
     unsavedPoints.value=unsavedPoints.value.filter(point=>point.id !== oldId)
     visibleIds=visibleIds.map(id=>id === oldId ? value.id : id)
     setOrder(pointOrder,pointOrder.value.map(id=>id === oldId ? value.id : id))
+    if (!sourceChanged) return
+    // 地址由协议插件解析。修改数据源后只取当前点位的目录信息，保留可视点位的观测订阅。
+    const row = pointsById.value.get(value.id)
+    if (!row) return
+    try {
+      const response = await listWorkspacePoints({
+        terms: [{ column: 'collectorId', value: value.collectorId }, { column: 'id', value: value.id }]
+      })
+      if (pointsById.value.get(value.id) !== row) return
+      const updated = response.result?.find(item => item.id === value.id)
+      if (!response.success || !updated) throw new Error(t('collectorWorkspace.loadFailed'))
+      row.address = updated.address
+      if (!orderHeld.value) applyPointOrder()
+    } catch (cause) {
+      if (pointsById.value.get(value.id) === row) error.value = describe(cause)
+    }
+  }
+  function addPointDraft(point: PointRow) {
+    unsavedPoints.value = [point, ...unsavedPoints.value]
+    points.value = [point, ...points.value]
+    // 新建点位没有运行指标，直接插入当前顺序，避免异步排序在编辑期间被冻结。
+    pointOrder.value = [point.id, ...pointOrder.value]
+    selectedPointId.value = point.id
   }
   function removePointDraft(id:string) {
     if(!id.startsWith('_new:'))return
@@ -425,9 +453,10 @@ export function useWorkspaceData() {
     if(selectedPointId.value === id)selectedPointId.value=''
   }
   const pointTrial=usePointTrial(updateValues)
-  function trial(point?:PointRow,selectedIds?:string[]) {
-    const current=collector.value
-    return current ? pointTrial.run(current.id,point ? [point.id] : selectedIds || visibleIds, point ? 'point' : 'list') : Promise.resolve(undefined)
+  function trial(selectedIds?: string[]) {
+    const current = collector.value
+    if (!current || pointTrial.singles.size) return Promise.resolve(undefined)
+    return pointTrial.run(current.id, selectedIds || visibleIds)
   }
   function resume() { subscribeMonitoring();subscribe();subscribeRecording();scheduleIndexRefresh() }
   const onVisibility=()=>{if(document.hidden){unsubscribe();stopIndexRefresh()}else resume()}
@@ -443,5 +472,5 @@ export function useWorkspaceData() {
   onDeactivated(()=>{historyPointId.value='';historyCache.clear();updateSearch.cancel();pointTrial.reset();active=false;++pointGeneration;cancelPointDetails();unsubscribe();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();ordering.value=false})
   onActivated(()=>{if(!active){active=true;resume();void loadPointDetails()}})
   onBeforeUnmount(()=>{historyCache.clear();updateSearch.cancel();++generation;++pointGeneration;cancelPointDetails();unsubscribe();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();document.removeEventListener('visibilitychange',onVisibility)})
-  return {historyPointId,historyPaused,historyRevision,historyCache,trialState:pointTrial.state,stopTrial:pointTrial.stop,collectors,filteredCollectors,scopedCollectors,channels,providers,points,filteredPoints,unsavedPoints,observation,recording,recordingTarget,collector,channel,selectedChannelId,selectedPointId,selectedPoint,selectedLoading,selectedError,loadPointDetails,initializing,loading,pointLoading,ordering,orderHeld,indexTime,error,valueError,paused,total,pointTotal,search,pointSearch,collectorMatch,pointMatch,updateSearch,pointState,collectorState,pointSort,collectorSort,stateCounts,loadStateCounts,initialize,loadCollectors,loadPoints,applyObject,applyPoint,removePointDraft,select,trial,filterPoints,filterCollectors,setVisiblePoints}
+  return {historyPointId,historyPaused,historyRevision,historyCache,pointTrial,trialState:pointTrial.state,stopTrial:pointTrial.stop,collectors,filteredCollectors,scopedCollectors,channels,providers,points,filteredPoints,unsavedPoints,observation,recording,recordingTarget,collector,channel,selectedChannelId,selectedPointId,selectedPoint,selectedLoading,selectedError,loadPointDetails,initializing,loading,pointLoading,ordering,orderHeld,indexTime,error,valueError,paused,total,pointTotal,search,pointSearch,collectorMatch,pointMatch,updateSearch,pointState,collectorState,pointSort,collectorSort,stateCounts,loadStateCounts,initialize,loadCollectors,loadPoints,applyObject,applyPoint,addPointDraft,removePointDraft,select,trial,filterPoints,filterCollectors,setVisiblePoints}
 }
