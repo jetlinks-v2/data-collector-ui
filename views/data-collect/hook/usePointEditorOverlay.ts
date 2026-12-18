@@ -9,6 +9,6 @@ export function usePointEditorOverlay({root,selected,width,cards,ready}: {
     key: selected, width, onSource: cards, ready,
     anchor: () => Array.from(root.value?.querySelectorAll<HTMLElement>('[data-point-id]') || []).find(element => element.dataset.pointId === selected.value),
     viewport: () => root.value?.querySelector<HTMLElement>('.cw-point-scroll') || undefined,
-    panelWidth: rect => Math.min(width.value - 2, cards.value ? rect.width : Math.min(520, Math.max(440, rect.width))),
+    panelWidth: rect => Math.min(width.value - 2, cards.value ? Math.max(480, rect.width) : Math.min(520, Math.max(440, rect.width))),
   })
 }

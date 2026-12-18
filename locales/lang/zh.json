@@ -2276,6 +2276,7 @@
     "pointBatchEditing": "点位批量编辑"
   },
   "collectorHistory": {
+    "short": "历史",
     "normal": "正常变化",
     "loaded": "已加载 {count} / {total} 条",
     "chartLimit": "曲线最多显示 {count} 条原始样本，可框选更短时间继续查看。",

@@ -2280,6 +2280,7 @@
     "pointBatchEditing": "ポイント一括編集"
   },
   "collectorHistory": {
+    "short": "履歴",
     "normal": "正常な変化",
     "loaded": "{total} 件中 {count} 件を読み込み済み",
     "chartLimit": "グラフは最大 {count} 件の元データを表示します。時間範囲を絞って確認できます。",

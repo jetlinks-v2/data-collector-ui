@@ -16,6 +16,7 @@
     "pointBatchEditing": "포인트 일괄 편집"
   },
   "collectorHistory": {
+    "short": "기록",
     "normal": "정상 변화",
     "loaded": "{total}개 중 {count}개 로드됨",
     "chartLimit": "차트는 원본 샘플을 최대 {count}개 표시합니다. 더 짧은 시간 범위를 선택하여 확인하세요.",

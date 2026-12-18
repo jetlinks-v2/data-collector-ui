@@ -68,6 +68,7 @@ export function useProcessingRules(
   const pushMode = computed({
     get:()=>managed.value.deadband?.provider === 'change' ? managed.value.deadband.configuration?.type || 'absolute' : 'formula',
     set:(mode:string)=>{
+      if (mode !== 'formula') formulas.deadband.cancel()
       const old=managed.value.deadband,configuration=old?.configuration || {}
       getModel().managedConfiguration!.deadband={...old,enabled:true,provider:mode === 'formula' ? 'expression' : 'change',configuration:{...configuration,...(mode === 'formula' ? {expression:configuration.expression || expression({type:'literal',valueType:'boolean',value:true})} : {type:mode,threshold:configuration.threshold ?? 0})}}
     },
@@ -229,16 +230,20 @@ export function useProcessingRules(
       else if (scale != null && (!Number.isInteger(Number(scale)) || Number(scale) < 0)) result.converter = t('collectorProcessing.invalidPrecision')
     }
     for (const key of ['outlier','converter','deadband'] as const) {
-      if (enabled(key) && (formulas[key].editing.value || formulas[key].invalid.value || managed.value[key]?.provider === 'expression' && !formulas[key].value.value)) result[key] = t('collectorProcessing.finishFormula')
+      if (enabled(key) && !formulas[key].editing.value && (formulas[key].invalid.value || managed.value[key]?.provider === 'expression' && !formulas[key].value.value)) result[key] = t('collectorProcessing.finishFormula')
     }
-    if (converter?.enabled && converter.provider === 'expression' && writable.value && (!converter.configuration?.writeExpression || writeFormula.editing.value || writeFormula.invalid.value)) result.converter=t('collectorProcessing.writeFormulaRequired')
+    if (converter?.enabled && converter.provider === 'expression' && writable.value && !writeFormula.editing.value && (!converter.configuration?.writeExpression || writeFormula.invalid.value)) result.converter=t('collectorProcessing.writeFormulaRequired')
     if (handler?.enabled && handler.provider === 'alarm' && alarm.limit.value.enabled) {
       const { time, threshold } = alarm.limit.value
       if (!alarm.trigger.value || time == null || !Number.isFinite(time) || time < 0 || (time > 0 && (threshold == null || !Number.isInteger(threshold) || threshold < 1))) result.handler = t('collectorProcessing.incompleteAlarm')
     }
     return result
   })
-  const error = computed(() => Object.values(errors.value)[0] || '')
+  const error = computed(() => {
+    const editing = Object.values(formulas).some(formula => formula.editing.value) ||
+      (writable.value && writeFormula.editing.value)
+    return Object.values(errors.value)[0] || (editing ? t('collectorProcessing.finishFormula') : '')
+  })
   return { managed, rules, groups, visibleGroups, enabled, add, remove, numeric, inputType, signalAlgorithm, signalOptions, pushMode, pushModes, storageValues, storageOptions, cleaningAction, cleaningOptions, conversionModes, simpleConversion, changeConversionMode, formulas, writeFormula,writable,alarm, errors, error,
     validate:async () => { if (error.value) throw new Error(error.value) } }
 }

@@ -9,6 +9,32 @@ const require=createRequire(import.meta.url),module={exports:{}}
 new Function('require','module','exports',transformSync(readFileSync(new URL('../views/data-collect/hook/usePointTrial.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code)(id=>id.endsWith('/api/data-collect/workspace') ? {} : require(id),module,module.exports)
 function setup(t,read){const scope=effectScope(),values=[];const trial=scope.run(()=>module.exports.usePointTrial(rows=>values.push(...rows),read));t.after(()=>scope.stop());return {trial,values}}
 
+test('不同点位可独立试读，同一行重复点击只发一次请求，切换采集器释放剩余请求', async t => {
+  const streams = new Map()
+  const { trial, values } = setup(t, (_, [id]) => {
+    const stream = new Subject()
+    streams.set(id, stream)
+    return stream
+  })
+  const first = trial.readPoint('c', 'p1')
+  const second = trial.readPoint('c', 'p2')
+  assert.equal(await trial.readPoint('c', 'p1'), undefined)
+  assert.equal(trial.singles.size, 2)
+  trial.singles.get('p1').stop()
+  assert.equal((await first).cancelled, true)
+  assert.equal(streams.get('p1').observed, false)
+  assert.equal(streams.get('p2').observed, true)
+  streams.get('p2').next({ pointId: 'p2', parsedData: '9223372036854775807' })
+  streams.get('p2').complete()
+  assert.equal((await second).completed, 1)
+  assert.equal(values[0].parsedData, '9223372036854775807')
+  const pending = trial.readPoint('c', 'p3')
+  trial.reset()
+  assert.equal((await pending).cancelled, true)
+  assert.equal(streams.get('p3').observed, false)
+  assert.equal(trial.singles.size, 0)
+})
+
 test('manual reads use one request at a time and count each returned point once',async t=>{
   const calls=[],streams=[]
   const {trial,values}=setup(t,(collector,ids)=>{const stream=new Subject();calls.push(ids);streams.push(stream);return stream})

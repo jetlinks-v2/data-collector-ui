@@ -131,7 +131,22 @@ export function useCollectionWorkspace() {
     if(draft.model.value?.id.startsWith('_new:') && !draft.dirty.value)data.removePointDraft(draft.model.value.id)
     if(restoreFocus)void nextTick(() => trigger?.focus({ preventScroll: true }))
   }
-  function addPoint() { if (batch.busy.value || configurationSaving.value) return; closePoint(false); objectForm.value = undefined; const point = draft.add(); if (point) { data.unsavedPoints.value = [point, ...data.unsavedPoints.value]; data.points.value = [point, ...data.points.value]; data.filterPoints(); data.selectedPointId.value = point.id; editingId.value = point.id } }
+  function addPoint() {
+    if (batch.state.value.selecting || batch.busy.value || configurationSaving.value || draft.saving.value) return
+    closePoint(false)
+    objectForm.value = undefined
+    const point = draft.add()
+    if (!point) return
+    data.addPointDraft(point)
+    editingId.value = point.id
+  }
+  function cancelNew() {
+    const id = editingId.value
+    if (!id.startsWith('_new:') || draft.saving.value) return
+    editingId.value = ''
+    draft.discardNew(id)
+    data.removePointDraft(id)
+  }
   function diagnose(kind: EntityKind, object: CollectorObject) { diagnosticId.value = object.id; runtime.inspect(kind, object.id) }
   function diagnosticVisibility(point: PointRow, visible: boolean) { if (visible) diagnose('point', point); else if (diagnosticId.value === point.id) closeDiagnostic() }
   function closeDiagnostic() { diagnosticId.value = ''; runtime.close() }
@@ -152,5 +167,5 @@ export function useCollectionWorkspace() {
   window.addEventListener('beforeunload', preventLoss)
   onBeforeUnmount(() => { observer?.disconnect(); window.removeEventListener('beforeunload', preventLoss) })
   function visiblePoints(ids:string[]) { data.setVisiblePoints(ids) }
-  return { data, runtime, draft, batch, root, main, content, navigation, editorTarget, configurationEditor, objectTarget, objectKey, objectValue, objectDraft, objectEditor, sharedCount, objectSaved, folded, inline, view, editingId, advanced, objectForm, choosingProvider, setupProvider, startCollection, diagnosticId, diagnosticState, refresh, select, returnChannel, returnToList, cancelSetup, editObject, selectPoint, startBatch, closePoint, addPoint, diagnose, diagnosticVisibility, closeDiagnostic, visiblePoints }
+  return { data, runtime, draft, batch, root, main, content, navigation, editorTarget, configurationEditor, objectTarget, objectKey, objectValue, objectDraft, objectEditor, sharedCount, objectSaved, folded, inline, view, editingId, advanced, objectForm, choosingProvider, setupProvider, startCollection, diagnosticId, diagnosticState, refresh, select, returnChannel, returnToList, cancelSetup, editObject, selectPoint, startBatch, closePoint, addPoint, cancelNew, diagnose, diagnosticVisibility, closeDiagnostic, visiblePoints }
 }

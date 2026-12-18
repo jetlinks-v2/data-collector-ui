@@ -1,7 +1,10 @@
 <template>
   <div class="cw-processing-formula">
     <MathExpressionEditor v-if="editor.editing.value" :model-value="editor.pending.value" :context="editor.context.value" :functions-error="editor.functionsError.value" autofocus @update:model-value="editor.update" @invalid="editor.invalid.value=$event" @retry-functions="editor.refreshFunctions">
-      <template #view-tools="{finish}"><a-button type="text" size="small" :aria-label="$t('collectorProcessing.cancelFormula')" @click="editor.cancel"><AIcon type="CloseOutlined" /></a-button><a-button type="text" size="small" :disabled="editor.invalid.value" :aria-label="$t('collectorProcessing.doneFormula')" @click="editor.done(finish)"><AIcon type="CheckOutlined" /></a-button></template>
+      <template #view-tools="{finish}">
+        <a-button type="text" size="small" :aria-label="$t('collectorProcessing.cancelFormula')" :title="$t('collectorProcessing.cancelFormula')" @click="editor.cancel"><AIcon type="CloseOutlined" /></a-button>
+        <a-button type="link" size="small" :disabled="editor.invalid.value" @click="editor.done(finish)">{{ $t('collectorProcessing.doneFormula') }}</a-button>
+      </template>
     </MathExpressionEditor>
     <div v-else-if="editor.value.value" class="cw-processing-formula-preview">
       <ArithmeticSteps v-if="!formulaOnly && editor.simple.value && editor.steps.value" :steps="editor.steps.value" :labels="editor.labels.value" @change="editor.updateSteps" />
@@ -26,11 +29,18 @@ const previewOpen=ref(false)
 <style scoped>
 .cw-processing-formula { min-width:0; width:100% }
 .cw-processing-formula-preview { display:flex; align-items:center; gap:4px; min-width:0; flex-wrap:wrap }
-.cw-formula-button { display:flex; align-items:center; justify-content:space-between; gap:6px; min-width:0; width:100%; padding:1px 6px; border:0; border-radius:3px; background:var(--bg-sunken,var(--cw-bg)); color:inherit; font:inherit; cursor:pointer }
+.cw-formula-button { display:flex; align-items:center; justify-content:space-between; gap:6px; min-width:0; width:100%; min-height:30px; padding:3px 6px; border:0; border-radius:3px; background:var(--bg-sunken,var(--cw-bg)); color:inherit; font:inherit; cursor:pointer }
 .cw-formula-button:hover,.cw-formula-button:focus-visible { background:var(--jet-theme-primary-soft); outline:1px solid var(--jet-theme-primary,var(--cw-blue)) }
 .cw-formula-button :deep(.expression-math-shell) { flex:1; min-width:0 }
 .cw-formula-button :deep(.expression-math) { white-space:nowrap; overscroll-behavior-x:contain }
 .cw-formula-button > .anticon { flex:none; color:var(--jet-theme-text-secondary,var(--cw-muted)) }
 .cw-formula-preview { width:max-content; max-width:min(720px,calc(100vw - 48px)) }
 .cw-formula-preview :deep(.expression-math) { white-space:nowrap; overscroll-behavior-x:contain }
+@container rule-fields (max-width: 420px) {
+  .cw-processing-formula :deep(.formula-editor__toolbar) { grid-template-columns:minmax(0,1fr); }
+  .cw-processing-formula :deep(.formula-editor__actions),
+  .cw-processing-formula :deep(.formula-editor__operators) { grid-column:1; flex-wrap:wrap; }
+  .cw-processing-formula :deep(.formula-editor__symbol) { display:none; }
+  .cw-processing-formula :deep(.formula-editor__view-tools) { grid-column:1; grid-row:3; justify-content:flex-end; }
+}
 </style>

@@ -1,5 +1,5 @@
 <template>
-  <div class="cw-value-display">
+  <div class="cw-value-display" :class="{ 'cw-long-value': longValue }">
   <a-skeleton-input v-if="!point.runtime && !point.latest && !point.id.startsWith('_new:')" active size="small" class="cw-metric-skeleton" :aria-label="$t('collectorWorkspace.loading')" />
   <template v-else>
   <a-popover :open="open" :trigger="['hover', 'focus']" :mouse-enter-delay="0.15" :mouse-leave-delay="0.15" :placement="side === 'top' ? 'topLeft' : 'bottomLeft'" transition-name="" :auto-adjust-overflow="false" :arrow="true" :overlay-style="position" :destroy-tooltip-on-hide="true" overlay-class-name="cw-workspace-popover cw-point-value-overlay" @open-change="onVisibility">
@@ -71,7 +71,7 @@
     <PointValueStrip v-if="Array.isArray(value) && value.length" :key="booleanArray ? 'boolean' : 'value'" :value="value" :compact="booleanArray" />
     <button type="button" class="cw-value-trigger" :class="{'is-empty':value == null}" :aria-label="$t('collectorValue.inspect')"  :aria-expanded="open">
       <small v-if="Array.isArray(value)" class="cw-value-count">{{ $t('collectorValue.elements',{count:value.length}) }}</small>
-      <span v-else class="cw-reading">{{ value == null ? emptyText : format(value) }}<small v-if="value != null && unit">{{ unit }}</small></span>
+      <span v-else class="cw-reading" :title="value == null ? emptyText : format(value)">{{ value == null ? emptyText : format(value) }}<small v-if="value != null && unit">{{ unit }}</small></span>
       <AIcon type="ExpandAltOutlined" class="cw-value-expand" />
     </button>
     </div>
@@ -119,6 +119,10 @@ function inspect(next: 'bytes' | 'value') {
   activeTrigger = open.value ? next : undefined
 }
 const value=computed(()=>props.point.latest && ('parsedData' in props.point.latest ? props.point.latest.parsedData : props.point.latest.parseData))
+const longValue = computed(() => {
+  const item = value.value
+  return (typeof item === 'string' || typeof item === 'number' || typeof item === 'bigint') && String(item).length > 10
+})
 const booleanArray=computed(()=>Array.isArray(value.value) && value.value.length > 0 && value.value.every(item=>typeof item === 'boolean'))
 const bytes = computed(() => pointRawBytes(sample.value?.hex))
 const byteCount = computed(() => sample.value?.rawByteLength ?? bytes.value?.length ?? 0)
@@ -168,6 +172,14 @@ const format=(item:unknown)=>formatPointValue(item,t('collectorWorkspace.noData'
 .cw-value-trigger.is-empty .cw-reading { font-size:12px; font-weight:400; color:var(--text-color-secondary); }
 .cw-value-anchor:is(:hover,:focus-within,.is-open) :is(.cw-reading,.cw-value-count,.cw-value-expand) { color:var(--primary-color); }
 .cw-value-trigger .cw-reading { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cw-long-value .cw-value-anchor { width:100%; flex-wrap:wrap; gap:0 8px; }
+.cw-long-value .cw-sample-bytes { display:flex; align-items:center; gap:6px; padding:0; border:0; }
+.cw-long-value .cw-value-trigger { flex:none; max-width:100%; }
+.cw-long-value .cw-value-trigger .cw-reading { font-size:16px; }
+@container (max-width:300px) {
+  .cw-long-value .cw-value-trigger .cw-reading { font-size:14px; }
+}
+.cw-long-value .cw-value-trigger .cw-reading small { flex:none; }
 .cw-value-expand { opacity:.6; color:var(--text-color-secondary); font-size:11px; flex:none; }
 .cw-value-anchor:is(:hover,:focus-within,.is-open) .cw-value-expand { opacity:1; }
 .cw-value-inspector { width:404px; max-width:calc(100vw - 24px); max-height:var(--cw-panel-height); box-sizing:border-box; overflow:auto; overscroll-behavior:contain; padding:10px; color:var(--text-color); }

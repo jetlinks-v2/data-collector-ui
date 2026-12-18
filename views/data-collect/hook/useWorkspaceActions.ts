@@ -9,7 +9,7 @@ export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, h
   const { t } = useI18n()
   const keys = ref<string[]>([]), selecting = ref(false), busy = ref(false), feedback = ref(''), failed = ref(false)
   const ids = computed(() => savedPointIds(data.filteredPoints.value))
-  const state = computed(() => ({ selecting: selecting.value, keys: keys.value, total: ids.value.length, busy: busy.value || data.trialState.value.running, blocked: hasDraft.value, feedback: feedback.value, failed: failed.value }))
+  const state = computed(() => ({ selecting: selecting.value, keys: keys.value, total: ids.value.length, busy: busy.value || data.trialState.value.running || !!data.pointTrial?.singles.size, blocked: hasDraft.value, feedback: feedback.value, failed: failed.value }))
   function start() { if (!busy.value && !hasDraft.value && ids.value.length) selecting.value = true }
   function clear() { if (!busy.value) { selecting.value = false; keys.value = []; feedback.value = '' } }
   function check(value: string[]) {
@@ -25,7 +25,9 @@ export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, h
   watch(ids, value => {
     if (busy.value || !selecting.value || !keys.value.length) return
     const allowed = new Set(value)
-    keys.value = keys.value.filter(id => allowed.has(id))
+    // 删除确认绑定当前选区，实时数据刷新时保留成员未变的选区。
+    const remaining = keys.value.filter(id => allowed.has(id))
+    if (remaining.length !== keys.value.length) keys.value = remaining
   })
   watch([data.pointSort, data.pointState, data.pointSearch], clear)
   async function run(action: PointBatchAction, pointId?: string) {
@@ -41,7 +43,7 @@ export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, h
     try {
       if (action === 'read') {
         // The shared trial feedback owns progress, partial results, cancellation and errors.
-        await data.trial(undefined, targets)
+        await data.trial(targets)
       } else {
         const response = await { enable: enablePoints, disable: disablePoints, delete: deletePoints }[action](
           pointBatchQuery(collectorId, targets)

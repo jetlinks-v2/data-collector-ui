@@ -2276,6 +2276,7 @@
     "pointBatchEditing": "Edit points"
   },
   "collectorHistory": {
+    "short": "History",
     "normal": "Normal change",
     "loaded": "Loaded {count} of {total} records",
     "chartLimit": "The chart shows up to {count} raw samples. Select a shorter time range to inspect more.",

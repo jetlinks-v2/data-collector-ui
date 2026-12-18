@@ -27,10 +27,14 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
   const dirty = computed(() => !!model.value && (!isEqual(model.value, baseline.value) || processingPending(model.value)))
   const hasChanges = computed(() => dirty.value || drafts.size > 0)
   // Batch operations belong to the current collector; leaving the page protects every draft.
-  const hasCurrentChanges = computed(() => {
+  const currentDrafts = computed(() => {
     const id = collector.value?.id
-    return !!id && (dirty.value && model.value?.collectorId === id || [...drafts.values()].some(draft => draft.model.collectorId === id))
+    if (!id) return []
+    const items = [...drafts.values()].map(draft => draft.model).filter(item => item.collectorId === id)
+    if (dirty.value && model.value?.collectorId === id) items.unshift(model.value)
+    return items
   })
+  const hasCurrentChanges = computed(() => currentDrafts.value.length > 0)
   watch([() => point.value?.id, () => stateValue(point.value?.state)], () => {
     const value = point.value
     if (model.value && baseline.value) {
@@ -102,12 +106,15 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
   const preventLoss = (event: BeforeUnloadEvent) => { if (dirty.value || drafts.size) { event.preventDefault(); event.returnValue = '' } }
   window.addEventListener('beforeunload', preventLoss)
   onBeforeUnmount(() => window.removeEventListener('beforeunload', preventLoss))
+  const pointDraft = (id: string) => model.value?.id === id ? model.value : drafts.get(id)?.model
   const hasPointDraft = (id: string) => drafts.has(id) || (model.value?.id === id && dirty.value)
   return {
     model,
     dirty,
     hasChanges,
+    currentDrafts,
     hasCurrentChanges,
+    pointDraft,
     hasPointDraft,
     saving,
     error,

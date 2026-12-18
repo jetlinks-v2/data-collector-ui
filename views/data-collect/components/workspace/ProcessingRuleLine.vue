@@ -54,6 +54,8 @@ defineEmits<{ remove: [] }>()
   align-items: center;
   gap: 4px;
   margin: 0;
+  max-width: calc(100% - 36px);
+  min-width: 0;
 }
 .rule-sentence {
   display: flex;
@@ -64,6 +66,7 @@ defineEmits<{ remove: [] }>()
   min-width: 0;
 }
 .rule-details {
+  order: 2;
   flex-basis: 100%;
   min-width: 0;
 }
@@ -74,7 +77,15 @@ defineEmits<{ remove: [] }>()
 .cw-processing-line :deep(.rule-kind .collector-config-selection .anticon) { color:inherit; }
 .cw-processing-line :deep(.cw-processing-clause) { display:contents; }
 .cw-processing-line :deep(.cw-processing-phrase) { display:inline-flex; align-items:center; gap:4px; max-width:100%; white-space:nowrap; }
-.cw-processing-line:has(.formula-editor) .rule-sentence {
-  flex-basis: 100%;
+.cw-processing-line > .ant-btn { margin-left:auto; }
+.cw-processing-line:has(.cw-processing-formula) .rule-sentence {
+  order: 1;
+  flex: 1 0 100%;
+}
+@container rule-fields (max-width: 380px) {
+  .cw-processing-line:is([data-rule="outlier"],[data-rule="processor"],[data-rule="deadband"]) .rule-sentence {
+    order: 1;
+    flex: 1 0 100%;
+  }
 }
 </style>

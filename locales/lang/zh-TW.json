@@ -16,6 +16,7 @@
     "pointBatchEditing": "點位批次編輯"
   },
   "collectorHistory": {
+    "short": "歷史",
     "normal": "正常變化",
     "loaded": "已載入 {count} / {total} 筆",
     "chartLimit": "曲線最多顯示 {count} 筆原始樣本，可框選更短時間繼續查看。",

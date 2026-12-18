@@ -25,7 +25,9 @@
     </template>
     <a-button v-if="state.selecting" class="cw-batch-exit" size="small" type="text" :disabled="state.busy" @click="$emit('clear')"><AIcon type="CloseOutlined" />{{ $t('collectorWorkspace.exitSelection') }}</a-button>
     <span v-if="state.busy && state.selecting" class="cw-muted" role="status"><AIcon type="LoadingOutlined" /> {{ $t('collectorList.working') }}</span>
-    <span v-else-if="state.feedback" class="cw-batch-feedback" :class="{failed: state.failed}" role="status"><AIcon :type="state.failed ? 'ExclamationCircleOutlined' : 'CheckCircleOutlined'" />{{ state.feedback }}</span>
+    <span v-else-if="state.feedback" class="cw-batch-feedback" :class="{failed: state.failed}" role="status"><AIcon :type="state.failed ? 'ExclamationCircleOutlined' : 'CheckCircleOutlined'" />{{ state.feedback }}
+      <a-button v-if="!state.selecting" type="text" size="small" :aria-label="$t('collectorWorkspace.close')" @click="$emit('clear')"><AIcon type="CloseOutlined" /></a-button>
+    </span>
   </div>
 </template>
 <script setup lang="ts">

@@ -46,7 +46,10 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   const maxIndex = computed(() => Math.max(0, ...samples.value.map(sample => Array.isArray(sample.value) ? sample.value.length - 1 : 0)))
   const canAddIndex = computed(() => indexInput.value != null && Number.isInteger(indexInput.value) && indexInput.value >= 0 && indexInput.value <= maxIndex.value && indices.value.length < 8 && !indices.value.includes(indexInput.value))
   const chart = computed(() => pointHistoryChart(samples.value.slice(-chartLimit), dataType.value, indices.value, t('collectorWorkspace.noData')))
-  const chartConfiguration = computed(() => ({ ...chart.value.option, dataZoom: chart.value.option.dataZoom.map(zoom => ({ ...zoom, ...(source.value === 'stored' ? { startValue: selectedRange.value?.[0] ?? extent.value?.[0], endValue: selectedRange.value?.[1] ?? extent.value?.[1], rangeMode: ['value', 'value'] } : {}) })), toolbox: { show: !preview.value, right: 8, feature: { dataZoom: { yAxisIndex: 'none', title: { zoom: t('collectorHistory.selectRange'), back: t('collectorHistory.resetRange') } } } } }))
+  const chartConfiguration = computed(() => ({
+    ...chart.value.option,
+    xAxis: { ...chart.value.option.xAxis, splitNumber: preview.value ? 3 : 6, axisLabel: { hideOverlap: true } },
+    dataZoom: chart.value.option.dataZoom.map(zoom => ({ ...zoom, ...(source.value === 'stored' ? { startValue: selectedRange.value?.[0] ?? extent.value?.[0], endValue: selectedRange.value?.[1] ?? extent.value?.[1], rangeMode: ['value', 'value'] } : {}) })), toolbox: { show: !preview.value, right: 8, feature: { dataZoom: { yAxisIndex: 'none', title: { zoom: t('collectorHistory.selectRange'), back: t('collectorHistory.resetRange') } } } } }))
   const chartOption = shallowRef(chartConfiguration.value), chartData = computed(() => ({ ...chart.value.data, xAxis: { id: 'time', min: source.value === 'stored' ? extent.value?.[0] : undefined, max: source.value === 'stored' ? extent.value?.[1] : undefined } }))
   watch(chartConfiguration, value => { if (!isEqual(chartOption.value, value)) chartOption.value = value })
   const tableRows = computed(() => samples.value.slice().reverse().map((row, index) => ({ ...row, rowIndex: index + 2 })))

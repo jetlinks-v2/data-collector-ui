@@ -2,27 +2,35 @@
   <section class="cw-editor" :aria-label="$t('collectorWorkspace.pointEditor')">
     <a-form ref="form" layout="vertical" :model="model">
       <div class="cw-editor-heading">
-        <div class="cw-point-select cw-point-identity">
+        <div class="cw-point-select cw-point-identity" :class="{ 'cw-content-fields': isNew }">
           <PointIdentity :point="model">
             <template #icon><EditorIconPicker v-model:value="model.icon"><button type="button" class="cw-icon-button cw-point-icon-edit" :aria-label="$t('collectorWorkspace.icon')"><span class="cw-point-icon-preview"><WorkspaceIcon :object="model" kind="point" :size="16" /></span><AIcon type="EditOutlined" class="cw-icon-edit-mark" aria-hidden="true" /></button></EditorIconPicker></template>
-            <template #title><a-form-item name="name" :rules="[{ required: true, message: $t('collectorWorkspace.nameRequired') }]" class="cw-name-field"><a-input v-model:value="model.name" :bordered="false" :aria-label="$t('collectorWorkspace.pointName')" /></a-form-item></template>
-            <template #identifier><span class="cw-key-input" :data-value="model.pointKey || (model.id.startsWith('_new:') ? $t('collectorWorkspace.identifier') : model.id)"><a-form-item name="pointKey" class="cw-identifier" :rules="[{ validator: validateKey, trigger: 'blur' }]"><a-input v-model:value="model.pointKey" :bordered="false" :aria-label="$t('collectorWorkspace.identifier')" :placeholder="model.id.startsWith('_new:') ? $t('collectorWorkspace.identifier') : model.id" /></a-form-item></span></template>
+            <template #title>
+              <a-form-item
+                name="name"
+                :class="{ 'cw-name-field': !isNew }"
+                :label="isNew ? $t('collectorWorkspace.pointName') : undefined"
+                :rules="[{ required: true, message: $t('collectorWorkspace.nameRequired') }]"
+              >
+                <a-input v-model:value="model.name" :bordered="isNew" :aria-label="$t('collectorWorkspace.pointName')" />
+              </a-form-item>
+            </template>
+            <template #identifier>
+              <span class="cw-key-input">
+                <a-form-item
+                  name="pointKey"
+                  :class="{ 'cw-identifier': !isNew }"
+                  :label="isNew ? $t('collectorWorkspace.identifier') : undefined"
+                  :rules="[{ validator: validateKey, trigger: 'blur' }]"
+                >
+                  <a-input v-model:value="model.pointKey" :bordered="isNew" :aria-label="$t('collectorWorkspace.identifier')" :placeholder="isNew ? undefined : model.id" />
+                </a-form-item>
+              </span>
+            </template>
           </PointIdentity>
           <button type="button" class="cw-icon-button cw-editor-collapse" :disabled="saving" :aria-label="$t('collectorWorkspace.collapse')" :title="$t('collectorWorkspace.collapse')" :aria-expanded="true" @click="$emit('close')"><AIcon type="DownOutlined" /></button>
         </div>
-        <a-button
-          v-if="isNew"
-          size="small"
-          type="text"
-          :disabled="saving"
-          @click="$emit('cancelNew')"
-        >
-          {{ $t('collectorPointDraft.cancel') }}
-        </a-button>
-        <span
-          v-else
-          class="cw-point-status"
-        >
+        <span v-if="!isNew" class="cw-point-status">
           <RuntimeCardMetrics
             v-if="resolved"
             :object="resolved"
@@ -94,8 +102,8 @@
         <div v-if="!isNew" class="cw-row">
           <slot name="actions" />
         </div>
-        <small :class="isNew || dirty ? 'cw-draft-pending' : 'cw-muted'">
-          {{ $t(isNew || dirty ? 'collectorWorkspace.unsaved' : 'collectorWorkspace.applied') }}
+        <small v-if="isNew || dirty" class="cw-draft-pending">
+          {{ $t('collectorWorkspace.unsaved') }}
         </small>
         <a-button
           v-if="isNew"
@@ -118,7 +126,7 @@
           type="primary"
           :hasPermission="model.id.startsWith('_new:') ? 'data-collect:add' : 'data-collect:update'"
           :loading="saving"
-          :disabled="!dirty || !!pluginError || !!plugin.error.value"
+          :disabled="!dirty || !!rules?.error || !!pluginError || !!plugin.error.value"
           @click="apply"
         >
           <AIcon type="CheckOutlined" />
@@ -165,12 +173,11 @@ const form = ref<FormInstance>(), rules = ref<InstanceType<typeof ProcessingRule
 const noteExpanded = ref(!!props.model.description), noteInput = ref<{ focus: () => void }>()
 function toggleNote() { noteExpanded.value = !noteExpanded.value; if (noteExpanded.value) void nextTick(() => noteInput.value?.focus()) }
 const plugin = usePointPlugin(props.model, props.collector, props.resolved)
-const initialKey = props.model.pointKey
 function ready() { emit('ready', props.model) }
 function onPluginError(cause: Error) { pluginError.value = cause.message; ready() }
 watch(plugin.error, error => { if (error) ready() })
 async function validateKey() {
-  if (!props.model.pointKey || !props.model.id.startsWith('_new:') && props.model.pointKey === initialKey) return
+  if (!props.model.pointKey || !isNew.value && props.model.pointKey === props.resolved?.pointKey) return
   const response = await _validateField(props.collector.id, { pointKey: props.model.pointKey, id: props.model.id.startsWith('_new:') ? undefined : props.model.id })
   if (!response.success || response.result?.passed === false) throw new Error(response.result?.reason || response.message || t('collectorWorkspace.identifierDuplicate'))
 }

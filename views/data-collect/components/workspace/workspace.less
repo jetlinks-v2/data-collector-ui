@@ -120,16 +120,22 @@
   .cw-list-control.active { color:var(--cw-blue); background:var(--cw-soft); }
   .cw-list-control>.anticon:first-child { color:var(--cw-sub); }
   .cw-list-control>.anticon:last-child { color:var(--cw-sub); font-size:10px; margin-left:2px; }
-  .cw-batch-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-height:28px; margin:0 0 8px; font-size:12px; }
+  .cw-batch-toolbar { min-width:0; max-width:100%; display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-height:28px; margin:0 0 8px; font-size:12px; }
   .cw-selecting>.cw-batch-toolbar { flex:1 0 100%; }
   .cw-batch-summary { white-space:nowrap; }
   .cw-batch-actions { display:inline-flex; gap:8px; margin-left:auto; }
   .cw-batch-exit { margin-left:0; }
-  .cw-batch-feedback { display:inline-flex; flex-basis:100%; gap:5px; align-items:center; color:var(--cw-sub); overflow-wrap:anywhere; }
+  .cw-batch-feedback { display:inline-flex; gap:5px; align-items:center; color:var(--cw-sub); overflow-wrap:anywhere; }
   .cw-batch-feedback.failed { color:#d48806; }
   .cw-point-check { display:inline-flex; align-items:center; padding:4px 0; }
   @container cw-content (max-width:520px) {
-    .cw-batch-actions { order:3; flex-basis:100%; }
+    .cw-head { flex-wrap:wrap; }
+    .cw-head-identity { flex-basis:100%; }
+    .cw-head-identity .cw-object-identity-header { flex-wrap:wrap; row-gap:4px; }
+    .cw-head-identity .cw-object-title { flex:1 0 calc(100% - 33px); flex-wrap:wrap; column-gap:8px; }
+    .cw-head-identity .cw-heading-count { margin-left:0; line-height:16px; }
+    .cw-batch-actions { order:3; flex-basis:100%; flex-wrap:wrap; }
+    .cw-batch-actions .ant-btn { flex:1 0 40%; }
     .cw-channel-action { width:var(--cw-action-height); padding-inline:0; }
     .cw-channel-action-label { display:none; }
   }
@@ -269,17 +275,18 @@
   .cw-virtual-card-row { padding:0 2px 12px 0; box-sizing:border-box; }
   .cw-virtual-card-row>.cw-point { min-width:0; height:100%; box-sizing:border-box; overflow:hidden; }
   .cw-virtual-card-row .cw-point-actions {
+    gap:4px;
     margin-top: auto;
     align-items: center;
   }
   .cw-virtual-table-head { overflow:hidden; color:var(--cw-sub); font-size:12px; background:var(--cw-table-head); }
   .cw-virtual-table-row {
     display: grid;
-    --cw-table-columns: minmax(176px, 1.35fr) minmax(160px, 1.25fr) minmax(156px, .85fr) 96px minmax(148px, .9fr) minmax(120px, .8fr);
+    --cw-table-columns: minmax(176px, 1.35fr) minmax(252px, 1.25fr) minmax(212px, .85fr) 96px minmax(148px, .9fr) minmax(120px, .8fr);
     grid-template-columns: var(--cw-table-columns);
     align-items: center;
     column-gap: 16px;
-    min-width: 1040px;
+    min-width: 1160px;
     padding-inline: 16px;
     box-sizing: border-box;
   }
@@ -290,7 +297,7 @@
   .cw-virtual-point-row .cw-point-commands { gap:12px; }
   .cw-virtual-point-row .cw-point-commands .ant-btn-link { padding-inline:0; }
   .cw-virtual-point-row .cw-runtime-values { display:flex; }
-  .cw-virtual-point-row { height:64px; border-bottom:1px solid var(--cw-line); cursor:pointer; }
+  .cw-virtual-point-row { height:64px; border-bottom:1px solid var(--cw-line); }
   .cw-virtual-point-row>* { min-width:0; }
   .cw-virtual-point-row.selected,.cw-virtual-point-row.cw-checked { background:var(--cw-soft); }
   .cw-virtual-point-row:hover { background:var(--cw-soft); }
@@ -305,8 +312,17 @@
   .cw-table-cadence .cw-outcome-bar,.cw-table-cadence .cw-flow-summary,
   .cw-table-cadence .cw-flow-note,.cw-table-cadence .cw-flow-window { display:none; }
   .cw-virtual-point-row>[role=cell] { max-height:62px; overflow:hidden; }
-  .cw-point { position: relative; container-type:inline-size; display: flex; flex-direction: column; gap: 6px; padding: 12px; cursor: pointer; }
-  .cw-point:hover { border-color: var(--cw-blue); }
+  .cw-point { position: relative; container-type:inline-size; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+  .cw-point-workspace.cw-selecting :is(.cw-point,.cw-virtual-point-row), button.cw-point-select { cursor:pointer; }
+  .cw-point-workspace.cw-selecting .cw-point:hover, .cw-point:has(.cw-point-select:focus-visible) { border-color:var(--cw-blue); }
+  button.cw-point-select:hover :is(strong,.anticon) { color:var(--cw-blue); }
+  .cw-draft-link, .cw-point-select .cw-draft-pending { flex:none; color:var(--jet-theme-warning); font-size:12px; }
+  .cw-point-heading .cw-point-select>.anticon, .cw-point-heading .cw-point-status .cw-runtime-status { min-width:30px; min-height:30px; }
+  .cw-point-actions time { white-space:nowrap; }
+  .cw-point:has(.cw-long-value) { gap:4px; }
+  .cw-point-reading:has(.cw-long-value) { flex-wrap:wrap; gap:2px 8px; }
+  .cw-point-reading:has(.cw-long-value)>.cw-value-display { flex-basis:100%; }
+  .cw-point-reading:has(.cw-long-value)>.cw-runtime-indicators { margin-left:auto; }
   .cw-point.selected,.cw-point.cw-checked { border-color: var(--cw-blue); background: var(--cw-soft); }
   .cw-point.cw-point-editing { visibility:hidden; }
   .cw-point-heading { display:flex; align-items:center; gap:8px; min-width:0; }
@@ -350,7 +366,7 @@
   .cw-point-footer .has-outcomes .cw-flow-summary>span:not(.cw-flow-result) { display:none; }
   @container(max-width:420px) { .cw-point-footer .cw-outcome-bar { display:none; } }
   .cw-point-footer>time { flex:none; margin-left:auto; font-variant-numeric:tabular-nums; }
-  @container(max-width:300px) { .cw-point-reading { flex-wrap:wrap; gap:2px 12px; } .cw-point-reading>.cw-value-display { flex-basis:100%; } .cw-point-reading>.cw-runtime-indicators { margin-left:auto; } }
+  @container(max-width:300px) { .cw-point-actions .cw-point-commands .ant-btn { padding-inline:3px; } .cw-point-reading { flex-wrap:wrap; gap:2px 12px; } .cw-point-reading>.cw-value-display { flex-basis:100%; } .cw-point-reading>.cw-runtime-indicators { margin-left:auto; } }
   .cw-point-table .ant-table-tbody>tr { cursor: pointer; }
   .cw-point-table tr.selected>td { background: var(--cw-soft); }
   .cw-point-table .ant-table-cell { padding:6px 8px!important; vertical-align:middle; font-size:12px; }
