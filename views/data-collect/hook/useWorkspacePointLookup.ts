@@ -37,7 +37,7 @@ export function useWorkspacePointLookup(data:ReturnType<typeof useWorkspaceData>
     try {
       await select(target)
       if(!open.value || data.collector.value?.id !== target.id){locating.value=false;return}
-      data.pointSearch.value='';data.pointState.value='';data.filterPoints();pending.value=point
+      data.pointSearch.value=[];data.pointState.value='';data.filterPoints();pending.value=point
     } catch(cause) { locating.value=false;error.value=cause instanceof Error?cause.message:t('collectorWorkspace.loadFailed') }
   }
   watch([pending,data.pointLoading,data.ordering,data.filteredPoints,collection],async()=>{

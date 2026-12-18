@@ -18,7 +18,7 @@ export function pointBatchGridColumns(adapter: PointBatchAdapter | undefined, t:
   const field = (key:PointBatchGridColumn['field'],width:number):PointBatchGridColumn => ({key:key!,field:key,title:t(key==='byteLayout'?'collectorWorkspace.byteOrder':`collectorBatch.field.${key}`),width})
   return [field('name',196),field('pointKey',120),
     ...(adapter?.columns?.length ? adapter.columns.map(plugin=>({key:`plugin:${plugin.dataIndex}` as const,plugin,title:plugin.title || plugin.dataIndex,width:plugin.width || 140})) : [field('address',180)]),
-    ...(decoding ? [field('codec',132),{...field('byteLayout',128),title:t('collectorWorkspace.byteOrder')}] : []),field('accessModes',120),field('interval',120)]
+    ...(decoding ? [field('codec',104),{...field('byteLayout',88),title:t('collectorWorkspace.byteOrder')}] : []),field('accessModes',100),field('interval',112)]
 }
 export function pointBatchColumnInput(row:PointBatchRow,column:PointBatchGridColumn):unknown {
   if(Object.prototype.hasOwnProperty.call(row.inputs || {},column.key))return row.inputs![column.key]

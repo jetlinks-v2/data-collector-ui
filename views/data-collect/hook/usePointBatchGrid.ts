@@ -22,7 +22,7 @@ export function usePointBatchGrid(state: PointBatchEditorState) {
     } else if(editorIdentity===identity){pluginEditor.value=undefined;editorIdentity=''}
   }
   function blurCommon(event:FocusEvent,rowKey:string){const field=(event.target as Element).closest('[data-batch-field]')?.getAttribute('data-batch-field');if(active.value?.key===rowKey && active.value.field===field)commit()}
-  const rowHeight=36,headerHeight=32
+  const rowHeight = 44, headerHeight = 36
   const start=computed(()=>Math.max(0,Math.floor((scrollTop.value-headerHeight)/rowHeight)-5))
   const end=computed(()=>Math.min(state.visibleRows.value.length,start.value+Math.ceil(height.value/rowHeight)+10))
   const window=computed(()=>state.visibleRows.value.slice(start.value,end.value))
@@ -133,5 +133,5 @@ export function usePointBatchGrid(state: PointBatchEditorState) {
     if(field && editable(field,row)) await activate(row,field)
     else await nextTick(() => Array.from(viewport.value?.querySelectorAll<HTMLElement>('[data-row-key]') || []).find(element => element.dataset.rowKey === row.key)?.focus({preventScroll:true}))
   }
-  return {viewport,active,input,pluginInput,pluginEditor,setPluginEditor,blurCommon,pending,decoding,modes,selected,allVisible,someVisible,window,top,bottom,start,activate,commit,keyboard,paste,pasteText,scroll,firstError,focusRow,editable}
+  return {rowHeight,headerHeight,viewport,active,input,pluginInput,pluginEditor,setPluginEditor,blurCommon,pending,decoding,modes,selected,allVisible,someVisible,window,top,bottom,start,activate,commit,keyboard,paste,pasteText,scroll,firstError,focusRow,editable}
 }

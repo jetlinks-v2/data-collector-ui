@@ -46,7 +46,7 @@ function environment() {
     trialState: vue.ref({ running: false }),
     pointSort: vue.ref('name'),
     pointState: vue.ref(''),
-    pointSearch: vue.ref('')
+    pointSearch: vue.ref([])
   }
   const scope = vue.effectScope()
   const draft = scope.run(() => usePointDraft(point, collector, async (oldId,value) => {saved.push({oldId,value})}))

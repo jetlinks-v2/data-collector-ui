@@ -1,16 +1,16 @@
 <template>
   <div ref="root" class="cw-point-workspace" :class="{ 'cw-inline': inline, 'cw-no-editor': !selected }">
-    <div ref="content" class="cw-points-content" :role="cards ? undefined : 'table'" :aria-rowcount="cards ? undefined : points.length + 1">
+    <div ref="content" class="cw-points-content" :class="{ 'cw-table-selecting': !cards && selection.selecting }" :role="cards ? undefined : 'table'" :aria-rowcount="cards ? undefined : points.length + 1">
       <div v-if="!cards" ref="header" class="cw-virtual-table-head">
         <div
           class="cw-virtual-table-row"
           role="row"
         >
-          <span role="columnheader" />
+          <span v-if="selection.selecting" role="columnheader" />
           <span role="columnheader">{{ $t('collectorWorkspace.name') }}</span>
           <span role="columnheader">{{ $t('collectorWorkspace.value') }}</span>
           <span role="columnheader">{{ $t('Collector.data.400141-40') }}</span>
-          <span role="columnheader">{{ $t('collectorWorkspace.state') }}</span>
+          <span role="columnheader" class="cw-table-status">{{ $t('collectorWorkspace.state') }}</span>
           <span role="columnheader">{{ $t('collectorMonitoring.scheduledInterval') }}</span>
           <span role="columnheader">{{ $t('collectorMonitoring.monitoring') }}</span>
         </div>
@@ -60,7 +60,7 @@
             </article>
           </div>
           <div v-else v-for="point in rowPoints" :key="point.id" :data-point-id="point.id" class="cw-virtual-table-row cw-virtual-point-row" role="row" :aria-rowindex="rowIndex" :class="{ selected: point.id === selected && !selection.selecting, 'cw-checked': selection.selecting && selection.keys.includes(point.id) }" @click="$emit('select', point.id)">
-            <span role="cell" @click.stop><a-checkbox v-if="selection.selecting" :checked="selection.keys.includes(point.id)" :disabled="selection.busy || point.id.startsWith('_new:')" :aria-label="$t('collectorList.selectPoint', {name:point.name})" @change="$emit('check', point.id)" /></span>
+            <span v-if="selection.selecting" role="cell" @click.stop><a-checkbox :checked="selection.keys.includes(point.id)" :disabled="selection.busy || point.id.startsWith('_new:')" :aria-label="$t('collectorList.selectPoint', {name:point.name})" @change="$emit('check', point.id)" /></span>
             <div role="cell"><button class="cw-point-select" :disabled="selection.selecting && point.id.startsWith('_new:')" :aria-pressed="selection.selecting ? selection.keys.includes(point.id) : undefined" :aria-current="!selection.selecting && point.id === selected ? 'true' : undefined" @click.stop="$emit('select', point.id)"><PointIdentity :point="point" /></button></div>
             <div
               role="cell"
@@ -85,7 +85,7 @@
                 :point="point"
               />
             </div>
-            <span role="cell" class="cw-point-status"><RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span>
+            <span role="cell" class="cw-point-status cw-table-status"><RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span>
             <div role="cell" class="cw-table-cadence"><RuntimeDataFlow :object="point" point compact /></div><div role="cell"><RuntimeCardMetrics :object="point" kind="point" variant="values" /></div>
           </div>
         </template>
@@ -139,7 +139,7 @@ const rows=computed(()=>{
 })
 const measure=()=>{
   width.value=content.value?.clientWidth || 340
-  height.value=Math.max(260,window.innerHeight-(content.value?.getBoundingClientRect().top || 300)-48-(cards.value ? 0 : 30))
+  height.value=Math.max(260,window.innerHeight-(content.value?.getBoundingClientRect().top || 300)-48-(header.value?.offsetHeight || 0))
 }
 let resize:ResizeObserver|undefined,intersection:IntersectionObserver|undefined,mutation:MutationObserver|undefined
 const elements=new Map<Element,string>(), visible=new Set<Element>()

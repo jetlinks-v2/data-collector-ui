@@ -91,6 +91,9 @@
       <ProcessingRules ref="rules" :model="model" :capabilities="plugin.capabilities.value" />
       <div v-if="error || pluginError" class="cw-error" role="alert">{{ error || pluginError }}</div>
       <div class="cw-editor-footer">
+        <div v-if="!isNew" class="cw-row">
+          <slot name="actions" />
+        </div>
         <small :class="isNew || dirty ? 'cw-draft-pending' : 'cw-muted'">
           {{ $t(isNew || dirty ? 'collectorWorkspace.unsaved' : 'collectorWorkspace.applied') }}
         </small>

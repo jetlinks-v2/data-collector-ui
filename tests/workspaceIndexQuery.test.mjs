@@ -45,5 +45,5 @@ test('global index requests are finite, value-free, and limited to two batches o
     assert.ok(call.pointIds.length <= 200)
     assert.deepEqual(call.metrics,[])
   }
-  assert.deepEqual(list.workspaceOrder(rows,'name','','attention',index),['1199'])
+  assert.deepEqual(list.workspaceOrder(rows,'name',undefined,'attention',index),['1199'])
 })

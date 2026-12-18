@@ -1,3 +1,4 @@
+import type { ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
 import type { PointRow } from './workspace'
 import type { VNodeChild } from 'vue'
 import type { PointBatchColumn } from '../views/data-collect/components/Point/BatchSave/components/usePointEditTable'
@@ -44,7 +45,7 @@ export interface PointBatchRow {
 }
 export type BatchFilterColumn = 'identity' | 'address' | 'codec' | 'byteLayout' | 'accessModes' | 'interval' | `plugin:${string}`
 export interface PointBatchFilters {
-  search: string
+  search: ConditionFilterTerm[]
   review: 'all' | 'changed' | 'issues'
   identity: string
   address: string

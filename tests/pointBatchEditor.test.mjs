@@ -36,7 +36,7 @@ function environment() {
       if(id==='./useBatchDraftStorage')return {useBatchDraftStorage:()=>({restore:()=>clone(retained),flush(){},failed:vue.ref(false),available:vue.ref(true)})}
       if(id.endsWith('/Config/data'))return load('views/data-collect/components/Config/data.ts')
       const name=id.split('/').at(-1)
-      if(['pointBatchDraft','pointBatchClipboard','pointBatchFilter','pointBatchColumns','pointBatchCell','pointBatchImport','configOptions'].includes(name))return load('utils/'+name+'.ts')
+      if(['pointBatchDraft','pointBatchClipboard','pointBatchFilter','workspaceList','pointBatchColumns','pointBatchCell','pointBatchImport','configOptions'].includes(name))return load('utils/'+name+'.ts')
       return require(id)
     }
     new Function('require','module','exports',code)(resolve,module,module.exports)
@@ -84,6 +84,7 @@ test('batch entry defaults to every directory point, while an explicit filtered 
   state.close();await state.start(['p2','p7']);assert.deepEqual(state.rows.value.map(row=>row.key),['p2','p7'])
   state.close();await state.start([]);assert.equal(state.rows.value.length,0)
 })
+const contains = (column,value) => [{column,termType:'like',value}]
 test('search and review filters keep hidden changes in the save scope',async()=>{
   const {state,current,calls}=environment()
   for(const id of ['a','b','c'])current.set(id,point(id))
@@ -94,9 +95,9 @@ test('search and review filters keep hidden changes in the save scope',async()=>
   state.updateFilters({review:'changed'});assert.equal(state.visibleRows.value.length,2)
   state.updateFilters({review:'issues'});assert.deepEqual(state.visibleRows.value.map(row=>row.key),['b'])
   state.change(state.rows.value[1],'interval','200');assert.equal(state.visibleRows.value.length,0)
-  state.updateFilters({review:'all',search:'pump'});assert.deepEqual(state.visibleRows.value.map(row=>row.key),['a'])
+  state.updateFilters({review:'all',search:contains('name','pump')});assert.deepEqual(state.visibleRows.value.map(row=>row.key),['a'])
   await state.confirmSave();assert.equal(calls[0].length,2);assert.equal(current.get('b').interval,200)
-  assert.equal(state.filters.value.search,'pump');assert.match(state.notice.value,/saved/)
+  assert.deepEqual(state.filters.value.search,contains('name','pump'));assert.match(state.notice.value,/saved/)
 })
 test('visible column order governs headerless paste and keyboard; headers can still update hidden columns',async()=>{
   const oldWindow=globalThis.window;globalThis.window={addEventListener(){},removeEventListener(){}}
@@ -110,8 +111,8 @@ test('visible column order governs headerless paste and keyboard; headers can st
     assert.ok(state.parseClipboard('int16\tAB','codec',true).fields.includes('byteLayout'))
     const grid=load('views/data-collect/hook/usePointBatchGrid.ts').usePointBatchGrid(state)
     await grid.activate(row,'address');grid.keyboard({key:'Tab',preventDefault(){},stopPropagation(){}});assert.equal(grid.active.value.field,'interval')
-    grid.commit();state.toggleColumn('interval');state.change(row,'interval','bad');state.updateFilters({search:'no match'})
-    await grid.firstError();assert.equal(state.filters.value.search,'');assert.equal(state.hiddenColumns.value.includes('interval'),false);assert.equal(grid.active.value.field,'interval')
+    grid.commit();state.toggleColumn('interval');state.change(row,'interval','bad');state.updateFilters({search:contains('name','no match')})
+    await grid.firstError();assert.deepEqual(state.filters.value.search,[]);assert.equal(state.hiddenColumns.value.includes('interval'),false);assert.equal(grid.active.value.field,'interval')
   } finally {globalThis.window=oldWindow}
 })
 test('range preview and insertion share template settings and zero-padded numbering without copying identity',async()=>{
@@ -139,8 +140,8 @@ test('twelve thousand draft rows keep a bounded viewport and searchable plugin a
     for(let index=0;index<12000;index++)current.set(String(index),{...point(String(index)),name:`Temperature ${index}`,configuration:{address:String(40001+index),quantity:1}})
     await state.start([...current.keys()]);const grid=load('views/data-collect/hook/usePointBatchGrid.ts').usePointBatchGrid(state)
     assert.ok(grid.window.value.length<30)
-    state.updateFilters({search:'Temperature 11999'});assert.deepEqual(state.visibleRows.value.map(row=>row.key),['11999'])
-    state.updateFilters({search:'52000'});assert.deepEqual(state.visibleRows.value.map(row=>row.key),['11999'])
+    state.updateFilters({search:contains('name','Temperature 11999')});assert.deepEqual(state.visibleRows.value.map(row=>row.key),['11999'])
+    state.updateFilters({search:contains('address','52000')});assert.deepEqual(state.visibleRows.value.map(row=>row.key),['11999'])
     grid.viewport.value={scrollTop:1000000,clientHeight:420};grid.scroll();state.clearFilters();await vue.nextTick();assert.ok(grid.window.value.length<30);assert.ok(grid.window.value.length>0)
   } finally {globalThis.window=oldWindow}
 })

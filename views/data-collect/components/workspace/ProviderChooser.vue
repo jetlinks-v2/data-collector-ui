@@ -1,6 +1,5 @@
 <template>
   <section>
-    <div class="cw-between"><h2>{{ $t('collectorWorkspace.selectPlugin') }}</h2><a-button type="text" @click="$emit('cancel')"><AIcon type="ArrowLeftOutlined" />{{ $t('collectorWorkspace.back') }}</a-button></div>
     <a-spin v-if="loading" />
     <a-alert
       v-else-if="error"
@@ -34,5 +33,5 @@
 import type { ProviderDescriptor } from '../../../../types/workspace'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 defineProps<{ providers: ProviderDescriptor[]; loading: boolean; error: string }>()
-defineEmits<{ select: [value: ProviderDescriptor]; cancel: [] }>()
+defineEmits<{ select: [value: ProviderDescriptor] }>()
 </script>

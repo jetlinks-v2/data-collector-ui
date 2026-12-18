@@ -1,4 +1,5 @@
 import { computed, onActivated, onDeactivated, onBeforeUnmount, ref, shallowReactive, shallowRef, watch, type Ref } from 'vue'
+import type { ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
 import { useI18n } from 'vue-i18n'
 import { debounce, throttle } from 'lodash-es'
 import { concatWith, retry, Subscription, throwError, timer, type Observable } from 'rxjs'
@@ -7,7 +8,7 @@ import { monitoredObjects } from '../../../utils/runtimeMonitoring'
 import { applyObservedValues, observedPoints } from '../../../utils/workspaceObservation'
 import { usePointTrial } from './usePointTrial'
 import { createPointHistoryCache } from '../../../utils/pointHistoryCache'
-import { runtimeFilter, runtimeSort, workspaceOrder, workspaceStateCounts, workspaceRuntimeIndex, type WorkspaceRuntimeIndex, type WorkspaceSort } from '../../../utils/workspaceList'
+import { runtimeFilter, runtimeSort, workspaceSearch, workspaceOrder, workspaceStateCounts, workspaceRuntimeIndex, type WorkspaceRuntimeIndex, type WorkspaceSort } from '../../../utils/workspaceList'
 import type { CollectorObject, CollectorObservation, CollectorWorkspaceQuery, PointRow, ProviderDescriptor, RecordingSnapshot, WorkspaceRecordingTarget } from '../../../types/workspace'
 
 /** 轻量目录、单点编辑配置、有限运行索引和可视值流分别管理。 */
@@ -22,7 +23,10 @@ export function useWorkspaceData() {
   const historyPointId = ref(''), historyPaused = ref(false), historyRevision = ref(0), historyCache = createPointHistoryCache()
   const initializing = ref(true), loading = ref(false), pointLoading = ref(false), ordering = ref(false)
   const error = ref(''), paused = ref(false), valueError = ref('')
-  const search = ref(''), pointSearch = ref(''), pointState = ref(''), collectorState = ref('')
+  const search = shallowRef<ConditionFilterTerm[]>([]), pointSearch = shallowRef<ConditionFilterTerm[]>([])
+  const collectorMatch = computed(() => workspaceSearch(search.value))
+  const pointMatch = computed(() => workspaceSearch(pointSearch.value))
+  const pointState = ref(''), collectorState = ref('')
   const updateSearch = debounce(() => collector.value ? filterPoints() : filterCollectors(), 250)
   const pointSort = ref<WorkspaceSort>('newest'), collectorSort = ref<WorkspaceSort>('newest')
   const orderHeld = ref(false)
@@ -53,7 +57,7 @@ export function useWorkspaceData() {
     const rows=collector.value ? points.value : scopedCollectors.value
     const index=new Map(collector.value ? pointIndex.value : collectorIndex.value)
     for(const row of rows)if(row.runtime && !index.has(row.id))index.set(row.id,workspaceRuntimeIndex(row))
-    return workspaceStateCounts(rows,collector.value ? pointSearch.value : search.value,index)
+    return workspaceStateCounts(rows,collector.value ? pointMatch.value : collectorMatch.value,index)
   })
   let countSubscription:Subscription|undefined
   /** 打开筛选时只补一轮有限状态快照；可视区继续共用实时流，不订阅全部点位。 */
@@ -87,8 +91,8 @@ export function useWorkspaceData() {
   function setOrder(target:Ref<string[]>,ids:string[]) {
     if(ids.length !== target.value.length || ids.some((id,index)=>id !== target.value[index]))target.value=ids
   }
-  function applyPointOrder() { if(!orderHeld.value)setOrder(pointOrder,workspaceOrder(points.value,pointSort.value,pointSearch.value,pointState.value,pointIndex.value)) }
-  function applyCollectorOrder() { if(!orderHeld.value)setOrder(collectorOrder,workspaceOrder(scopedCollectors.value,collectorSort.value,search.value,collectorState.value,collectorIndex.value)) }
+  function applyPointOrder() { if(!orderHeld.value)setOrder(pointOrder,workspaceOrder(points.value,pointSort.value,pointMatch.value,pointState.value,pointIndex.value)) }
+  function applyCollectorOrder() { if(!orderHeld.value)setOrder(collectorOrder,workspaceOrder(scopedCollectors.value,collectorSort.value,collectorMatch.value,collectorState.value,collectorIndex.value)) }
   /** Statistic frames update scalar sort keys; high-frequency value frames never enter here. */
   function updateRuntimeOrder(updatedPoints:PointRow[] = []) {
     if(updatedPoints.length) {
@@ -379,7 +383,7 @@ export function useWorkspaceData() {
     pointTrial.reset()
     countSubscription?.unsubscribe()
     stopIndexRefresh();indexSubscription?.unsubscribe();ordering.value=false;observation.value=undefined;previousObservation=undefined;recordingTarget.value=undefined;recording.value=undefined
-    historyPointId.value='';collector.value=value;selectedChannelId.value=value ? '' : channelId;pointSearch.value='';pointState.value='';selectedPointId.value=''
+    historyPointId.value='';collector.value=value;selectedChannelId.value=value ? '' : channelId;pointSearch.value=[];pointState.value='';selectedPointId.value=''
     if(!value)filterCollectors()
     void loadPoints()
   }
@@ -394,7 +398,7 @@ export function useWorkspaceData() {
       collectors.value=collectors.value.map(item=>item.id === value.id ? merge(item) : item)
       if(collector.value?.id === value.id)collector.value=merge(collector.value)
     }
-    collectorOrder.value=workspaceOrder(scopedCollectors.value,collectorSort.value,search.value,collectorState.value,collectorIndex.value)
+    collectorOrder.value=workspaceOrder(scopedCollectors.value,collectorSort.value,collectorMatch.value,collectorState.value,collectorIndex.value)
   }
   /** Apply the saved row in place; only the selected point retains its full editing configuration. */
   function applyPoint(oldId:string, value:PointRow) {
@@ -439,5 +443,5 @@ export function useWorkspaceData() {
   onDeactivated(()=>{historyPointId.value='';historyCache.clear();updateSearch.cancel();pointTrial.reset();active=false;++pointGeneration;cancelPointDetails();unsubscribe();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();ordering.value=false})
   onActivated(()=>{if(!active){active=true;resume();void loadPointDetails()}})
   onBeforeUnmount(()=>{historyCache.clear();updateSearch.cancel();++generation;++pointGeneration;cancelPointDetails();unsubscribe();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();document.removeEventListener('visibilitychange',onVisibility)})
-  return {historyPointId,historyPaused,historyRevision,historyCache,trialState:pointTrial.state,stopTrial:pointTrial.stop,collectors,filteredCollectors,scopedCollectors,channels,providers,points,filteredPoints,unsavedPoints,observation,recording,recordingTarget,collector,channel,selectedChannelId,selectedPointId,selectedPoint,selectedLoading,selectedError,loadPointDetails,initializing,loading,pointLoading,ordering,orderHeld,indexTime,error,valueError,paused,total,pointTotal,search,pointSearch,pointState,collectorState,pointSort,collectorSort,stateCounts,loadStateCounts,initialize,loadCollectors,loadPoints,applyObject,applyPoint,removePointDraft,select,trial,filterPoints,filterCollectors,setVisiblePoints}
+  return {historyPointId,historyPaused,historyRevision,historyCache,trialState:pointTrial.state,stopTrial:pointTrial.stop,collectors,filteredCollectors,scopedCollectors,channels,providers,points,filteredPoints,unsavedPoints,observation,recording,recordingTarget,collector,channel,selectedChannelId,selectedPointId,selectedPoint,selectedLoading,selectedError,loadPointDetails,initializing,loading,pointLoading,ordering,orderHeld,indexTime,error,valueError,paused,total,pointTotal,search,pointSearch,collectorMatch,pointMatch,updateSearch,pointState,collectorState,pointSort,collectorSort,stateCounts,loadStateCounts,initialize,loadCollectors,loadPoints,applyObject,applyPoint,removePointDraft,select,trial,filterPoints,filterCollectors,setVisiblePoints}
 }

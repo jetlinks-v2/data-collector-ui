@@ -72,7 +72,7 @@ export function useCollectionWorkspace() {
   function confirmDiscard() {
     return new Promise<boolean>(resolve => Modal.confirm({ title: t('collectorWorkspace.leaveDraft'), okText: t('collectorWorkspace.leave'), cancelText: t('collectorWorkspace.continueEditing'), onOk: () => resolve(true), onCancel: () => resolve(false) }))
   }
-  const listPositions = new Map<string, { scroll: number; search: string; state: string; sort: typeof data.collectorSort.value }>()
+  const listPositions = new Map<string, { scroll: number; search: typeof data.search.value; state: string; sort: typeof data.collectorSort.value }>()
   const navigate = useWorkspaceRoute(data, applySelection, () => !batch.busy.value && confirmConfiguration())
   const returnChannel = computed(() => navigate.parentScope.value.scopeType === 'channel' ? data.channels.value.find(item => item.id === navigate.parentScope.value.scopeId) : undefined)
   function returnToList() { return select(undefined, data.collector.value ? returnChannel.value : undefined) }
