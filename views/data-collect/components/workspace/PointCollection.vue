@@ -8,11 +8,12 @@
         >
           <span v-if="selection.selecting" role="columnheader" />
           <span role="columnheader">{{ $t('collectorWorkspace.name') }}</span>
-          <span role="columnheader">{{ $t('collectorWorkspace.value') }}</span>
-          <span role="columnheader">{{ $t('Collector.data.400141-40') }}</span>
           <span role="columnheader" class="cw-table-status">{{ $t('collectorWorkspace.state') }}</span>
+          <span role="columnheader">{{ $t('PointWorkspace.realtimeValue') }}</span>
+          <span role="columnheader" class="cw-table-time">{{ $t('collectorWorkspace.updated') }}</span>
           <span role="columnheader">{{ $t('collectorMonitoring.scheduledInterval') }}</span>
           <span role="columnheader">{{ $t('collectorMonitoring.monitoring') }}</span>
+          <span role="columnheader" class="cw-table-actions">{{ $t('Collector.data.400141-40') }}</span>
         </div>
       </div>
       <VirtualScroll v-if="points.length" ref="scroll" class="cw-point-scroll" :data="rows" :item-height="rowHeight" :end-padding="endPadding" :style="{ height: height + 'px' }" @horizontal-scroll="onHorizontalScroll">
@@ -24,7 +25,7 @@
               </button><span class="cw-point-status"><RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span></div>
               <div class="cw-point-reading">
                 <PointValueDisplay
-                  preview-bytes
+                  preview-bytes="inline"
                   :point="point"
                   :empty-text="reading(point)"
                   :unit="unit(point)"
@@ -62,31 +63,28 @@
           <div v-else v-for="point in rowPoints" :key="point.id" :data-point-id="point.id" class="cw-virtual-table-row cw-virtual-point-row" role="row" :aria-rowindex="rowIndex" :class="{ selected: point.id === selected && !selection.selecting, 'cw-checked': selection.selecting && selection.keys.includes(point.id) }" @click="selection.selecting && $emit('select', point.id)">
             <span v-if="selection.selecting" role="cell" @click.stop><a-checkbox :checked="selection.keys.includes(point.id)" :disabled="selection.busy || point.id.startsWith('_new:')" :aria-label="$t('collectorList.selectPoint', {name:point.name})" @change="$emit('check', point.id)" /></span>
             <div role="cell"><button class="cw-point-select" :disabled="selection.selecting && point.id.startsWith('_new:')" :aria-pressed="selection.selecting ? selection.keys.includes(point.id) : undefined" :aria-current="!selection.selecting && point.id === selected ? 'true' : undefined" @click.stop="$emit('select', point.id)"><PointIdentity :point="point.id.startsWith('_new:') ? pointDraft(point.id) || point : point" /><span v-if="hasDraft(point.id) || point.id.startsWith('_new:')" class="cw-draft-pending">{{ $t('collectorWorkspace.unsaved') }}</span></button></div>
-            <div
-              role="cell"
-              class="cw-table-value"
-            >
+            <span role="cell" class="cw-point-status cw-table-status"><RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span>
+            <div role="cell" class="cw-table-value">
               <PointValueDisplay
-                preview-bytes
+                preview-bytes="detail"
                 :point="point"
                 :empty-text="reading(point)"
                 :unit="unit(point)"
               />
-              <time
-                v-if="timestamp(point)"
-                :title="$t('collectorWorkspace.updated')"
-              >
-                {{ timestamp(point) }}
-              </time>
+            </div>
+            <div role="cell" class="cw-table-time">
+              <time v-if="point.latest?.timestamp">{{ timestamp(point) }}</time>
+              <span v-else>—</span>
+            </div>
+            <div role="cell" class="cw-table-cadence">
+              <RuntimeDataFlow :object="point" point compact />
             </div>
             <div role="cell">
-              <slot
-                name="commands"
-                :point="point"
-              />
+              <RuntimeCardMetrics :object="point" kind="point" variant="values" />
             </div>
-            <span role="cell" class="cw-point-status cw-table-status"><RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span>
-            <div role="cell" class="cw-table-cadence"><RuntimeDataFlow :object="point" point compact /></div><div role="cell"><RuntimeCardMetrics :object="point" kind="point" variant="values" /></div>
+            <div role="cell" class="cw-table-actions">
+              <slot name="commands" :point="point" />
+            </div>
           </div>
         </template>
       </VirtualScroll>

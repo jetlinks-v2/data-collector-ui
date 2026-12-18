@@ -282,19 +282,23 @@
   .cw-virtual-table-head { overflow:hidden; color:var(--cw-sub); font-size:12px; background:var(--cw-table-head); }
   .cw-virtual-table-row {
     display: grid;
-    --cw-table-columns: minmax(176px, 1.35fr) minmax(252px, 1.25fr) minmax(212px, .85fr) 96px minmax(148px, .9fr) minmax(120px, .8fr);
+    --cw-table-columns: minmax(164px, 1.2fr) 56px minmax(170px, 1fr) 96px minmax(144px, .85fr) minmax(120px, .75fr) 176px;
     grid-template-columns: var(--cw-table-columns);
     align-items: center;
-    column-gap: 16px;
-    min-width: 1160px;
+    column-gap: 12px;
+    min-width: min-content;
     padding-inline: 16px;
     box-sizing: border-box;
   }
   .cw-table-selecting .cw-virtual-table-row { grid-template-columns: 16px var(--cw-table-columns); }
   .cw-virtual-table-head>.cw-virtual-table-row { height:36px; font-weight:500; }
-  .cw-table-status { text-align:center; justify-content:center; }
+  .cw-table-actions,.cw-table-status,.cw-table-time { text-align:center; justify-content:center; }
+  .cw-virtual-point-row .cw-table-time { color:var(--cw-sub); font-size:13px; font-variant-numeric:tabular-nums; }
+  .cw-table-value .cw-reading { display:block; font-size:15px; line-height:24px; }
+  .cw-table-value .cw-reading small { margin-inline-start:4px; }
+  .cw-table-value .cw-long-value .cw-value-trigger .cw-reading { font-size:14px; }
   .cw-table-status .cw-runtime-status { justify-content:center; }
-  .cw-virtual-point-row .cw-point-commands { gap:12px; }
+  .cw-table-actions .cw-point-commands { justify-content:center; flex-wrap:wrap; gap:0 10px; }
   .cw-virtual-point-row .cw-point-commands .ant-btn-link { padding-inline:0; }
   .cw-virtual-point-row .cw-runtime-values { display:flex; }
   .cw-virtual-point-row { height:64px; border-bottom:1px solid var(--cw-line); }
@@ -376,10 +380,6 @@
   .cw-point-identifiers>span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .cw-point-identifiers>span:last-child:not(:only-child) { flex:none; max-width:45%; }
   .cw-point-identifiers .anticon { margin-right:3px; }
-  .cw-table-value { min-width:0; }
-  .cw-table-value>.cw-value-display { width:100%; }
-  .cw-table-value .cw-reading { font-size:16px; line-height:24px; }
-  .cw-table-value>time { display:block; margin-top:2px; font-size:11px; line-height:14px; color:var(--cw-sub); font-variant-numeric:tabular-nums; }
   .cw-point-table .cw-runtime-indicators { flex-wrap:nowrap; padding:0; gap:6px; }
   .cw-point-table .cw-runtime-key-values { display:grid; gap:2px!important; }
   .cw-point-table .cw-data-flow { gap:2px; }

@@ -47,7 +47,7 @@
       @click.stop="previewBytes ? inspect('value') : toggle()"
     >
       <div
-        v-if="previewBytes"
+        v-if="previewBytes === 'inline'"
         class="cw-sample-bytes"
         @click.stop
       >
@@ -92,7 +92,7 @@ import { usePointValueView } from '../../hook/usePointValueView'
 import { useHoverPanel } from '../../hook/useHoverPanel'
 import { POINT_HISTORY } from '../../hook/context'
 
-const props = defineProps<{ point: PointRow; emptyText: string; unit?: string; previewBytes?: boolean }>()
+const props = defineProps<{ point: PointRow; emptyText: string; unit?: string; previewBytes?: 'inline' | 'detail' }>()
 const {t}=useI18n()
 const history=inject(POINT_HISTORY, undefined)
 const open=ref(false),mode=ref('value')
