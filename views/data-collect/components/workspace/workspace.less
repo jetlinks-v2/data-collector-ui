@@ -282,7 +282,8 @@
   .cw-virtual-table-head { overflow:hidden; color:var(--cw-sub); font-size:12px; background:var(--cw-table-head); }
   .cw-virtual-table-row {
     display: grid;
-    --cw-table-columns: minmax(164px, 1.2fr) 56px minmax(170px, 1fr) 96px minmax(144px, .85fr) minmax(120px, .75fr) 176px;
+    --cw-table-columns: minmax(156px, 1.3fr) minmax(48px, .55fr) minmax(124px, 1.1fr) minmax(136px, 1.05fr)
+      minmax(82px, .85fr) minmax(128px, 1.05fr) minmax(110px, .95fr) minmax(168px, 1.1fr);
     grid-template-columns: var(--cw-table-columns);
     align-items: center;
     column-gap: 12px;
@@ -292,22 +293,42 @@
   }
   .cw-table-selecting .cw-virtual-table-row { grid-template-columns: 16px var(--cw-table-columns); }
   .cw-virtual-table-head>.cw-virtual-table-row { height:36px; font-weight:500; }
-  .cw-table-actions,.cw-table-status,.cw-table-time { text-align:center; justify-content:center; }
-  .cw-virtual-point-row .cw-table-time { color:var(--cw-sub); font-size:13px; font-variant-numeric:tabular-nums; }
+  .cw-virtual-table-head [role=columnheader]:not(.cw-table-name) { text-align:center; }
+  .cw-table-status { justify-content:center; }
+  .cw-table-time { text-align:center; color:var(--cw-sub); font-size:13px; font-variant-numeric:tabular-nums; }
+  // 实时值和原始字节共用详情浮层，两个单元格沿用表头所在的网格列。
+  .cw-table-value.cw-value-display,.cw-table-value.cw-value-display .cw-value-anchor {
+    display:grid;
+    grid-column:span 2;
+    grid-template-columns:subgrid;
+    column-gap:normal;
+    width:100%;
+  }
+  .cw-table-value>.cw-metric-skeleton { text-align:center; }
+  .cw-table-value .cw-value-content,.cw-table-value .cw-sample-bytes {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    min-width:0;
+    gap:5px;
+  }
+  .cw-table-value .cw-sample-bytes { order:0; padding:0; border:0; }
+  .cw-table-value .cw-sample-bytes button { justify-content:center; width:100%; min-height:28px; white-space:nowrap; }
+  .cw-table-value .cw-sample-bytes b { overflow:hidden; text-overflow:ellipsis; }
   .cw-table-value .cw-reading { display:block; font-size:15px; line-height:24px; }
   .cw-table-value .cw-reading small { margin-inline-start:4px; }
-  .cw-table-value .cw-long-value .cw-value-trigger .cw-reading { font-size:14px; }
+  .cw-table-value.cw-long-value .cw-value-trigger .cw-reading { font-size:14px; }
   .cw-table-status .cw-runtime-status { justify-content:center; }
   .cw-table-actions .cw-point-commands { justify-content:center; flex-wrap:wrap; gap:0 10px; }
   .cw-virtual-point-row .cw-point-commands .ant-btn-link { padding-inline:0; }
-  .cw-virtual-point-row .cw-runtime-values { display:flex; }
+  .cw-virtual-point-row .cw-runtime-values { display:flex; justify-content:center; }
   .cw-virtual-point-row { height:64px; border-bottom:1px solid var(--cw-line); }
   .cw-virtual-point-row>* { min-width:0; }
   .cw-virtual-point-row.selected,.cw-virtual-point-row.cw-checked { background:var(--cw-soft); }
   .cw-virtual-point-row:hover { background:var(--cw-soft); }
   .cw-virtual-point-row .cw-runtime-key-values { display:grid; gap:2px!important; line-height:18px; }
   .cw-virtual-point-row .cw-runtime-indicators { flex-wrap:nowrap; padding:0; }
-  .cw-virtual-point-row .cw-data-flow { gap:2px; }
+  .cw-virtual-point-row .cw-data-flow { align-items:center; gap:2px; }
   // The interval column contains cadence only; other signals stay in status and monitoring.
   .cw-table-cadence .cw-cadence-inline { flex-direction:column; align-items:flex-start; gap:2px; line-height:18px; }
   .cw-table-cadence .cw-cadence-inline>span { flex-wrap:nowrap; white-space:nowrap; }

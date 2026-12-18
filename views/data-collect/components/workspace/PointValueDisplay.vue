@@ -1,6 +1,16 @@
 <template>
   <div class="cw-value-display" :class="{ 'cw-long-value': longValue }">
-  <a-skeleton-input v-if="!point.runtime && !point.latest && !point.id.startsWith('_new:')" active size="small" class="cw-metric-skeleton" :aria-label="$t('collectorWorkspace.loading')" />
+  <template v-if="!point.runtime && !point.latest && !point.id.startsWith('_new:')">
+    <a-skeleton-input
+      v-for="index in (previewBytes === 'column' ? 2 : 1)"
+      :key="index"
+      :role="previewBytes === 'column' ? 'cell' : undefined"
+      active
+      size="small"
+      class="cw-metric-skeleton"
+      :aria-label="$t('collectorWorkspace.loading')"
+    />
+  </template>
   <template v-else>
   <a-popover :open="open" :trigger="['hover', 'focus']" :mouse-enter-delay="0.15" :mouse-leave-delay="0.15" :placement="side === 'top' ? 'topLeft' : 'bottomLeft'" transition-name="" :auto-adjust-overflow="false" :arrow="true" :overlay-style="position" :destroy-tooltip-on-hide="true" overlay-class-name="cw-workspace-popover cw-point-value-overlay" @open-change="onVisibility">
     <template #content>
@@ -46,12 +56,22 @@
       :class="{ 'is-open': open }"
       @click.stop="previewBytes ? inspect('value') : toggle()"
     >
+      <div class="cw-value-content" :role="previewBytes === 'column' ? 'cell' : undefined">
+        <!-- Array previews and scalar values share the same hover target. -->
+        <PointValueStrip v-if="Array.isArray(value) && value.length" :key="booleanArray ? 'boolean' : 'value'" :value="value" :compact="booleanArray" />
+        <button type="button" class="cw-value-trigger" :class="{'is-empty':value == null}" :aria-label="$t('collectorValue.inspect')"  :aria-expanded="open">
+          <small v-if="Array.isArray(value)" class="cw-value-count">{{ $t('collectorValue.elements',{count:value.length}) }}</small>
+          <span v-else class="cw-reading" :title="value == null ? emptyText : format(value)">{{ value == null ? emptyText : format(value) }}<small v-if="value != null && unit">{{ unit }}</small></span>
+          <AIcon type="ExpandAltOutlined" class="cw-value-expand" />
+        </button>
+      </div>
       <div
-        v-if="previewBytes === 'inline'"
+        v-if="previewBytes"
         class="cw-sample-bytes"
+        :role="previewBytes === 'column' ? 'cell' : undefined"
         @click.stop
       >
-        <small class="cw-sample-label">{{ $t('collectorPointView.raw') }}</small>
+        <small v-if="previewBytes === 'inline'" class="cw-sample-label">{{ $t('collectorPointView.raw') }}</small>
         <button
           type="button"
           :id="`cw-bytes-${point.id}`"
@@ -67,13 +87,6 @@
           <AIcon :type="bytesExpanded ? 'UpOutlined' : 'DownOutlined'" />
         </button>
       </div>
-    <!-- Array previews and scalar values share the same hover target. -->
-    <PointValueStrip v-if="Array.isArray(value) && value.length" :key="booleanArray ? 'boolean' : 'value'" :value="value" :compact="booleanArray" />
-    <button type="button" class="cw-value-trigger" :class="{'is-empty':value == null}" :aria-label="$t('collectorValue.inspect')"  :aria-expanded="open">
-      <small v-if="Array.isArray(value)" class="cw-value-count">{{ $t('collectorValue.elements',{count:value.length}) }}</small>
-      <span v-else class="cw-reading" :title="value == null ? emptyText : format(value)">{{ value == null ? emptyText : format(value) }}<small v-if="value != null && unit">{{ unit }}</small></span>
-      <AIcon type="ExpandAltOutlined" class="cw-value-expand" />
-    </button>
     </div>
   </a-popover>
   </template>
@@ -92,7 +105,7 @@ import { usePointValueView } from '../../hook/usePointValueView'
 import { useHoverPanel } from '../../hook/useHoverPanel'
 import { POINT_HISTORY } from '../../hook/context'
 
-const props = defineProps<{ point: PointRow; emptyText: string; unit?: string; previewBytes?: 'inline' | 'detail' }>()
+const props = defineProps<{ point: PointRow; emptyText: string; unit?: string; previewBytes?: 'inline' | 'column' }>()
 const {t}=useI18n()
 const history=inject(POINT_HISTORY, undefined)
 const open=ref(false),mode=ref('value')
@@ -142,7 +155,9 @@ const format=(item:unknown)=>formatPointValue(item,t('collectorWorkspace.noData'
 .cw-value-anchor { display:inline-flex; align-items:center; gap:6px; min-width:0; width:fit-content; max-width:100%; border-radius:4px; cursor:pointer; }
 .cw-value-anchor:is(:hover,:focus-within,.is-open) { background:color-mix(in srgb,var(--primary-color) 6%,var(--bg-color-container)); box-shadow:0 0 0 3px color-mix(in srgb,var(--primary-color) 6%,var(--bg-color-container)); }
 .cw-value-display { display:flex; align-items:center; gap:6px; min-width:0; flex:1; }
+.cw-value-content { display:contents; }
 .cw-sample-bytes {
+  order: -1;
   flex: none;
   padding-inline-end: 8px;
   border-inline-end: 1px solid var(--cw-line);
