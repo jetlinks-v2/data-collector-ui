@@ -11,7 +11,7 @@
     <a-form ref="form" layout="vertical" :model="model">
       <div class="cw-editor-heading">
         <div class="cw-point-select cw-point-identity" :class="{ 'cw-content-fields': isNew }">
-          <PointIdentity :point="model">
+          <PointIdentity :point="resolved || model">
             <template #icon><EditorIconPicker v-model:value="model.icon"><button type="button" class="cw-icon-button cw-point-icon-edit" :aria-label="$t('collectorWorkspace.icon')"><span class="cw-point-icon-preview"><WorkspaceIcon :object="model" kind="point" :size="16" /></span><AIcon type="EditOutlined" class="cw-icon-edit-mark" aria-hidden="true" /></button></EditorIconPicker></template>
             <template #title>
               <a-form-item

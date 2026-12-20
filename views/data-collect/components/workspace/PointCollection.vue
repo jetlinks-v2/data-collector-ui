@@ -121,9 +121,7 @@ const width=ref(340),height=ref(400)
 const cards=computed(()=>props.view === 'cards' || props.inline)
 const editorReady=computed(()=>!!props.selected && (props.editor.ready === props.selected || !!props.editor.error))
 const { open:editorOpen, placement:editorPlacement, position:editorPosition, anchorStyle:editorAnchorStyle, target:editorTarget, popupContainer, update:updateEditor }=usePointEditorOverlay({root,selected:toRef(props,'selected'),width,cards,ready:editorReady})
-useEditorDismiss({ active: computed(() => !!props.selected), panel: editorTarget, anchor: () => Array.from(root.value?.querySelectorAll<HTMLElement>('[data-point-id]') || []).find(element => element.dataset.pointId === props.selected), dismiss: restoreFocus => {
-  if (restoreFocus || !props.selected?.startsWith('_new:')) emit('closeEditor', restoreFocus)
-} })
+useEditorDismiss({ active: computed(() => !!props.selected), panel: editorTarget, anchor: () => Array.from(root.value?.querySelectorAll<HTMLElement>('[data-point-id]') || []).find(element => element.dataset.pointId === props.selected), dismiss: restoreFocus => emit('closeEditor', restoreFocus) })
 watch(editorTarget,target=>emit('editorTarget',target),{flush:'post'})
 const onHorizontalScroll=(left:number)=>{if(header.value)header.value.scrollLeft=left}
 const columnCount=computed(()=>cards.value && !props.inline ? Math.max(1,Math.floor((width.value+12)/352)) : 1)

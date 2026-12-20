@@ -1,7 +1,7 @@
 <template>
   <section class="cw-setup">
     <header class="cw-head">
-      <div class="cw-row cw-setup-title"><button class="cw-icon-button cw-nav-trigger" :aria-label="$t('collectorWorkspace.navigation')" @click="$emit('navigation')"><WorkspaceIcon name="menu" :size="21" /></button><WorkspaceIcon class="cw-heading-icon" :object="initialCollector" :size="25" /><a-input v-model:value="collectorName" :bordered="false" :maxlength="64" class="cw-title-input" :aria-label="$t('collectorWorkspace.name')" /><span class="cw-badge gray">{{ $t('collectorWorkspace.unsaved') }}</span></div>
+      <div class="cw-row cw-setup-title"><button class="cw-icon-button cw-nav-trigger" :aria-label="$t('collectorWorkspace.navigation')" @click="$emit('navigation')"><WorkspaceIcon name="menu" :size="21" /></button><WorkspaceIcon class="cw-heading-icon" :object="initialCollector" :size="25" /><h1>{{ $t('collectorWorkspace.newCollection') }}</h1><span class="cw-badge gray">{{ $t('collectorWorkspace.unsaved') }}</span></div>
       <a-button type="text" :disabled="saving" @click="$emit('cancel')"><AIcon type="ArrowLeftOutlined" />{{ $t('collectorWorkspace.selectPlugin') }}</a-button>
     </header>
     <section class="cw-connection-editor" :aria-label="$t('collectorWorkspace.channelAndCollector')">
@@ -15,7 +15,7 @@
               <AIcon :type="expanded ? 'UpOutlined' : 'DownOutlined'" />
             </a-button>
           </div>
-          <div class="cw-setup-channel-row">
+          <div class="cw-setup-name-row">
             <span class="cw-muted">{{ $t('Channel.index.290640-3') }}</span>
             <a-auto-complete
               class="cw-setup-channel-control"
@@ -43,9 +43,21 @@
             <ObjectConfiguration ref="channelForm" kind="channel" :value="initialChannel" :channels="channels" :providers="[provider]" form-only />
           </fieldset>
         </div>
-        <div v-show="expanded" class="cw-setup-device">
+        <div class="cw-setup-device">
           <div class="cw-section-heading"><h2><AIcon type="SettingOutlined" />{{ $t('collectorWorkspace.collectorSettings') }}</h2></div>
-          <ObjectConfiguration ref="collectorForm" kind="collector" :value="initialCollector" :channels="channels" :providers="[provider]" :connection="connection" form-only />
+          <div class="cw-setup-name-row">
+            <span class="cw-muted">{{ $t('Save.index.4001415-4') }}</span>
+            <a-input
+              v-model:value="collectorName"
+              :disabled="saving"
+              :maxlength="64"
+              :aria-label="$t('Save.index.4001415-4')"
+              :placeholder="$t('Save.index.4001415-5')"
+            />
+          </div>
+          <div v-show="expanded">
+            <ObjectConfiguration ref="collectorForm" kind="collector" :value="initialCollector" :channels="channels" :providers="[provider]" :connection="connection" form-only />
+          </div>
         </div>
       </div>
       <a-alert v-if="expanded && error" type="error" :message="error" show-icon />

@@ -12,6 +12,8 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
   const { t } = useI18n()
   function editable(value: PointRow): CollectorObject {
     const result = cloneDeep(value)
+    // 展示地址由协议解析，保存后以目录回查结果为准，避免下次改名时带回旧地址。
+    delete result.address
     delete result.latest
     delete result.runtime
     delete result.monitoring
@@ -40,9 +42,9 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
   const currentDrafts = computed(() => {
     const id = collector.value?.id
     if (!id) return []
-    const items = [...drafts.values()].map(draft => draft.model).filter(item => item.collectorId === id)
-    if ((dirty.value || saving.value) && model.value?.collectorId === id) items.unshift(model.value)
-    return items
+    const items = [...drafts.values()].filter(draft => draft.model.collectorId === id)
+    if ((dirty.value || saving.value) && active.value?.model.collectorId === id) items.unshift(active.value)
+    return items.map(({ model, baseline }) => ({ id: model.id, name: model.name || baseline.name, pointKey: model.pointKey }))
   })
   const hasCurrentChanges = computed(() => currentDrafts.value.length > 0)
   watch([() => point.value?.id, () => stateValue(point.value?.state)], () => {

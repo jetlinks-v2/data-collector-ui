@@ -131,6 +131,20 @@ test('save completion carries the edited row for count-only updates and the serv
   } finally {state.close()}
 })
 
+test('清空已有名称保留原名用于定位，后续保存不带目录展示地址', async () => {
+  const state = environment()
+  try {
+    state.point.value = { ...state.point.value, id:'meter', address:'30001' }
+    await vue.nextTick()
+    state.draft.model.value.name = ''
+    assert.equal(state.draft.currentDrafts.value[0].name, 'Point a')
+    assert.equal(state.draft.model.value.name, '')
+    state.draft.model.value.name = 'Meter'
+    await state.draft.apply(async () => {})
+    assert.equal('address' in state.calls[0].payload, false)
+  } finally { state.close() }
+})
+
 test('revisiting a cached draft and reverting its values releases the batch lock', async () => {
   const state = environment()
   try {

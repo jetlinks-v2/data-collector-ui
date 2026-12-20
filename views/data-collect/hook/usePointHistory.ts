@@ -48,7 +48,14 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   const chart = computed(() => pointHistoryChart(samples.value.slice(-chartLimit), dataType.value, indices.value, t('collectorWorkspace.noData')))
   const chartConfiguration = computed(() => ({
     ...chart.value.option,
-    xAxis: { ...chart.value.option.xAxis, splitNumber: preview.value ? 3 : 6, axisLabel: { hideOverlap: true } },
+    xAxis: {
+      ...chart.value.option.xAxis,
+      splitNumber: preview.value ? 3 : 6,
+      axisLabel: {
+        hideOverlap: true,
+        formatter: { hour: '{HH}:{mm}:{ss}', minute: '{HH}:{mm}:{ss}', second: '{HH}:{mm}:{ss}', millisecond: '{HH}:{mm}:{ss}.{SSS}' },
+      },
+    },
     dataZoom: chart.value.option.dataZoom.map(zoom => ({ ...zoom, ...(source.value === 'stored' ? { startValue: selectedRange.value?.[0] ?? extent.value?.[0], endValue: selectedRange.value?.[1] ?? extent.value?.[1], rangeMode: ['value', 'value'] } : {}) })), toolbox: { show: !preview.value, right: 8, feature: { dataZoom: { yAxisIndex: 'none', title: { zoom: t('collectorHistory.selectRange'), back: t('collectorHistory.resetRange') } } } } }))
   const chartOption = shallowRef(chartConfiguration.value), chartData = computed(() => ({ ...chart.value.data, xAxis: { id: 'time', min: source.value === 'stored' ? extent.value?.[0] : undefined, max: source.value === 'stored' ? extent.value?.[1] : undefined } }))
   watch(chartConfiguration, value => { if (!isEqual(chartOption.value, value)) chartOption.value = value })

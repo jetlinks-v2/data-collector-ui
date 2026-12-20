@@ -478,6 +478,8 @@
     "refreshHint": "重新取得設定和最新狀態",
     "expandHint": "在左側固定顯示物件導覽"
   },
+  "Save.index.4001415-4": "採集器名稱",
+  "Save.index.4001415-5": "請輸入採集器名稱",
   "Channel.index.290640-3": "通道名稱",
   "Save.index.290643-3": "請輸入通道名稱",
   "collectorWorkspace": {

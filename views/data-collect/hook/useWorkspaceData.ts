@@ -3,7 +3,7 @@ import type { ConditionFilterTerm } from '@jetlinks-web-core/components/Conditio
 import { useI18n } from 'vue-i18n'
 import { debounce, throttle } from 'lodash-es'
 import { concatWith, retry, Subscription, throwError, timer, type Observable } from 'rxjs'
-import { listWorkspaceChannels, listWorkspaceCollectors, listWorkspacePoints, listWorkspaceProviders, loadWorkspacePoint, observeCollectionWorkspace, queryWorkspaceIndex } from '../../../api/data-collect/workspace'
+import { connectWorkspace, listWorkspaceChannels, listWorkspaceCollectors, listWorkspacePoints, listWorkspaceProviders, loadWorkspacePoint, observeCollectionWorkspace, queryWorkspaceIndex } from '../../../api/data-collect/workspace'
 import { monitoredObjects } from '../../../utils/runtimeMonitoring'
 import { applyObservedValues, observedPoints } from '../../../utils/workspaceObservation'
 import { usePointTrial } from './usePointTrial'
@@ -46,7 +46,7 @@ export function useWorkspaceData() {
   }
   const filteredPoints = computed(() => orderedRows(points.value, pointOrder.value))
   const filteredCollectors = computed(() => orderedRows(scopedCollectors.value, collectorOrder.value))
-  const total = computed(() => filteredCollectors.value.length), pointTotal = computed(() => filteredPoints.value.length)
+  const total = computed(() => filteredCollectors.value.length), pointTotal = computed(() => filteredPoints.value.filter(point => !point.id.startsWith('_new:')).length)
   const pointIndex = shallowRef(new Map<string,WorkspaceRuntimeIndex>()), collectorIndex = shallowRef(new Map<string,WorkspaceRuntimeIndex>())
   function acceptIndex(target:Ref<Map<string,WorkspaceRuntimeIndex>>,index:Map<string,WorkspaceRuntimeIndex>,baseline:Map<string,WorkspaceRuntimeIndex>) {
     // A stream frame arriving during the finite query owns the newer state for that row.
@@ -133,7 +133,14 @@ export function useWorkspaceData() {
       if(configurationRequest === request){configurationRequest=undefined;selectedLoading.value=false}
     }
   }
-  const describe = (cause:unknown) => cause instanceof Error ? cause.message : String(cause)
+  function describe(cause: unknown) {
+    if (typeof cause === 'string') return cause
+    if (cause && typeof cause === 'object') {
+      if ('message' in cause && typeof cause.message === 'string' && cause.message) return cause.message
+      if ('status' in cause && typeof cause.status === 'number') return `HTTP ${cause.status}`
+    }
+    return t('collectorWorkspace.loadFailed')
+  }
   const failures=new Map<string,string>()
   function feedback(key:string,cause?:unknown) {
     if(cause == null)failures.delete(key);else failures.set(key,describe(cause))
@@ -423,19 +430,20 @@ export function useWorkspaceData() {
     setOrder(pointOrder,pointOrder.value.map(id=>id === oldId ? value.id : id))
     if (!sourceChanged) return
     // 地址由协议插件解析。修改数据源后只取当前点位的目录信息，保留可视点位的观测订阅。
-    const row = pointsById.value.get(value.id)
-    if (!row) return
+    const revision = pointGeneration
     try {
       const response = await listWorkspacePoints({
         terms: [{ column: 'collectorId', value: value.collectorId }, { column: 'id', value: value.id }]
       })
-      if (pointsById.value.get(value.id) !== row) return
+      // 实时快照会替换行对象。目录未切换时将结果写入当前行，保留新收到的运行数据。
+      const row = pointsById.value.get(value.id)
+      if (revision !== pointGeneration || !row) return
       const updated = response.result?.find(item => item.id === value.id)
       if (!response.success || !updated) throw new Error(t('collectorWorkspace.loadFailed'))
       row.address = updated.address
       if (!orderHeld.value) applyPointOrder()
     } catch (cause) {
-      if (pointsById.value.get(value.id) === row) error.value = describe(cause)
+      if (revision === pointGeneration) error.value = describe(cause)
     }
   }
   function addPointDraft(point: PointRow) {
@@ -458,6 +466,14 @@ export function useWorkspaceData() {
     if (!current || pointTrial.singles.size) return Promise.resolve(undefined)
     return pointTrial.run(current.id, selectedIds || visibleIds)
   }
+  function retryObservation() {
+    if (!active || paused.value || document.hidden || !failures.size) return
+    // 手动重试只恢复失败的订阅，保留正常流、可视点位和当前诊断目标。
+    connectWorkspace()
+    if (failures.has('monitoring')) subscribeMonitoring()
+    if (failures.has('points')) subscribe()
+    if (failures.has('recording')) subscribeRecording()
+  }
   function resume() { subscribeMonitoring();subscribe();subscribeRecording();scheduleIndexRefresh() }
   const onVisibility=()=>{if(document.hidden){unsubscribe();stopIndexRefresh()}else resume()}
   document.addEventListener('visibilitychange',onVisibility)
@@ -472,5 +488,5 @@ export function useWorkspaceData() {
   onDeactivated(()=>{historyPointId.value='';historyCache.clear();updateSearch.cancel();pointTrial.reset();active=false;++pointGeneration;cancelPointDetails();unsubscribe();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();ordering.value=false})
   onActivated(()=>{if(!active){active=true;resume();void loadPointDetails()}})
   onBeforeUnmount(()=>{historyCache.clear();updateSearch.cancel();++generation;++pointGeneration;cancelPointDetails();unsubscribe();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();document.removeEventListener('visibilitychange',onVisibility)})
-  return {historyPointId,historyPaused,historyRevision,historyCache,pointTrial,trialState:pointTrial.state,stopTrial:pointTrial.stop,collectors,filteredCollectors,scopedCollectors,channels,providers,points,filteredPoints,unsavedPoints,observation,recording,recordingTarget,collector,channel,selectedChannelId,selectedPointId,selectedPoint,selectedLoading,selectedError,loadPointDetails,initializing,loading,pointLoading,ordering,orderHeld,indexTime,error,valueError,paused,total,pointTotal,search,pointSearch,collectorMatch,pointMatch,updateSearch,pointState,collectorState,pointSort,collectorSort,stateCounts,loadStateCounts,initialize,loadCollectors,loadPoints,applyObject,applyPoint,addPointDraft,removePointDraft,select,trial,filterPoints,filterCollectors,setVisiblePoints}
+  return {historyPointId,historyPaused,historyRevision,historyCache,pointTrial,trialState:pointTrial.state,stopTrial:pointTrial.stop,collectors,filteredCollectors,scopedCollectors,channels,providers,points,filteredPoints,unsavedPoints,observation,recording,recordingTarget,collector,channel,selectedChannelId,selectedPointId,selectedPoint,selectedLoading,selectedError,loadPointDetails,initializing,loading,pointLoading,ordering,orderHeld,indexTime,error,valueError,retryObservation,paused,total,pointTotal,search,pointSearch,collectorMatch,pointMatch,updateSearch,pointState,collectorState,pointSort,collectorSort,stateCounts,loadStateCounts,initialize,loadCollectors,loadPoints,applyObject,applyPoint,addPointDraft,removePointDraft,select,trial,filterPoints,filterCollectors,setVisiblePoints}
 }

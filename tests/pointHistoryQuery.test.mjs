@@ -42,6 +42,23 @@ const point=id=>({id,name:id,collectorId:'collector',configuration:{},provider:'
 const full=(id,type='long',features=['storageData'])=>({success:true,result:[{...point(id),features,metadata:{dataType:{id:type}}}]})
 const result=value=>({success:true,result:{total:1,data:[{id:'record',timestamp:1000,value}]}})
 
+test('3 秒间隔跨分钟显示秒级刻度，图表和明细保持相同采集时间', async () => {
+  const f = fixture(), h = f.history
+  try {
+    const opening = h.show(point('p'))
+    f.details[0].resolve(full('p'))
+    await opening
+    await settle()
+    const time = new Date(2026, 11, 18, 21, 59, 57).getTime()
+    const data = [3000, 0].map(offset => ({ id:String(offset), timestamp:time + offset, value:5 }))
+    f.queries[0].resolve({ success:true, result:{ total:2, data } })
+    await settle()
+    assert.deepEqual(h.chartData.value.series[0].data.map(row => row.value[0]), [time, time + 3000])
+    assert.deepEqual(h.tableRows.value.map(row => h.formatClock(row.timestamp)), ['22:00:00.000', '21:59:57.000'])
+    assert.equal(h.chartOption.value.xAxis.axisLabel.formatter.hour, '{HH}:{mm}:{ss}')
+  } finally { f.close() }
+})
+
 test('hover opens trends without a drawer and expansion retains the same query and recording session',async()=>{
   const f=fixture(),h=f.history,trigger={id:'trigger'},other={id:'other'}
   try {
