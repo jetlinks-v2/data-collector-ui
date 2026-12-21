@@ -9,18 +9,30 @@ import type { FormulaDraft } from '../../../utils/processingDraft'
 export function useProcessingFormula(key:'converter'|'outlier'|'deadband', getValue:()=>any, setValue:(value:any)=>void, getSchema:()=>Record<string,unknown>, getDraft:()=>FormulaDraft, field:'expression'|'writeExpression'='expression') {
   const { t } = useI18n()
   const catalog = useExpressionFunctions(getCollectorExpressionFunctions)
-  const modeKey=field === 'writeExpression' ? 'writeEditorMode' : 'editorMode'
-  const value = computed(()=>field === 'writeExpression' ? getValue()?.configuration?.writeExpression || expression(currentValue) : readProcessingExpression(key,getValue()))
+  const isWrite = field === 'writeExpression'
+  const modeKey = isWrite ? 'writeEditorMode' : 'editorMode'
+  const value = computed(()=>isWrite ? getValue()?.configuration?.writeExpression || expression(currentValue) : readProcessingExpression(key,getValue()))
   const draftRef=<K extends keyof FormulaDraft>(key:K)=>computed({get:()=>getDraft()[key],set:(value:FormulaDraft[K])=>{getDraft()[key]=value}})
   const editing=draftRef('editing'),invalid=draftRef('invalid'),pending=draftRef('pending'),typeError=draftRef('typeError'),stepDraft=draftRef('stepDraft')
   const steps=computed(()=>stepDraft.value || (value.value && readArithmeticSteps(value.value,currentValue)))
   const canSimplify=computed(()=>key === 'converter' && getValue()?.provider === 'expression' && normalizeExpressionType(getSchema().type) === 'number' && !!steps.value)
   const simple=computed(()=>canSimplify.value && getValue()?.configuration?.[modeKey] !== 'formula')
-  const labels=computed(()=>({value:t('collectorProcessing.conditionColumn0'),valueHint:t('collectorProcessing.conditionColumnHint0'),operator:t('collectorProcessing.operator'),constant:t('collectorProcessing.constant'),operators:([
-    {value:'add',symbol:'＋',icon:'PlusOutlined'},{value:'subtract',symbol:'−',icon:'MinusOutlined'},{value:'multiply',symbol:'×',icon:'CloseOutlined'},{value:'divide',symbol:'÷',icon:'PercentageOutlined'},
-  ] as const).map(item=>({...item,label:t('collectorProcessing.'+item.value),description:t('collectorProcessing.'+item.value+'Hint')}))}))
+  const labels = computed(() => ({
+    value: t(isWrite ? 'collectorProcessing.writeValue' : 'collectorProcessing.conditionColumn0'),
+    valueHint: t(isWrite ? 'collectorProcessing.writeValueHint' : 'collectorProcessing.conditionColumnHint0'),
+    operator: t('collectorProcessing.operator'),
+    constant: t('collectorProcessing.constant'),
+    operators: ([
+      { value: 'add', symbol: '+', icon: 'PlusOutlined' },
+      { value: 'subtract', symbol: '−', icon: 'MinusOutlined' },
+      { value: 'multiply', symbol: '×', icon: 'CloseOutlined' },
+      { value: 'divide', symbol: '÷', icon: 'PercentageOutlined' },
+    ] as const).map(item => ({
+      ...item, label: t('collectorProcessing.' + item.value), description: t('collectorProcessing.' + item.value + 'Hint')
+    }))
+  }))
   const context = computed<ExpressionEditorContext>(()=>({
-    references:[{ id:'currentValue',path:[],label:t('collectorProcessing.conditionColumn0'),icon:'NumberOutlined',description:t('collectorProcessing.conditionColumnHint0'),schema:getSchema() },
+    references:[{ id:'currentValue',path:[],label:labels.value.value,icon:'NumberOutlined',description:labels.value.valueHint,schema:getSchema() },
       ...(key === 'deadband' ? [{ id:'lastValue',path:[],label:t('collectorProcessing.previousValue'),icon:'HistoryOutlined',description:t('collectorProcessing.previousValueHint'),schema:getSchema() }] : [])],
     // 输入类型通过 schema 交给公共组件，它按当前选区的参数/返回类型控制候选。
     functions:catalog.functions.value,
