@@ -447,7 +447,7 @@ test('the actual point editor translates a saved subscription absent from candid
 test('点位编辑失焦、选择完成、确认公式时才触发保存，新增和无更新权限保留输入', async () => {
   const stub = { __esModule:true, default:passthrough }
   const point = vue.ref({
-    id:'existing', name:'Meter', pointKey:'meter', provider:'test', configuration:{}, accessModes:['read'],
+    id:'existing', name:'Meter', pointKey:'meter', provider:'test', address:'30001', configuration:{}, accessModes:['read'],
     managedConfiguration:{deadband:{enabled:true,provider:'expression',configuration:{
       expression:{version:1,root:{type:'literal',valueType:'boolean',value:true}}
     }}}
@@ -489,7 +489,7 @@ test('点位编辑失焦、选择完成、确认公式时才触发保存，新�
     draft=usePointDraft(point,collector,async()=>{})
     model=draft.model.value
     return ()=>vue.h(Editor,{
-      model, collector:collector.value, dirty:draft.dirty.value, saving:draft.saving.value,
+      model, resolved:point.value, collector:collector.value, dirty:draft.dirty.value, saving:draft.saving.value,
       error:draft.error.value, onApply:validate=>{pending=draft.apply(validate)}
     })
   }},{'a-input':require('ant-design-vue/lib/input').default,'a-popover':passthrough,'a-spin':passthrough,
@@ -497,6 +497,11 @@ test('点位编辑失焦、选择完成、确认公式时才触发保存，新�
     'a-alert':passthrough,'a-skeleton':passthrough,'j-permission-button':passthrough})
   try {
     await settle()
+    assert.equal(saves.length,0)
+    assert.ok(page.container.querySelector('.cw-point-identifiers').textContent.includes('30001'))
+    point.value.address='10001'
+    await settle()
+    assert.ok(page.container.querySelector('.cw-point-identifiers').textContent.includes('10001'))
     assert.equal(saves.length,0)
     const condition={version:1,root:{type:'binary',operator:'gt',
       left:{type:'reference',id:'currentValue',path:[]},right:{type:'literal',valueType:'int',value:2}}}
@@ -569,6 +574,49 @@ test('the real diagnostic trigger names its action and retains hover, pinned and
     mouse(document.body,'pointerdown');await settle();assert.equal(open.value,false)
     assert.deepEqual(visibility,[true,false,true,false])
   }finally{page.close()}
+})
+
+test('新建采集时两处名称分别编辑，选择复用通道后不重命名已有通道', async () => {
+  const savedChannels=[], savedCollectors=[]
+  const load=loader({
+    './WorkspaceIcon.vue':{__esModule:true,default:passthrough},
+    './ObjectConfiguration.vue':{__esModule:true,default:{props:['value'],setup(props,{expose}) {
+      expose({model:vue.reactive({...props.value}),validate:async()=>{},dirty:false})
+      return ()=>null
+    }}},
+    './useObjectConfiguration':{collectorPayload:model=>model},
+    '../../../api/data-collect/channel':{save:async value=>{savedChannels.push(value);return {success:true,result:{id:'new'}}}},
+    '../../../api/data-collect/collector':{save:async value=>{savedCollectors.push(value);return {success:true,result:{id:'collector'}}}},
+  })
+  const Setup=load('views/data-collect/components/workspace/CollectionSetup.vue').default
+  const channels=[{id:'old',provider:'test',name:'Original'}]
+  const Auto={props:['value'],emits:['search','select'],setup(props,{emit}) {
+    return ()=>vue.h('input',{value:props.value,onInput:e=>emit('search',e.target.value),onChange:()=>emit('select','old')})
+  }}
+  const page=mount({render:()=>vue.h(Setup,{provider:{id:'test',name:'Test'},channels})},{
+    'a-auto-complete':Auto,'a-input':require('ant-design-vue/lib/input').default,
+    'j-permission-button':require('ant-design-vue/lib/button').default,
+  })
+  try {
+    await settle()
+    const [channel,collector]=page.container.querySelectorAll('.cw-setup-name-row input')
+    assert.equal(channel.value,'Test 通道')
+    assert.equal(collector.value,'Test')
+    channel.value='Custom';channel.dispatchEvent(new dom.window.Event('input'))
+    collector.value='Meter';collector.dispatchEvent(new dom.window.Event('input',{bubbles:true}))
+    await settle()
+    assert.equal(collector.value,'Meter')
+    assert.equal(channel.value,'Custom')
+    channel.dispatchEvent(new dom.window.Event('change'))
+    await settle()
+    assert.equal(channel.value,'Original')
+    mouse(page.container.querySelector('.cw-connection-actions button'),'click')
+    await settle()
+    assert.equal(savedChannels.length,0)
+    assert.equal(savedCollectors[0].channelId,'old')
+    assert.equal(savedCollectors[0].name,'Meter')
+    assert.equal(channels[0].name,'Original')
+  } finally {page.close()}
 })
 
 test('the actual workspace heading keeps the same plugin tools and adapter while entering and leaving batch editing',async()=>{

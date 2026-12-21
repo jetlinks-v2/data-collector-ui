@@ -31,6 +31,9 @@
             <template #overlay><a-menu @click="changeConversionMode(String($event.key))"><a-menu-item v-for="option in conversionModes" :key="option.value" :disabled="option.disabled"><span class="collector-config-option"><AIcon :type="option.icon" class="collector-config-option-icon" /><span class="collector-config-option-copy"><span>{{ option.label }}</span><small>{{ option.description }}</small></span></span></a-menu-item></a-menu></template>
           </a-dropdown>
         </template>
+        <span v-if="rule.key === 'converter' && managed.converter.provider === 'expression' && writable" class="cw-muted">
+          {{ $t('collectorProcessing.readFormula') }}
+        </span>
         <template v-if="rule.key === 'outlier' && managed.outlier.provider === 'range'">
           <span class="cw-processing-phrase"><a-input-number v-model:value="managed.outlier.configuration.min" string-mode :controls="false" size="small" :aria-label="$t('collectorProcessing.min')" />{{ managed.outlier.configuration.action ? '～' : '＜' }}<template v-if="!managed.outlier.configuration.action">{{ $t('collectorWorkspace.value') }} ＜</template><a-input-number v-model:value="managed.outlier.configuration.max" string-mode :controls="false" size="small" :aria-label="$t('collectorProcessing.max')" /></span>
         </template>

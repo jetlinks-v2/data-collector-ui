@@ -59,6 +59,8 @@ export const observeRuntime = (kind: EntityKind, id: string, interval = 2000) =>
 export const monitorCollectors = (ids:string[],interval=2000,channelIds:string[]=[],metrics:string[]|null=null) =>
   createRuntimeNdJson().post<CollectorMonitoringSnapshot>('/data-collect/collector/_monitor',{ids,channelIds,interval,metrics})
 let workspaceSubscriptionId=0
+export const connectWorkspace = () => wsClient.connect()
+
 /** 页面复用平台 WebSocket；保留 NDJSON 供独立调用，两者使用同一帧契约。 */
 export const observeCollectionWorkspace=(query:CollectorWorkspaceQuery,transport:'websocket'|'ndjson'='websocket')=>transport === 'ndjson'
   ? createRuntimeNdJson(undefined,{deserializer:parseJsonWithPrecision}).post<CollectorWorkspaceFrame>('/data-collect/collector/_workspace',query)

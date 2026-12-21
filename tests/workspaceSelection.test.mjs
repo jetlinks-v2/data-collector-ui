@@ -16,7 +16,8 @@ function load(name, mocks) {
 const translations = { useI18n: () => ({ t: key => key }) }
 
 test('selection is explicit, stable across telemetry, scoped to filtered points and cleared on exit', async () => {
-  const { batchTargets, pointBatchQuery, savedPointIds } = await import('../utils/workspaceList.ts')
+  const workspace = load('../../../types/workspace', {})
+  const { batchTargets, pointBatchQuery, savedPointIds } = load('../../../utils/workspaceList', { '../types/workspace': workspace })
   const calls = []
   const { useWorkspaceActions } = load('useWorkspaceActions', {
     'vue-i18n': translations,
@@ -57,13 +58,17 @@ test('selection is explicit, stable across telemetry, scoped to filtered points 
 
 test('point clicks browse normally and select in batch mode without opening or replacing the editor', async () => {
   const selecting = vue.ref(false), toggled = []
-  const batch = { busy: vue.ref(false), state: vue.computed(() => ({ selecting: selecting.value })), start: () => { selecting.value = true }, toggle: id => toggled.push(id) }
-  const data = { orderHeld: vue.ref(false), collector: vue.ref(), points: vue.ref([]), selectedPointId: vue.ref(''), selectedPoint: vue.ref(), paused: vue.ref(false), observation: vue.ref() }
+  const batch = { busy: vue.ref(false), state: vue.computed(() => ({ selecting: selecting.value })), start: () => { selecting.value = true }, clear: () => { selecting.value = false }, toggle: id => toggled.push(id) }
+  const data = { pointLoading:vue.ref(false), addPointDraft:point => { data.points.value.push(point); data.selectedPointId.value = point.id },
+    removePointDraft:id => { data.points.value = data.points.value.filter(row => row.id !== id) },
+    orderHeld: vue.ref(false), collector: vue.ref(), points: vue.ref([]), selectedPointId: vue.ref(''), selectedPoint: vue.ref(), paused: vue.ref(false), observation: vue.ref() }
   const lifecycle = { ...vue, provide() {}, onMounted() {}, onBeforeUnmount() {} }
   const { useCollectionWorkspace } = load('useCollectionWorkspace', {
     vue: lifecycle, 'vue-i18n': translations, 'vue-router': { onBeforeRouteLeave() {} }, 'ant-design-vue': { Modal: {} },
     './useWorkspaceData': { useWorkspaceData: () => data }, './useWorkspaceRuntime': { useWorkspaceRuntime: () => ({ close() {} }) },
-    './usePointDraft': { usePointDraft: () => ({ hasChanges: vue.ref(false), saving: vue.ref(false), model: vue.ref(), dirty: vue.ref(false) }) }, './useWorkspaceActions': { useWorkspaceActions: () => batch }, '../data': {},
+    './usePointDraft': { usePointDraft: () => ({ hasChanges: vue.ref(false), saving: vue.ref(false), model: vue.ref(), dirty: vue.ref(false),
+      add() { this.model.value = {id:'_new:test'}; return this.model.value }
+    }) }, './useWorkspaceActions': { useWorkspaceActions: () => batch }, '../data': {},
     './useWorkspaceRoute': { useWorkspaceRoute: (_data, apply, canSelect) => ({ parentScope:vue.ref({scopeType:'all',scopeId:''}), select:async (...args) => { if (await canSelect()) apply(...args) } }) },
   })
   const previous = globalThis.window
@@ -85,6 +90,21 @@ test('point clicks browse normally and select in batch mode without opening or r
     assert.equal(data.selectedPointId.value, 'a', 'batch selection leaves the detail model intact')
     batch.busy.value = true; workspace.selectPoint('c')
     assert.deepEqual(toggled, ['b'], 'executing actions cannot change selection')
+    workspace.addPoint()
+    assert.equal(data.points.value.length, 0)
+    assert.equal(selecting.value, true)
+    batch.busy.value = false
+    workspace.addPoint()
+    assert.equal(selecting.value, false)
+    assert.equal(workspace.editingId.value, '_new:test')
+    assert.equal(data.points.value.length, 1)
+    workspace.closePoint(false)
+    assert.equal(data.points.value.length, 0)
+    workspace.addPoint()
+    workspace.draft.dirty.value = true
+    workspace.closePoint(false)
+    assert.equal(workspace.editingId.value, '')
+    assert.equal(data.points.value.length, 1)
   } finally { scope.stop(); globalThis.window = previous }
 })
 

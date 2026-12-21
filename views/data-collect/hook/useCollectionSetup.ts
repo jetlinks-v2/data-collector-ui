@@ -38,7 +38,7 @@ export function useCollectionSetup(provider: ProviderDescriptor, channels: Ref<C
     error.value = ''
     try {
       await collectorForm.value.validate()
-      if (!collectorForm.value.model.name.trim()) throw new Error(t('collectorWorkspace.nameRequired'))
+      if (!collectorForm.value.model.name.trim()) throw new Error(t('Save.index.4001415-5'))
       if (!existingChannelId.value && !createdChannelId.value) {
         if (!channelName.value.trim()) throw new Error(t('Save.index.290643-3'))
         await channelForm.value?.validate()

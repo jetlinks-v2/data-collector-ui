@@ -282,7 +282,8 @@
   .cw-virtual-table-head { overflow:hidden; color:var(--cw-sub); font-size:12px; background:var(--cw-table-head); }
   .cw-virtual-table-row {
     display: grid;
-    --cw-table-columns: minmax(156px, 1.3fr) minmax(48px, .55fr) minmax(124px, 1.1fr) minmax(136px, 1.05fr)
+    // 预留 20 位整数和展开图标的宽度，窄屏沿用整表横向滚动。
+    --cw-table-columns: minmax(156px, 1.3fr) minmax(48px, .55fr) minmax(188px, 1.1fr) minmax(136px, 1.05fr)
       minmax(82px, .85fr) minmax(128px, 1.05fr) minmax(110px, .95fr) minmax(168px, 1.1fr);
     grid-template-columns: var(--cw-table-columns);
     align-items: center;
@@ -477,8 +478,6 @@
     .cw-setup-title { flex-basis: 100%; }
   }
   &:not(.cw-collapsed) .cw-setup-title .cw-nav-trigger { display: none; }
-  .cw-title-input { width: min(280px,55vw); padding: 0; font-size: 18px; font-weight: 600; min-width: 80px; }
-  .cw-title-input:hover,.cw-title-input:focus { background: var(--cw-soft); }
   .cw-connection-editor {
     --cw-setup-label: 120px;
     --cw-setup-height: 34px;
@@ -503,7 +502,7 @@
     h2>.anticon { color: var(--cw-blue); }
     small { margin-inline-start: auto; }
   }
-  .cw-setup-channel-row {
+  .cw-setup-name-row {
     display: grid;
     grid-template-columns: var(--cw-setup-label) minmax(0,1fr);
     align-items: center;
@@ -511,7 +510,7 @@
     margin-bottom: 12px;
     font-size: 13px;
   }
-  .cw-setup-channel-control { width: 100%; min-width: 0; }
+  .cw-setup-name-row > .ant-input, .cw-setup-channel-control { width: 100%; min-width: 0; height: var(--cw-setup-height); font-size: 13px; }
   .cw-setup-channel-control input.ant-input {
     height: var(--cw-setup-height);
     padding-inline: 10px 32px;
@@ -529,7 +528,7 @@
   }
   @container cw-content (max-width: 520px) {
     .cw-connection-editor { --cw-setup-label: 100%; --cw-setup-gap: 4px; }
-    .cw-setup-channel-row { grid-template-columns: minmax(0,1fr); }
+    .cw-setup-name-row { grid-template-columns: minmax(0,1fr); }
   }
   .cw-object-configuration { margin-bottom: 16px; }
   .cw-object-configuration.cw-compact-configuration { margin-bottom: 0; }

@@ -20,7 +20,7 @@
           <div class="cw-row cw-head-utilities">
             <div v-if="batchEditor.open.value" ref="batchHeading" class="cw-batch-heading-target" />
             <div v-if="collector && !choosingProvider" v-show="!batchEditor.open.value" class="cw-row cw-head-actions">
-              <j-permission-button size="small" type="primary" hasPermission="data-collect:add" :disabled="selection?.selecting || saving || pointLoading" :aria-label="$t('collectorWorkspace.newPoint')" :title="$t('collectorWorkspace.newPoint')" @click="addPoint"><AIcon type="PlusOutlined" /><span class="cw-primary-action-label">{{ $t('collectorWorkspace.newPoint') }}</span></j-permission-button>
+              <j-permission-button size="small" type="primary" hasPermission="data-collect:add" :disabled="batchBusy || saving || pointLoading" :aria-label="$t('collectorWorkspace.newPoint')" :title="$t('collectorWorkspace.newPoint')" @click="addPoint"><AIcon type="PlusOutlined" /><span class="cw-primary-action-label">{{ $t('collectorWorkspace.newPoint') }}</span></j-permission-button>
               <j-permission-button size="small" type="text" hasPermission="data-collect:update" :aria-label="batchEntryLabel" :disabled="batchBusy || saving || pointLoading || ordering || draft.hasCurrentChanges.value" :title="draft.hasCurrentChanges.value ? $t('collectorList.applyDraft') : $t('collectorBatch.entryHint')" @click="enterBatch"><AIcon type="EditOutlined" /><span class="cw-primary-action-label">{{ batchEntryLabel }}</span></j-permission-button>
               <WorkspacePointTools ref="pointTools" :key="collector.id" :collector="collector" compact :disabled="batchBusy || saving" @saved="data.loadPoints" />
             </div>
@@ -41,6 +41,7 @@
               danger
               :disabled="objectDeleteAction.disabled || objectState.busy.value || batchBusy || saving || objectEditor?.saving"
               :tooltip="objectDeleteAction.tooltip"
+              :pop-confirm-before="closeMore"
               :pop-confirm="{ ...objectDeleteAction.popConfirm, content: headingObject.name }"
             >
               <AIcon :type="objectDeleteAction.icon" />
@@ -98,7 +99,7 @@
             <template #overlay>
               <a-menu @click="locateDraft(String($event.key))">
                 <a-menu-item v-for="item in currentDrafts" :key="item.id">
-                  {{ item.name || $t('collectorWorkspace.newPoint') }}<span v-if="item.pointKey"> · {{ item.pointKey }}</span>
+                  {{ item.name || (item.id.startsWith('_new:') ? $t('collectorWorkspace.newPoint') : item.id) }}<span v-if="item.pointKey"> · {{ item.pointKey }}</span>
                 </a-menu-item>
               </a-menu>
             </template>
@@ -122,7 +123,7 @@
         <template v-else>
         <PointReadFeedback v-if="data.trialState.value.scope === 'list' && data.trialState.value.total" :state="data.trialState.value" @stop="data.stopTrial" />
         <a-alert v-if="error" :message="error" type="error" show-icon><template #action><a-button size="small" @click="refresh">{{ $t('collectorWorkspace.retry') }}</a-button></template></a-alert>
-        <a-alert v-if="(valueError || paused) && (collector ? points.length : collectors.length)" class="cw-stream-feedback" :message="$t(valueError ? 'collectorWorkspace.streamDisconnected' : 'collectorWorkspace.paused')" :type="valueError ? 'warning' : 'info'" show-icon><template #action><a-button type="link" size="small" @click="valueError ? refresh() : paused = false">{{ $t(valueError ? 'collectorWorkspace.retry' : 'collectorWorkspace.resume') }}</a-button></template></a-alert>
+        <a-alert v-if="(valueError || paused) && (collector ? points.length : collectors.length)" class="cw-stream-feedback" :description="valueError || undefined" :message="$t(valueError ? 'collectorWorkspace.streamDisconnected' : 'collectorWorkspace.paused')" :type="valueError ? 'warning' : 'info'" show-icon><template #action><a-button type="link" size="small" @click="valueError ? data.retryObservation() : paused = false">{{ $t(valueError ? 'collectorWorkspace.retry' : 'collectorWorkspace.resume') }}</a-button></template></a-alert>
         <PointBatchEditor v-if="collector && batchEditor.open.value" ref="configurationEditor" :state="batchEditor" :heading-target="batchHeading" :tools-target="batchTools" />
         <WorkspaceSkeleton v-else-if="collector ? pointLoading && !points.length : (loading || initializing) && !collectors.length" :kind="collector ? view === 'table' && !inline ? 'table' : 'points' : 'collectors'" />
         <a-spin v-else :spinning="loading || ordering">
@@ -383,10 +384,7 @@ const objectDeleteAction = computed(() => {
   if (!object) return
 
   const getActions = collector.value ? getCollectorActions : getChannelActions
-  return getActions({ id: object.id, state: { value: stateValue(object.state) } }, () => {
-    closeMore()
-    return refresh()
-  }).find(action => action.key === 'delete')
+  return getActions({ id: object.id, state: { value: stateValue(object.state) } }, refresh).find(action => action.key === 'delete')
 })
 const sortOptions = computed(() => [
   { value: 'attention', label: t('collectorList.attentionFirst'), icon: 'WarningOutlined', description: t('collectorList.attentionHint') },

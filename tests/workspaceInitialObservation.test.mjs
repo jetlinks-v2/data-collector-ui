@@ -290,10 +290,10 @@ test('修改数据源后只刷新该点的协议地址，保留原位编辑和�
     await new Promise(resolve => setImmediate(resolve))
     const observed = value.observations.at(-1)
     const latest = { timestamp: 12, parsedData: 23 }
-    data.points.value[0].latest = latest
     const queries = []
     api.listWorkspacePoints = async query => {
       queries.push(query)
+      data.points.value = data.points.value.map(row => row.id === 'first' ? vue.shallowReactive({...row, latest}) : row)
       return { success: true, result: [{ id:'first', address:'40322' }] }
     }
     await data.applyPoint('first', { ...data.selectedPoint.value, configuration:{ address:2 } }, true)
@@ -369,15 +369,15 @@ test('a newly saved draft replaces its temporary identity without duplicating or
   try {
     const {data}=value
     const draft={id:'_new:test',collectorId:'collector',name:'New point',configuration:{address:3}}
-    data.unsavedPoints.value = [draft]
+    data.addPointDraft(draft)
     assert.equal(data.pointTotal.value, 2, 'the unsaved draft is not a collected point')
     data.orderHeld.value = true
     assert.equal(
-      data.displayPoints.value[0].id,
+      data.filteredPoints.value[0].id,
       draft.id,
       'the draft stays editable while the saved directory order is frozen'
     )
-    data.selectedPointId.value=draft.id;await vue.nextTick()
+    await vue.nextTick()
     data.applyPoint(draft.id,{...draft,id:'saved-id'})
     assert.equal(data.points.value.length,3)
     assert.equal(data.filteredPoints.value[0].id,'saved-id')
@@ -505,6 +505,28 @@ test('a point failure cannot interrupt summary or diagnostic updates or be hidde
   } finally {value.close()}
 })
 
+test('手动重试恢复断开的诊断流，保留点位、监控和原诊断目标', async () => {
+  const value = await reconnectingWorkspace()
+  try {
+    const { data, api, recordings, monitors, observations } = value
+    let connections = 0
+    api.connectWorkspace = () => { connections++ }
+    data.recordingTarget.value = { collectorId:'collector', serverId:'server', interval:1000 }
+    await vue.nextTick()
+    recordings[0].observer.error(new Error('Timeout has occurred'))
+    data.retryObservation()
+    assert.equal(connections, 1)
+    assert.equal(recordings.length, 2)
+    assert.deepEqual(recordings[1].target, recordings[0].target)
+    assert.equal(value.retries[0].signal.observers.length, 0)
+    recordings[1].observer.next({ collectorId:'collector', serverId:'server', active:true })
+    assert.equal(data.valueError.value, '')
+    assert.equal(data.recording.value.active, true)
+    assert.equal(observations[0].observer.closed, false)
+    assert.equal(monitors[0].observer.closed, false)
+  } finally { value.close() }
+})
+
 test('unexpected stream end reconnects with capped backoff, resetting after a frame and cancelling on pause or unmount',async()=>{
   const value=await reconnectingWorkspace()
   try {
@@ -529,8 +551,8 @@ test('unexpected stream end reconnects with capped backoff, resetting after a fr
 test('authentication and parameter failures are surfaced without automatic retries',async()=>{
   const value=await reconnectingWorkspace()
   try {
-    value.observations[0].observer.error({status:403})
-    assert.notEqual(value.data.valueError.value,'')
+    value.observations[0].observer.error({status:403,message:'无权订阅该采集器'})
+    assert.equal(value.data.valueError.value,'无权订阅该采集器')
     assert.equal(value.retries.length,0)
   } finally {value.close()}
 })

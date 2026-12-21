@@ -132,7 +132,8 @@ export function useCollectionWorkspace() {
     if(restoreFocus)void nextTick(() => trigger?.focus({ preventScroll: true }))
   }
   function addPoint() {
-    if (batch.state.value.selecting || batch.busy.value || configurationSaving.value || draft.saving.value) return
+    if (batch.busy.value || data.pointLoading.value || configurationSaving.value || draft.saving.value) return
+    if (batch.state.value.selecting) batch.clear()
     closePoint(false)
     objectForm.value = undefined
     const point = draft.add()

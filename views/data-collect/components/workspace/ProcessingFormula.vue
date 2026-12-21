@@ -48,6 +48,16 @@ const previewOpen=ref(false)
   color:var(--jet-theme-text-inverse, #fff);
 }
 .cw-processing-formula-preview { display:flex; align-items:center; gap:4px; min-width:0; flex-wrap:wrap }
+.cw-processing-formula-preview :deep(.expression-arithmetic .expression-arithmetic__operator.ant-select-single) {
+  width:42px;
+  min-width:42px;
+}
+.cw-processing-formula-preview :deep(.expression-arithmetic__operator .ant-select-selection-item) {
+  text-align:center;
+}
+.cw-processing-formula-preview :deep(.expression-arithmetic__operator .ant-select-arrow) {
+  inset-inline-end:4px;
+}
 .cw-formula-button { display:flex; align-items:center; justify-content:space-between; gap:6px; min-width:0; width:100%; min-height:30px; padding:3px 6px; border:0; border-radius:3px; background:var(--bg-sunken,var(--cw-bg)); color:inherit; font:inherit; cursor:pointer }
 .cw-formula-button:hover,.cw-formula-button:focus-visible { background:var(--jet-theme-primary-soft); outline:1px solid var(--jet-theme-primary,var(--cw-blue)) }
 .cw-formula-button :deep(.expression-math-shell) { flex:1; min-width:0 }
