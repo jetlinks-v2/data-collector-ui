@@ -16,25 +16,30 @@
     <div v-for="group in visibleGroups" :key="group.key" class="cw-processing-stage">
       <div class="cw-processing-stage-title"><span>{{ group.title }}</span><a-tooltip :title="group.description"><span tabindex="0" :aria-label="group.description"><AIcon type="InfoCircleOutlined" /></span></a-tooltip></div>
       <ProcessingRuleLine v-for="rule in group.rules" :key="rule.key" :rule="rule" :error="errors[rule.key]" @remove="remove(rule.key)">
-        <template v-if="rule.key === 'outlier' && ['range','valid-number','signal'].includes(managed.outlier.provider)" #label>
+        <template v-if="rule.key === 'outlier' && ['range','valid-number','signal','point-cleaning'].includes(managed.outlier.provider)" #label>
           <ProcessingAlgorithmChoice v-model:value="cleaningAction" :options="documentedCleaningOptions" :label="$t('collectorProcessing.cleaningAction')" :context="group.description" :guide="managed.outlier.provider === 'signal' ? guideFor(cleaningAction) : undefined" @active="cleaningMenuOpen=$event" @retry="signalDocumentation.retry" />
         </template>
-        <template v-else-if="rule.key === 'processor' && managed.processor.provider === 'signal'" #label>
-          <ProcessingAlgorithmChoice v-model:value="signalAlgorithm" :options="documentedSignalOptions" :label="$t('collectorSignal.title')" :context="group.description" :guide="guideFor(signalAlgorithm)" @active="signalMenuOpen=$event" @retry="signalDocumentation.retry" />
+        <template v-else-if="rule.key === 'processor' && ['signal','edge'].includes(managed.processor.provider)" #label>
+          <ProcessingAlgorithmChoice v-model:value="signalAlgorithm" :options="documentedSignalOptions" :label="$t('collectorSignal.title')" :context="group.description" :guide="signalAlgorithm === 'edge' ? undefined : guideFor(signalAlgorithm)" @active="signalMenuOpen=$event" @retry="signalDocumentation.retry" />
         </template>
         <template v-else-if="rule.key === 'deadband'" #label>
           <ConfigSelect v-model:value="pushMode" :options="pushModes" size="small" class="cw-inline-mode" :bordered="false" :aria-label="$t('collectorProcessing.conditions')" />
         </template>
         <template v-else-if="rule.key === 'converter'" #label>
           <a-dropdown :trigger="['click']" :disabled="formulas.converter.editing.value">
-            <a-button type="text" size="small" :disabled="formulas.converter.editing.value"><AIcon :type="simpleConversion ? 'CalculatorOutlined' : 'FunctionOutlined'" />{{ $t(simpleConversion ? 'collectorProcessing.simpleConversion' : 'collectorProcessing.formulaConversion') }}<AIcon type="DownOutlined" /></a-button>
+            <a-button type="text" size="small" :disabled="formulas.converter.editing.value"><AIcon :type="conversion?.icon || rule.icon" />{{ conversion?.label || rule.title }}<AIcon type="DownOutlined" /></a-button>
             <template #overlay><a-menu @click="changeConversionMode(String($event.key))"><a-menu-item v-for="option in conversionModes" :key="option.value" :disabled="option.disabled"><span class="collector-config-option"><AIcon :type="option.icon" class="collector-config-option-icon" /><span class="collector-config-option-copy"><span>{{ option.label }}</span><small>{{ option.description }}</small></span></span></a-menu-item></a-menu></template>
           </a-dropdown>
         </template>
         <span v-if="rule.key === 'converter' && managed.converter.provider === 'expression' && writable" class="cw-muted">
           {{ $t('collectorProcessing.readFormula') }}
         </span>
-        <template v-if="rule.key === 'outlier' && managed.outlier.provider === 'range'">
+        <PointProcessingFields
+          v-if="['point-cleaning','point-mapping','edge','sample'].includes(managed[rule.key]?.provider) && !(rule.key === 'converter' && formulas.converter.editing.value)"
+          :provider="managed[rule.key].provider"
+          v-model:configuration="managed[rule.key].configuration"
+        />
+        <template v-else-if="rule.key === 'outlier' && managed.outlier.provider === 'range'">
           <span class="cw-processing-phrase"><a-input-number v-model:value="managed.outlier.configuration.min" string-mode :controls="false" size="small" :aria-label="$t('collectorProcessing.min')" />{{ managed.outlier.configuration.action ? '～' : '＜' }}<template v-if="!managed.outlier.configuration.action">{{ $t('collectorWorkspace.value') }} ＜</template><a-input-number v-model:value="managed.outlier.configuration.max" string-mode :controls="false" size="small" :aria-label="$t('collectorProcessing.max')" /></span>
         </template>
         <span v-else-if="rule.key === 'outlier' && managed.outlier.provider === 'valid-number'" class="cw-valid-numbers">
@@ -77,6 +82,7 @@ import { useProcessorDocumentation } from '../../hook/useProcessorDocumentation'
 import ProcessingRuleLine from './ProcessingRuleLine.vue'
 import ProcessingFormula from './ProcessingFormula.vue'
 import ProcessingAlarm from './ProcessingAlarm.vue'
+import PointProcessingFields from './PointProcessingFields.vue'
 import ProcessingSignal from './ProcessingSignal.vue'
 import ProcessingChange from './ProcessingChange.vue'
 import ConfigSelect from '../../../../components/ConfigSelect.vue'
@@ -103,6 +109,7 @@ const {
   cleaningAction,
   cleaningOptions,
   conversionModes,
+  conversion,
   simpleConversion,
   changeConversionMode,
   formulas,

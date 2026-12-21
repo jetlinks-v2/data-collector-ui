@@ -556,23 +556,23 @@ test('点位编辑失焦、选择完成、确认公式时才触发保存，新�
   } finally {page.close()}
 })
 
-test('the real diagnostic trigger names its action and retains hover, pinned and outside-close behavior',async()=>{
+test('运行诊断仅点击展开，移出后保持，点击外部关闭',async()=>{
   const DiagnosticTrigger=loader()('views/data-collect/components/workspace/DiagnosticTrigger.vue').default
   const open=vue.ref(false),visibility=[]
-  const Popover={props:['open','trigger'],emits:['openChange'],setup(props,{slots,emit}){assert.deepEqual(props.trigger,['hover','focus']);return ()=>vue.h('div',{'data-popover':true,onMouseenter:()=>emit('openChange',true),onMouseleave:()=>emit('openChange',false)},[slots.default?.(),props.open?slots.content?.():null])}}
+  const Popover={props:['open','trigger'],emits:['openChange'],setup(props,{slots,emit}){assert.deepEqual(props.trigger,[]);return ()=>vue.h('div',{'data-popover':true,onMouseenter:()=>emit('openChange',true),onMouseleave:()=>emit('openChange',false)},[slots.default?.(),props.open?slots.content?.():null])}}
   const Icon={props:['type'],setup:props=>()=>vue.h('span',{class:'anticon','data-icon':props.type})}
   const page=mount({setup:()=>()=>vue.h(DiagnosticTrigger,{open:open.value,label:'运行诊断',onVisibility:value=>{visibility.push(value);open.value=value}},()=>vue.h('span',{'data-recording':true},'Recent execution'))},{'a-popover':Popover,AIcon:Icon})
   try {
     const button=page.container.querySelector('.cw-diagnostic-trigger'),popover=page.container.querySelector('[data-popover]')
     assert.equal(button.type,'button');assert.equal(button.title,'运行诊断');assert.equal(button.getAttribute('aria-label'),'运行诊断')
     assert.equal(button.querySelector('[data-icon]')?.dataset.icon,'FileSearchOutlined')
-    mouse(popover,'mouseenter');await settle();assert.equal(open.value,true)
+    mouse(popover,'mouseenter');await settle();assert.equal(open.value,false)
     mouse(popover,'mouseleave');await settle();assert.equal(open.value,false)
     mouse(button,'click');await settle();assert.equal(button.getAttribute('aria-expanded'),'true')
     mouse(popover,'mouseleave');await settle();assert.equal(open.value,true)
     mouse(page.container.querySelector('[data-recording]'),'pointerdown');await settle();assert.equal(open.value,true)
     mouse(document.body,'pointerdown');await settle();assert.equal(open.value,false)
-    assert.deepEqual(visibility,[true,false,true,false])
+    assert.deepEqual(visibility,[true,false])
   }finally{page.close()}
 })
 

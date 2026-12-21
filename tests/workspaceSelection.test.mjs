@@ -20,7 +20,7 @@ test('selection is explicit, stable across telemetry, scoped to filtered points 
   const { batchTargets, pointBatchQuery, savedPointIds } = load('../../../utils/workspaceList', { '../types/workspace': workspace })
   const calls = []
   const { useWorkspaceActions } = load('useWorkspaceActions', {
-    'vue-i18n': translations,
+    'vue-i18n': translations, '@jetlinks-web/utils': { onlyMessage() {} },
     '../../../api/data-collect/collector': { enablePoints: async query => { calls.push(query); return { success: true, result: 2 } } },
     '../../../utils/workspaceList': { batchTargets, pointBatchQuery, savedPointIds },
   })
@@ -137,4 +137,37 @@ test('return restores the source list and commits pending batch input before lea
     assert.equal(data.collector.value,undefined);assert.equal(data.selectedChannelId.value,'c')
     assert.equal(data.search.value[0].value,'pump');assert.equal(data.collectorState.value,'attention');assert.equal(data.collectorSort.value,'name');assert.equal(workspace.content.value.scrollTop,84)
   } finally {scope.stop();globalThis.window=previous}
+})
+
+test('删除完成后恢复普通工具栏，部分成功时保留剩余点位和反馈', async t => {
+  const workspace = load('../../../types/workspace', {})
+  const notices = []
+  const points = vue.ref([{id:'a'}, {id:'b'}, {id:'c'}])
+  const { useWorkspaceActions } = load('useWorkspaceActions', {
+    'vue-i18n': translations,
+    '@jetlinks-web/utils': { onlyMessage: message => notices.push(message) },
+    '../../../api/data-collect/collector': { deletePoints: async () => ({success:true,result:1}) },
+    '../../../utils/workspaceList': load('../../../utils/workspaceList', { '../types/workspace': workspace })
+  })
+  const scope = vue.effectScope()
+  t.after(() => scope.stop())
+  const batch = scope.run(() => useWorkspaceActions({
+    collector: vue.ref({id:'collector'}), points, filteredPoints: points,
+    trialState: vue.ref({running:false}), pointSort: vue.ref('name'), pointState: vue.ref(''), pointSearch: vue.ref([]),
+    loadPoints: async () => { points.value = points.value.slice(1) }
+  }, vue.ref(false)))
+  batch.start()
+  batch.check(['a','b'])
+  await batch.run('delete')
+  assert.deepEqual(batch.state.value.keys, ['b'])
+  assert.equal(batch.state.value.selecting, true)
+  assert.equal(batch.state.value.feedback, 'collectorPointDelete.result')
+  assert.equal(notices.length, 0)
+  await batch.run('delete')
+  assert.equal(batch.state.value.selecting, false)
+  assert.deepEqual(batch.state.value.keys, [])
+  assert.equal(batch.state.value.feedback, '')
+  assert.deepEqual(notices, ['collectorPointDelete.result'])
+  batch.start()
+  assert.equal(batch.state.value.feedback, '')
 })

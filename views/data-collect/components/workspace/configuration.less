@@ -209,7 +209,17 @@
     .cw-content-fields {
       .ant-form-item-label { flex-basis: clamp(80px, 24%, 110px); padding-bottom: 0; }
       .ant-form-item-label>label { color: color-mix(in srgb, var(--cw-ink) 35%, var(--cw-sub)); }
-      .ant-form-item-has-error .cw-period-value { border-color: var(--jet-theme-error); }
+      .ant-form-item-has-error {
+        // 带前缀的控件由外层绘制边框，平台的普通背景规则仍会匹配该外层。
+        .ant-input-affix-wrapper-status-error { border-color: var(--jet-theme-error) !important; }
+        .ant-select.ant-select-status-error .ant-select-selector,
+        .ant-input.ant-input-status-error,
+        .ant-input-number.ant-input-number-status-error,
+        .cw-period-value {
+          background: var(--shell-input-bg);
+          border-color: var(--jet-theme-error);
+        }
+      }
       .cw-period-value {
         padding-inline: var(--space-2);
         background: var(--shell-input-bg);

@@ -149,7 +149,7 @@ test('new range cleaning uses a switchable action before conversion without form
   assert.equal(model.managedConfiguration.outlier.configuration.action,'clamp')
   assert.equal(model.managedConfiguration.outlier.configuration.beforeConversion,true)
   assert.equal(rules.formulas.outlier.value.value,undefined)
-  assert.equal(rules.conversionModes.value.length,2)
+  assert.deepEqual(rules.conversionModes.value.map(mode => mode.value), ['simple','formula','linear','enum','bit'])
   rules.cleaningAction.value='ignore'
   assert.equal(rules.formulas.outlier.value.value.root.operands[0].operator,'ge')
 })
@@ -268,6 +268,31 @@ test('编辑条件公式时切换到最小变化可继续应用，切回公式�
   await assert.doesNotReject(rules.validate())
   rules.pushMode.value = 'formula'
   assert.deepEqual(formula.value.value, original)
+})
+
+test('旧异常值范围和点位死区同时回显，新增映射后保留原有边界和差值条件', async t => {
+  const model = point()
+  model.managedConfiguration = {
+    outlier: { enabled:true, provider:'range', configuration:{ min:0, max:100 } },
+    deadband: { enabled:true, provider:'term', configuration:{ terms:[{
+      terms:[{ column:"this['currentValue'] - this['lastValue']", termType:'neq', value:5 }]
+    }] } }
+  }
+  const before = JSON.stringify(model.managedConfiguration)
+  const rules = createRules(t, () => model, () => ({ dataType:{ id:'double' } }))
+  assert.deepEqual(rules.visibleGroups.value.flatMap(group => group.rules.map(rule => rule.key)), ['outlier','deadband'])
+  assert.equal(rules.cleaningAction.value, 'ignore')
+  assert.deepEqual(rules.formulas.outlier.value.value.root.operands.map(node => node.operator), ['gt','lt'])
+  assert.equal(rules.pushMode.value, 'formula')
+  const condition = rules.formulas.deadband.value.value.root
+  assert.equal(condition.left.operator, 'subtract')
+  assert.equal(condition.operator, 'ne')
+  assert.equal(condition.right.value, '5')
+  rules.add('converter')
+  rules.changeConversionMode('linear')
+  await rules.validate()
+  const { outlier, deadband } = model.managedConfiguration
+  assert.equal(JSON.stringify({ outlier, deadband }), before)
 })
 
 test('MathLive edits the pass predicate without inversion or rewriting the original on read', async t => {
@@ -426,4 +451,82 @@ test('writable formulas require an explicit write transformation',async t=>{
   assert.equal(rules.formulas.converter.simple.value,false) // 未知输入类型不推断成数值。
   assert.equal(model.managedConfiguration.converter.configuration.editorMode,undefined)
   assert.equal(model.managedConfiguration.converter.configuration.writeEditorMode,'formula')
+})
+
+test('按位提取后用布尔值检测边沿，计次推送和变化推送独立保存', async t => {
+  const model = point(), rules = createRules(t, () => model, () => ({dataType:{id:'int'}}))
+  for (const key of ['outlier','converter','processor','changedOnly','deadband']) rules.add(key)
+  rules.cleaningAction.value = 'quality'
+  rules.changeConversionMode('bit')
+  rules.signalAlgorithm.value = 'edge'
+  rules.pushMode.value = 'count'
+  const config = model.managedConfiguration
+  assert.deepEqual(config.outlier, {enabled:true,provider:'point-cleaning',configuration:{action:'quality',states:['good']}})
+  assert.deepEqual(config.converter, {enabled:true,provider:'point-mapping',configuration:{type:'bit',index:0}})
+  assert.deepEqual(config.processor, {enabled:true,provider:'edge',configuration:{direction:'rising'}})
+  assert.deepEqual(config.deadband, {enabled:true,provider:'sample',configuration:{type:'count',every:2}})
+  assert.equal(rules.pushModes.value.find(m => m.value === 'absolute').disabled, true)
+  assert.equal(rules.enabled('changedOnly'), true)
+  assert.equal(rules.visibleGroups.value[0].key, 'cleaning')
+  await rules.validate()
+  config.processor.configuration.direction = 'both'
+  rules.pushMode.value = 'interval'
+  assert.deepEqual(config.deadband.configuration, {type:'interval',every:1000})
+  config.deadband.configuration.every = 0
+  await assert.rejects(rules.validate(), /invalid/)
+  rules.pushMode.value = 'formula'
+  rules.signalAlgorithm.value = 'debounce'
+  assert.equal(config.processor.provider, 'signal')
+  assert.equal(config.deadband.provider, 'expression')
+  await rules.validate()
+})
+
+test('清洗参数随算法切换，非法标记、过期时间和连续次数阻止提交', async t => {
+  const model = point(), rules = createRules(t, () => model)
+  rules.add('outlier')
+  const outlier = model.managedConfiguration.outlier
+  for (const action of ['fixed','previous','constant','zero','decrease','reset','quality']) {
+    rules.cleaningAction.value = action
+    assert.equal(outlier.configuration.action, action)
+    await rules.validate()
+    const invalid = {fixed:{invalidValues:['NaN']}, previous:{maxAgeMillis:0}, constant:{samples:1}, zero:{limit:-1}, quality:{states:[]}}
+    if (invalid[action]) {
+      Object.assign(outlier.configuration, invalid[action])
+      await assert.rejects(rules.validate(), /invalid/)
+    }
+  }
+  rules.cleaningAction.value = 'ignore'
+  assert.equal(outlier.provider, 'range')
+  await rules.validate()
+})
+
+test('映射校验范围、枚举唯一性、位号和读写权限，重新打开保留原配置', async t => {
+  const model = point(), rules = createRules(t, () => model)
+  rules.add('converter')
+  const converter = model.managedConfiguration.converter
+  rules.changeConversionMode('linear')
+  converter.configuration.high = converter.configuration.low
+  await assert.rejects(rules.validate(), /invalid/)
+  rules.changeConversionMode('bit')
+  converter.configuration.index = 64
+  await assert.rejects(rules.validate(), /invalid/)
+  rules.changeConversionMode('enum')
+  converter.configuration.entries = [{key:'0',label:'空闲'}, {key:'0',label:'运行'}]
+  await assert.rejects(rules.validate(), /invalid/)
+  converter.configuration.entries[1].key = '1'
+  const reopened = createRules(t, () => model)
+  assert.equal(reopened.conversion.value.value, 'enum')
+  assert.equal(reopened.signalOptions.value.find(m => m.value === 'edge').disabled, true)
+  await reopened.validate()
+  model.accessModes = ['read',{value:'write'}]
+  await assert.rejects(reopened.validate(), /readOnly/)
+  reopened.changeConversionMode('formula')
+  assert.equal(reopened.formulas.converter.editing.value, true)
+  reopened.formulas.converter.cancel()
+  assert.equal(converter.provider, 'point-mapping')
+  assert.equal(converter.configuration.entries[1].label, '运行')
+  reopened.changeConversionMode('formula')
+  reopened.formulas.converter.done(() => true)
+  assert.equal(model.managedConfiguration.converter.provider, 'expression')
+  assert.equal(model.managedConfiguration.converter.configuration.entries, undefined)
 })

@@ -5,6 +5,7 @@ import type { CollectorObject, PointCapabilities } from '../../../types/workspac
 import { getPointDataType } from '../../../api/data-collect/collector'
 import { useProcessingFormula } from './useProcessingFormula'
 import { currentValue, expression } from '../../../utils/processingExpression'
+import { pointCleaning, pointMappings, validPointCleaning, validPointMapping } from '../../../utils/pointProcessing'
 import { processingDraft } from '../../../utils/processingDraft'
 import { pointStorageFeatures as storageFeatures } from '../../../utils/pointStorage'
 import { createAlarmConfiguration, useProcessingAlarm } from './useProcessingAlarm'
@@ -48,28 +49,60 @@ export function useProcessingRules(
   })
   const hasChangedOnly = computed(() => getModel().features?.includes('changedOnly') || false)
   const inputType = computed(() => (managed.value.codec ? decodedType.value : getCapabilities().dataType?.id || getCapabilities().dataType?.type) || 'unknown')
+  const writable = computed(()=>getModel().accessModes?.some(mode=>typeof mode === 'string' ? mode === 'write' : mode.value === 'write'))
+  const mapping = computed(() => {
+    const converter = managed.value.converter
+    return converter?.enabled && converter.provider === 'point-mapping' ? converter.configuration?.type : undefined
+  })
+  const signalType = computed(() => mapping.value === 'bit' ? 'boolean' : mapping.value === 'enum' ? 'string' : inputType.value)
+  const signalNumeric = computed(() => numeric.value && !['boolean','string'].includes(signalType.value))
+  const supportsEdge = computed(() => signalNumeric.value || signalType.value === 'boolean')
+  function pointOption(value: string, icon: string, disabled = false) {
+    return { value, icon, label: t('pointProcessing.' + value), description: t('pointProcessing.' + value + 'Hint'), disabled }
+  }
   const signalAlgorithm = computed({
-    get:()=>managed.value.processor?.configuration?.algorithm as SignalAlgorithm,
-    set:(algorithm:SignalAlgorithm)=>{
+    get:(): SignalAlgorithm | 'edge' => managed.value.processor?.provider === 'edge' ? 'edge' : managed.value.processor?.configuration?.algorithm,
+    set:(algorithm:SignalAlgorithm | 'edge')=>{
       if (signalAlgorithm.value === algorithm) return
+      const processor = managed.value.processor
+      if (algorithm === 'edge') {
+        processor.provider = 'edge'
+        processor.configuration = { direction: 'rising' }
+        return
+      }
+      if (processor.provider === 'edge') {
+        processor.provider = 'signal'
+        processor.configuration = signalDefaults(algorithm)
+        return
+      }
       const defaults=signalDefaults(algorithm),configuration={...defaults,...managed.value.processor.configuration,algorithm}
       // 保留草稿参数，但窗口规格不兼容时使用新算法的默认值。
       if (defaults.window !== undefined && !validSignal({...defaults,window:configuration.window})) configuration.window=defaults.window
       managed.value.processor.configuration=configuration
     },
   })
-  const signalOptions = computed(()=>signalAlgorithms.map(item=>({value:item.value,icon:item.icon,label:t(`collectorSignal.${item.key}`),description:t(`collectorSignal.${item.key}Hint`),disabled:!supportsSignalInput(inputType.value,getInputTypes(item.value))})))
-  const outputNumeric = computed(()=>numeric.value && !(managed.value.processor?.enabled && managed.value.processor.configuration?.algorithm === 'hysteresis'))
+  const signalOptions = computed(()=>[
+    pointOption('edge', 'SwapOutlined', !supportsEdge.value),
+    ...signalAlgorithms.map(item=>({value:item.value,icon:item.icon,label:t(`collectorSignal.${item.key}`),description:t(`collectorSignal.${item.key}Hint`),disabled:!supportsSignalInput(signalType.value,getInputTypes(item.value))})),
+  ])
+  const outputNumeric = computed(()=>signalNumeric.value && !(managed.value.processor?.enabled && managed.value.processor.configuration?.algorithm === 'hysteresis'))
   const pushModes = computed(() => [
     {value:'formula',label:t('collectorSignal.changeFormula'),icon:'FunctionOutlined',description:t('collectorSignal.changeFormulaHint')},
     {value:'absolute',label:t('collectorSignal.changeAbsolute'),icon:'SwapOutlined',description:t('collectorSignal.changeHint'),disabled:!outputNumeric.value},
     {value:'spanPercent',label:t('collectorSignal.changeSpan'),icon:'PercentageOutlined',description:t('collectorSignal.spanHint'),disabled:!outputNumeric.value},
+    pointOption('interval', 'ClockCircleOutlined'),
+    pointOption('count', 'NumberOutlined'),
   ])
   const pushMode = computed({
-    get:()=>managed.value.deadband?.provider === 'change' ? managed.value.deadband.configuration?.type || 'absolute' : 'formula',
+    get:()=>['sample','change'].includes(managed.value.deadband?.provider) ? managed.value.deadband.configuration?.type || 'absolute' : 'formula',
     set:(mode:string)=>{
       if (mode !== 'formula') formulas.deadband.cancel()
-      const old=managed.value.deadband,configuration=old?.configuration || {}
+      const old = managed.value.deadband
+      if (mode === 'count' || mode === 'interval') {
+        getModel().managedConfiguration!.deadband = { ...old, enabled:true, provider:'sample', configuration:{ type:mode, every:mode === 'count' ? 2 : 1000 } }
+        return
+      }
+      const configuration = old?.provider === 'sample' ? {} : old?.configuration || {}
       getModel().managedConfiguration!.deadband={...old,enabled:true,provider:mode === 'formula' ? 'expression' : 'change',configuration:{...configuration,...(mode === 'formula' ? {expression:configuration.expression || expression({type:'literal',valueType:'boolean',value:true})} : {type:mode,threshold:configuration.threshold ?? 0})}}
     },
   })
@@ -82,6 +115,12 @@ export function useProcessingRules(
     get:() => managed.value.outlier?.provider === 'signal' ? managed.value.outlier.configuration.algorithm : managed.value.outlier?.provider === 'valid-number' ? 'valid-number' : managed.value.outlier?.configuration?.action || 'ignore',
     set:(action:string) => {
       const rule=managed.value.outlier
+      if (Object.hasOwn(pointCleaning, action)) {
+        rule.provider = 'point-cleaning'
+        rule.configuration = { action, ...structuredClone(pointCleaning[action as keyof typeof pointCleaning]) }
+        return
+      }
+      if (rule.provider === 'point-cleaning') rule.configuration = { min:0, max:100 }
       if (cleaningSignalAlgorithms.includes(action as SignalAlgorithm)) {
         rule.provider='signal'
         rule.configuration={...signalDefaults(action as SignalAlgorithm),beforeConversion:true}
@@ -94,12 +133,18 @@ export function useProcessingRules(
   const cleaningOptions = computed(() => [
     { value:'ignore', label:t('collectorProcessing.keepRange'), icon:'SafetyOutlined', description:t('collectorProcessing.keepRangeHint'),disabled:!numeric.value },
     { value:'clamp', label:t('collectorProcessing.clampRange'), icon:'CompressOutlined', description:t('collectorProcessing.clampRangeHint'),disabled:!numeric.value },
-    { value:'valid-number', label:t('collectorSignal.validNumber'), icon:'CheckCircleOutlined', description:t('collectorSignal.validNumberHint') },
-    ...signalOptions.value.filter(item=>cleaningSignalAlgorithms.includes(item.value)).map(item=>({...item,disabled:!numeric.value})),
+    { value:'valid-number', label:t('collectorSignal.validNumber'), icon:'CheckCircleOutlined', description:t('collectorSignal.validNumberHint'), disabled:!numeric.value && inputType.value !== 'array' },
+    ...Object.keys(pointCleaning).map(action => pointOption(action, 'SafetyOutlined', action !== 'quality' && !numeric.value)),
+    ...signalOptions.value.filter(item=>cleaningSignalAlgorithms.includes(item.value as SignalAlgorithm)).map(item=>({...item,disabled:!numeric.value})),
   ])
   const conversionModes = computed(() => [
     { value:'simple', label:t('collectorProcessing.simpleConversion'), icon:'CalculatorOutlined', description:t('collectorProcessing.simpleConversionHint'), disabled:!numeric.value },
     { value:'formula', label:t('collectorProcessing.formulaConversion'), icon:'FunctionOutlined', description:t('collectorProcessing.formulaConversionHint') },
+    ...Object.keys(pointMappings).map(type => {
+      const option = pointOption(type, 'SwapOutlined', !!writable.value || (type !== 'enum' && !numeric.value))
+      if (writable.value) option.description = t('pointProcessing.readOnly')
+      return option
+    }),
   ])
   const cloudHandler = 'edgeCollectorDataHandler'
   const outputSettings = () =>
@@ -114,8 +159,8 @@ export function useProcessingRules(
       : !!managed.value[key]?.enabled
   const rules = computed<ProcessingRulePresentation[]>(() => [
     { key:'converter', title:t('collectorProcessing.conversion'), icon:'CalculatorOutlined', color:'purple', description:t('collectorOptions.calculationHint') },
-    { key:'processor', title:t('collectorSignal.title'), icon:'LineChartOutlined', color:'purple', description:t('collectorSignal.hint'), disabled:!numeric.value && !['boolean','string','enum'].includes(inputType.value) },
-    { key:'outlier', title:t('collectorProcessing.cleaning'), icon:'SafetyOutlined', color:'blue', description:t('collectorProcessing.cleaningHint'), disabled:!numeric.value && inputType.value !== 'array' },
+    { key:'processor', title:t('collectorSignal.title'), icon:'LineChartOutlined', color:'purple', description:t('collectorSignal.hint'), disabled:!signalNumeric.value && !['boolean','string','enum'].includes(signalType.value) },
+    { key:'outlier', title:t('collectorProcessing.cleaning'), icon:'SafetyOutlined', color:'blue', description:t('collectorProcessing.cleaningHint') },
     { key:'changedOnly', title:t('collectorProcessing.change'), icon:'SwapOutlined', color:'cyan', description:t('collectorProcessing.changeHint') },
     { key:'deadband', title:t('collectorProcessing.conditions'), icon:'FilterOutlined', color:'cyan', description:t('collectorProcessing.conditionsHint') },
     { key:'storage', title:t('collectorProcessing.storage'), icon:'DatabaseOutlined', color:'default', description:t('collectorProcessing.storageHint') },
@@ -133,7 +178,7 @@ export function useProcessingRules(
     { key:'handler', title:t('collectorProcessing.alarm'), icon:'AlertOutlined', color:'orange', description:t('collectorProcessing.alarmHint') },
   ])
   const groups = computed(() => {
-    const convertedCleaning = enabled('outlier') && !!managed.value.outlier?.provider && !['expression','valid-number','signal'].includes(managed.value.outlier.provider) && !managed.value.outlier.configuration?.beforeConversion && enabled('converter')
+    const convertedCleaning = enabled('outlier') && !!managed.value.outlier?.provider && !['expression','valid-number','signal','point-cleaning'].includes(managed.value.outlier.provider) && !managed.value.outlier.configuration?.beforeConversion && enabled('converter')
     const stages=[
     { key:'cleaning', title:t('collectorProcessing.cleaning'), description:t(convertedCleaning ? 'collectorProcessing.cleaningConvertedHint' : 'collectorProcessing.cleaningSourceHint'), rules:rules.value.filter(rule => rule.key === 'outlier') },
     { key:'calculation', title:t('collectorProcessing.conversion'), description:t('collectorProcessing.conversionStageHint'), rules:rules.value.filter(rule => rule.key === 'converter') },
@@ -167,7 +212,8 @@ export function useProcessingRules(
     if (key === 'changedOnly') { if (!hasChangedOnly.value) model.features = [...(model.features || []), key]; return }
     if (key === 'storage') { if (!storageValues.value.length) storageValues.value = ['storageData']; return }
     const defaults = key === 'converter' ? { provider:'expression', configuration:{ expression:expression(currentValue) } }
-      : key === 'processor' ? {provider:'signal',configuration:signalDefaults(numeric.value ? 'ema' : 'debounce')}
+      : key === 'processor' ? {provider:'signal',configuration:signalDefaults(signalNumeric.value ? 'ema' : 'debounce')}
+      : key === 'outlier' && !numeric.value && inputType.value !== 'array' ? { provider:'point-cleaning', configuration:{action:'quality',states:['good']} }
       : key === 'outlier' ? { provider:inputType.value === 'array' ? 'valid-number' : 'range', configuration:{ min:0, max:100, action:'ignore', beforeConversion:true } }
       : key === 'deadband' ? { provider:'expression', configuration:{ expression:expression({ type:'literal',valueType:'boolean',value:true }) } }
       : { provider:'alarm', configuration:createAlarmConfiguration() }
@@ -192,24 +238,63 @@ export function useProcessingRules(
     getModel().managedConfiguration![key] = { ...managed.value[key], configuration }
   }
   const schema = () => ({ ...getCapabilities().dataType, type:(managed.value.codec ? decodedType.value : getCapabilities().dataType?.type || getCapabilities().dataType?.id) || 'unknown' })
-  const formulas = Object.fromEntries((['outlier','converter','deadband'] as const).map(key => [key,useProcessingFormula(key,()=>managed.value[key],value=>{ getModel().managedConfiguration![key]=value },()=>key === 'deadband' && managed.value.processor?.enabled && managed.value.processor.configuration?.algorithm === 'hysteresis' ? {type:'boolean'} : schema(),()=>processingDraft(getModel())[key])])) as Record<'outlier'|'converter'|'deadband',ReturnType<typeof useProcessingFormula>>
+  const outputSchema = () => managed.value.processor?.enabled && managed.value.processor.configuration?.algorithm === 'hysteresis'
+    ? { type:'boolean' } : mapping.value ? { type:signalType.value } : schema()
+  const formulas = Object.fromEntries((['outlier','converter','deadband'] as const).map(key => [key,useProcessingFormula(key,()=>managed.value[key],value=>{ getModel().managedConfiguration![key]=value },key === 'deadband' ? outputSchema : schema,()=>processingDraft(getModel())[key])])) as Record<'outlier'|'converter'|'deadband',ReturnType<typeof useProcessingFormula>>
   const writeFormula = useProcessingFormula('converter',()=>managed.value.converter,value=>{ getModel().managedConfiguration!.converter=value },schema,()=>processingDraft(getModel()).writeExpression,'writeExpression')
   const simpleConversion = computed(() => managed.value.converter?.provider === 'scale' || formulas.converter.simple.value)
-  /** 不能无损还原的复杂公式，仅在用户确认后重置为简单运算。 */
+  const conversion = computed(() => {
+    const mode = formulas.converter.editing.value ? 'formula' : mapping.value || (simpleConversion.value ? 'simple' : 'formula')
+    return conversionModes.value.find(item => item.value === mode)
+  })
   function changeConversionMode(mode:string) {
     const editor = formulas.converter
+    const converter = managed.value.converter
+    if (Object.hasOwn(pointMappings, mode)) {
+      if (mapping.value === mode || writable.value) return
+      editor.cancel()
+      writeFormula.cancel()
+      converter.provider = 'point-mapping'
+      converter.configuration = { type:mode, ...structuredClone(pointMappings[mode as keyof typeof pointMappings]) }
+      return
+    }
+    if (mapping.value) {
+      // 公式保存时再替换映射，取消编辑时保留已配置的量程或枚举项。
+      if (mode === 'formula') editor.start(expression(currentValue))
+      else {
+        converter.configuration = {}
+        editor.resetSimple()
+      }
+      return
+    }
     if (mode === 'formula') { editor.start();return }
     if (simpleConversion.value) return
     if (editor.canSimplify.value && !editor.invalid.value) editor.simplify()
     else Modal.confirm({ title:t('collectorProcessing.resetConversionTitle'), content:t('collectorProcessing.resetConversionHint'), okText:t('collectorProcessing.resetConversion'), cancelText:t('collectorProcessing.cancelFormula'), onOk:editor.resetSimple })
   }
-  const writable = computed(()=>getModel().accessModes?.some(mode=>typeof mode === 'string' ? mode === 'write' : mode.value === 'write'))
   const alarm = useProcessingAlarm(() => managed.value.handler?.configuration || {}, value => configure('handler', value), () => enabled('handler') && managed.value.handler.provider === 'alarm')
   const errors = computed<Partial<Record<ProcessingRuleKey,string>>>(() => {
     const result: Partial<Record<ProcessingRuleKey,string>> = {}, { outlier, converter, deadband, handler } = managed.value
+    if (outlier?.enabled && outlier.provider === 'point-cleaning' && !validPointCleaning(outlier.configuration, numeric.value)) {
+      result.outlier = t('collectorSignal.invalid')
+    }
+    if (converter?.enabled && converter.provider === 'point-mapping') {
+      if (writable.value) result.converter = t('pointProcessing.readOnly')
+      else if (!validPointMapping(converter.configuration, numeric.value)) {
+        result.converter = t(mapping.value === 'enum' ? 'pointProcessing.invalidEnum'
+          : mapping.value === 'linear' ? 'pointProcessing.invalidLinear' : 'pointProcessing.invalidBit')
+      }
+    }
+    const processor = managed.value.processor
+    if (processor?.enabled && processor.provider === 'edge' &&
+      (!supportsEdge.value || !['rising','falling','both'].includes(processor.configuration?.direction))) result.processor = t('pointProcessing.edgeHint')
+    if (deadband?.enabled && deadband.provider === 'sample') {
+      const { type, every } = deadband.configuration || {}
+      if (!['interval','count'].includes(type) || !Number.isSafeInteger(every) || every < 1) result.deadband = t('collectorSignal.invalid')
+    }
     if (managed.value.processor?.enabled && managed.value.processor.provider === 'signal') {
       const config=managed.value.processor.configuration || {}
-      if (!validSignal(config) || !supportsSignalInput(inputType.value,getInputTypes(config.algorithm))) result.processor=t('collectorSignal.invalid')
+      if (!validSignal(config) || !supportsSignalInput(signalType.value,getInputTypes(config.algorithm))) result.processor=t('collectorSignal.invalid')
     }
     if (deadband?.enabled && deadband.provider === 'change') {
       const config=deadband.configuration || {},threshold=Number(config.threshold ?? 0),silence=Number(config.maxSilenceMillis ?? 0)
@@ -244,6 +329,6 @@ export function useProcessingRules(
       (writable.value && writeFormula.editing.value)
     return Object.values(errors.value)[0] || (editing ? t('collectorProcessing.finishFormula') : '')
   })
-  return { managed, rules, groups, visibleGroups, enabled, add, remove, numeric, inputType, signalAlgorithm, signalOptions, pushMode, pushModes, storageValues, storageOptions, cleaningAction, cleaningOptions, conversionModes, simpleConversion, changeConversionMode, formulas, writeFormula,writable,alarm, errors, error,
+  return { managed, rules, groups, visibleGroups, enabled, add, remove, numeric, inputType, signalAlgorithm, signalOptions, pushMode, pushModes, storageValues, storageOptions, cleaningAction, cleaningOptions, conversionModes, conversion, simpleConversion, changeConversionMode, formulas, writeFormula,writable,alarm, errors, error,
     validate:async () => { if (error.value) throw new Error(error.value) } }
 }
