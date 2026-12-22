@@ -87,9 +87,9 @@ export function useProcessingRules(
   ])
   const outputNumeric = computed(()=>signalNumeric.value && !(managed.value.processor?.enabled && managed.value.processor.configuration?.algorithm === 'hysteresis'))
   const pushModes = computed(() => [
-    {value:'formula',label:t('collectorSignal.changeFormula'),icon:'FunctionOutlined',description:t('collectorSignal.changeFormulaHint')},
     {value:'absolute',label:t('collectorSignal.changeAbsolute'),icon:'SwapOutlined',description:t('collectorSignal.changeHint'),disabled:!outputNumeric.value},
     {value:'spanPercent',label:t('collectorSignal.changeSpan'),icon:'PercentageOutlined',description:t('collectorSignal.spanHint'),disabled:!outputNumeric.value},
+    {value:'formula',label:t('collectorSignal.changeFormula'),icon:'FunctionOutlined',description:t('collectorSignal.changeFormulaHint')},
     pointOption('interval', 'ClockCircleOutlined'),
     pointOption('count', 'NumberOutlined'),
   ])
