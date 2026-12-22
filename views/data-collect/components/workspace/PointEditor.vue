@@ -237,7 +237,7 @@ function saveEdit() {
 }
 function apply() {
   if (!isNew.value && !auth.hasPermission('data-collect:update')) return
-  if (!form.value || !rules.value || pluginError.value || plugin.error.value || plugin.loading.value) return
+  if (!form.value || !rules.value || rules.value.error || pluginError.value || plugin.error.value || plugin.loading.value) return
   const editor = form.value
   const processing = rules.value
   emit('apply', async () => {

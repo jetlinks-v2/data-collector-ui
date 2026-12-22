@@ -33,7 +33,7 @@ function environment() {
     '../../../utils/processingDraft': { processingPending }
   })
   const { useWorkspaceActions } = load('views/data-collect/hook/useWorkspaceActions', {
-    'vue-i18n': translations, '../../../api/data-collect/collector': api,
+    'vue-i18n': translations, '@jetlinks-web/utils': { onlyMessage() {} }, '../../../api/data-collect/collector': api,
     '../../../utils/workspaceList': { batchTargets, pointBatchQuery, savedPointIds },
   })
   const points = new Map(['a', 'b'].map(owner => [owner, { id: `${owner}:point`, collectorId: owner, name: `Point ${owner}`, provider: 'example', configuration: {}, state: 'disabled', accessModes: ['read'] }]))

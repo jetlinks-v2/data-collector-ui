@@ -25,11 +25,18 @@
               <WorkspacePointTools ref="pointTools" :key="collector.id" :collector="collector" compact :disabled="batchBusy || saving" @saved="data.loadPoints" />
             </div>
             <j-permission-button v-if="!collector && !choosingProvider && !setupProvider" hasPermission="data-collect:add" size="small" type="primary" @click="startCollection"><AIcon type="PlusOutlined" />{{ $t('collectorWorkspace.newCollection') }}</j-permission-button>
+            <DiagnosticTrigger
+              v-if="headingObject && !batchEditor.open.value"
+              :open="diagnosticId === headingObject.id"
+              :label="$t('collectorWorkspace.diagnostics')"
+              @visibility="visible => visible ? diagnose(collector ? 'collector' : 'channel', headingObject!) : closeDiagnostic()"
+            >
+              <DiagnosticContent :state="diagnosticState" @close="closeDiagnostic" />
+            </DiagnosticTrigger>
             <a-popover v-if="!batchEditor.open.value" v-model:open="moreOpen" trigger="click" placement="bottomRight" overlay-class-name="cw-workspace-popover cw-actions-overlay">
               <button ref="moreTrigger" type="button" class="cw-icon-button" :aria-label="$t('collectorWorkspace.more')" :title="$t('collectorWorkspace.more')" :aria-expanded="moreOpen" @keydown.tab="focusMore" @keydown.down="focusMore" @keydown.esc.stop="closeMore"><AIcon type="MoreOutlined" /></button>
               <template #content><div ref="moreActions" class="cw-overflow-actions" role="group" :aria-label="$t('collectorWorkspace.more')" @click="moreOpen = false" @keydown.tab="focusMore" @keydown.esc.stop="closeMore">
                 <div v-if="headingObject" class="cw-overflow-context" @click.stop>
-            <DiagnosticTrigger :open="diagnosticId === headingObject.id" :label="$t('collectorWorkspace.diagnostics')" @visibility="visible => visible ? diagnose(collector ? 'collector' : 'channel', headingObject!) : closeDiagnostic()"><template #trigger><AIcon type="FileSearchOutlined" /><span>{{ $t('collectorWorkspace.diagnostics') }}</span></template><DiagnosticContent :state="diagnosticState" @close="closeDiagnostic" /></DiagnosticTrigger>
             <a-popconfirm v-if="headingObject && objectState.available.value && !batchEditor.open.value" :title="$t('Channel.index.290640-14', [objectState.label.value])" :description="collector ? headingObject.name : `${headingObject.name} · ${$t('collectorEditing.sharedCount', {count:data.scopedCollectors.value.length})}`" :disabled="objectState.busy.value || batchBusy || saving" @confirm="objectState.toggle">
               <j-permission-button hasPermission="data-collect:update" type="text" size="small" :aria-label="objectState.label.value" :title="objectState.label.value" :loading="objectState.busy.value" :disabled="batchBusy || saving"><AIcon v-if="!objectState.busy.value" :type="objectState.state.value === 'enabled' ? 'StopOutlined' : 'PlayCircleOutlined'" /><span class="cw-action-label">{{ objectState.label.value }}</span></j-permission-button>
             </a-popconfirm>
@@ -62,7 +69,6 @@
                 </template>
                 <j-permission-button v-if="!choosingProvider" hasPermission="data-collect:view" type="text" :disabled="batchBusy || saving" @click="moreTrigger?.focus(); pointLookup.open.value = true"><span class="collector-config-option"><AIcon type="SearchOutlined" /><span class="collector-config-option-copy">{{ $t('collectorPointLookup.title') }}<small>{{ $t('collectorPointLookup.hint') }}</small></span></span></j-permission-button>
                 <a-button type="text" @click="advanced = true"><span class="collector-config-option"><AIcon type="ControlOutlined" /><span class="collector-config-option-copy">{{ $t('collectorWorkspace.advanced') }}<small>{{ $t('collectorOptions.advancedHint') }}</small></span></span></a-button>
-                <a-button type="text" @click="refresh"><span class="collector-config-option"><AIcon type="ReloadOutlined" /><span class="collector-config-option-copy">{{ $t('collectorWorkspace.refresh') }}<small>{{ $t('collectorOptions.refreshHint') }}</small></span></span></a-button>
               </div></template>
             </a-popover>
           </div>
@@ -378,7 +384,6 @@ function focusMore(event: KeyboardEvent) {
   else if (!event.shiftKey && event.currentTarget === moreTrigger.value && first) { event.preventDefault(); first.focus({ preventScroll: true }) }
 }
 function closeMore() { moreOpen.value = false; moreTrigger.value?.focus({ preventScroll: true }) }
-watch(moreOpen, open => { if (!open && diagnosticId.value === headingObject.value?.id) closeDiagnostic() })
 const objectDeleteAction = computed(() => {
   const object = headingObject.value
   if (!object) return

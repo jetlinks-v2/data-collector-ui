@@ -23,9 +23,11 @@
   .cw-link,.cw-icon-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 3px; border: 0; background: transparent; color: var(--cw-blue); font-size: 12px; border-radius: 4px; }
   .cw-icon-button { width: 32px; height: 32px; color: var(--cw-sub); flex: none; font-size: 16px; }
   .cw-icon-button:hover,.cw-link:hover { background: var(--cw-soft); }
-  .cw-diagnostic-trigger>.anticon { color: var(--cw-sub); }
-  .cw-diagnostic-trigger:hover>.anticon,.cw-diagnostic-trigger[aria-expanded=true]>.anticon { color: var(--cw-blue); }
-  .cw-diagnostic-trigger[aria-expanded=true] { background: var(--cw-soft); }
+  .cw-diagnostic-trigger {
+    display:inline-flex; align-items:center; justify-content:center; gap:6px; height:var(--cw-action-height);
+    padding-inline:8px; border:0; border-radius:4px; background:transparent; color:var(--cw-ink); font-size:12px; cursor:pointer;
+    &:hover, &[aria-expanded=true] { color:var(--cw-blue); background:var(--cw-soft); }
+  }
   .cw-glyph { flex: none; color: var(--cw-blue); }
   .cw-layout { height: 100%; }
   .cw-navigation-pane { height:100%; min-height:0; overflow:hidden; }
@@ -370,7 +372,6 @@
   .cw-point-status .cw-runtime-status { padding:2px 4px; gap:5px; }
   .cw-point-status .cw-runtime-status>.cw-badge { background:none; padding:0; }
   .cw-runtime-entry .cw-badge { background:none; padding:0; }
-  .cw-inline .cw-point:not(.selected):not(:hover):not(:focus-within) .cw-diagnostic-trigger:not(.cw-attention):not([aria-expanded=true]) { opacity:0; pointer-events:none; }
   .cw-inline .cw-point .cw-value-expand { opacity:.3; }
   .cw-inline .cw-point .cw-value-trigger:is(:hover,:focus-visible) .cw-value-expand { opacity:1; }
   .cw-point-reading>.cw-runtime-indicators { min-height:24px; padding:0; }
@@ -692,8 +693,6 @@
 .cw-overflow-actions { display:flex; flex-direction:column; width:260px; max-width:calc(100vw - 48px); max-height:calc(100vh - 96px); overflow:auto; overscroll-behavior:contain; }
 .cw-overflow-actions .ant-btn { display:flex; width:100%; height:auto; padding:5px 10px; text-align:left; white-space:normal; }
 .cw-overflow-context { display:flex; flex-direction:column; }
-.cw-overflow-actions .cw-diagnostic-trigger { display:flex; align-items:center; gap:10px; width:100%; min-height:28px; padding:5px 10px; border:0; border-radius:4px; background:transparent; color:var(--text-color); font-size:12px; text-align:left; cursor:pointer; }
-.cw-overflow-actions .cw-diagnostic-trigger:hover,.cw-overflow-actions .cw-diagnostic-trigger[aria-expanded=true] { background:var(--bg-color-container); color:var(--primary-color); }
 .cw-overflow-actions .collector-config-option { display:flex; align-items:center; gap:10px; min-width:0; }
 .cw-overflow-actions .collector-config-option>.anticon { color:var(--text-color-secondary); }
 .cw-overflow-actions .collector-config-option-copy { display:flex; flex-direction:column; min-width:0; line-height:18px; }
@@ -789,6 +788,8 @@
 .cw-diagnostic .cw-timeline { max-height:none; overflow:visible; }
 .cw-diagnostic .cw-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .cw-diagnostic .cw-icon-button { border: 0; background: none; color: var(--text-color-secondary); cursor: pointer; padding: 4px; }
+.cw-runtime-meta .cw-badge, .cw-runtime-meta small, .cw-diagnostic .ant-collapse, .cw-diagnostic .ant-spin-container { font-size:12px; }
+.cw-runtime-meta .cw-badge { display:inline-flex; align-items:center; gap:4px; }
 .cw-runtime-meta { display: flex; justify-content: space-between; padding: 8px 0; color: var(--text-color-secondary); font-size: 12px; }
 .cw-diagnostic-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 12px; }
 .cw-diagnostic-metrics>div { display: flex; justify-content: space-between; gap: 5px; font-size: 12px; }

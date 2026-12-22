@@ -37,7 +37,12 @@ export function useProcessingFormula(key:'converter'|'outlier'|'deadband', getVa
     // 输入类型通过 schema 交给公共组件，它按当前选区的参数/返回类型控制候选。
     functions:catalog.functions.value,
   }))
-  function start() { if (!value.value) return; pending.value=JSON.parse(JSON.stringify(value.value));invalid.value=false;editing.value=true }
+  function start(initial = value.value) {
+    if (!initial) return
+    pending.value = JSON.parse(JSON.stringify(initial))
+    invalid.value = false
+    editing.value = true
+  }
   function cancel() { editing.value=false;invalid.value=false;typeError.value=false;pending.value=undefined;stepDraft.value=undefined }
   function update(next:StructuredExpression) { pending.value=next;typeError.value=false;invalid.value=false }
   function done(finish:()=>boolean) {
@@ -46,7 +51,8 @@ export function useProcessingFormula(key:'converter'|'outlier'|'deadband', getVa
     // 与属性预处理一致：转换公式的显式空值表示忽略样本，不属于类型错误。
     if (!(key === 'converter' && actual === 'null') && actual !== 'unknown' && expected !== 'unknown' && actual !== expected) { invalid.value=true;typeError.value=true;return }
     const old = getValue()
-    setValue({ ...old,enabled:true,provider:'expression',configuration:{ ...old?.configuration,[field]:pending.value,[modeKey]:'formula' } })
+    const previous = old?.provider === 'point-mapping' ? {} : old?.configuration
+    setValue({ ...old,enabled:true,provider:'expression',configuration:{ ...previous,[field]:pending.value,[modeKey]:'formula' } })
     cancel()
   }
   function updateSteps(next:ArithmeticStepValues) {

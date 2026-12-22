@@ -1,4 +1,5 @@
 import { computed, ref, watch, type Ref } from 'vue'
+import { onlyMessage } from '@jetlinks-web/utils'
 import { useI18n } from 'vue-i18n'
 import { enablePoints, disablePoints, deletePoints } from '../../../api/data-collect/collector'
 import { batchTargets, pointBatchQuery, savedPointIds, type PointBatchAction } from '../../../utils/workspaceList'
@@ -52,17 +53,15 @@ export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, h
         const count = Number(response.result)
         failed.value = count !== targets.length
         // 单点操作直接在原位切换启停按钮，异常仍沿用工具栏反馈。
-        if (!single || failed.value) feedback.value =
-          action === 'delete'
-            ? t('collectorPointDelete.result', { count, total: targets.length })
-            : t(
-                failed.value
-                  ? 'collectorList.partial'
-                  : action === 'enable'
-                  ? 'collectorList.enabledDone'
-                  : 'collectorList.disabledDone',
-                { count, total: targets.length }
-              )
+        if (action === 'delete') {
+          const message = t('collectorPointDelete.result', { count, total: targets.length })
+          if (failed.value) feedback.value = message
+          else if (!single) onlyMessage(message)
+        } else if (!single || failed.value) {
+          const key = failed.value ? 'collectorList.partial'
+            : action === 'enable' ? 'collectorList.enabledDone' : 'collectorList.disabledDone'
+          feedback.value = t(key, { count, total: targets.length })
+        }
         // Refresh actual state even when fewer rows were changed; never invent per-row success.
         if (data.collector.value?.id === collectorId) await data.loadPoints()
         if (single) return
