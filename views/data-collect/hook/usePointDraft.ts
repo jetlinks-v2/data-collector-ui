@@ -38,12 +38,12 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
   const error = computed(() => dirty.value ? active.value?.error || '' : '')
   const revision = ref(0)
   const hasChanges = computed(() => dirty.value || saving.value || drafts.size > 0)
-  // Batch operations belong to the current collector; leaving the page protects every draft.
   const currentDrafts = computed(() => {
     const id = collector.value?.id
-    if (!id) return []
-    const items = [...drafts.values()].filter(draft => draft.model.collectorId === id)
-    if ((dirty.value || saving.value) && active.value?.model.collectorId === id) items.unshift(active.value)
+    // 全部点位包含各采集器已保存的点位，未创建的草稿只保留在所属采集器。
+    const inScope = (draft: Draft) => id ? draft.model.collectorId === id : !draft.model.id.startsWith('_new:')
+    const items = [...drafts.values()].filter(inScope)
+    if ((dirty.value || saving.value) && active.value && inScope(active.value)) items.unshift(active.value)
     return items.map(({ model, baseline }) => ({ id: model.id, name: model.name || baseline.name, pointKey: model.pointKey }))
   })
   const hasCurrentChanges = computed(() => currentDrafts.value.length > 0)

@@ -38,8 +38,8 @@ export function useWorkspaceRoute(
     return canSelect()
   })
 
-  // 只监听范围和目录就绪信号，实时值变化不参与导航，也不重复加载点位。
-  watch([() => route.path, () => route.query.scopeType, () => route.query.scopeId, data.initializing], () => {
+  // 实时值变化不参与导航，也不重复加载点位。
+  watch([() => route.path, () => route.query.scopeType, () => route.query.scopeId, () => route.query.pointFilter, data.initializing], () => {
     if (route.path !== path || data.initializing.value) return
     const requested = readCollectScope(route.query)
     const collector = requested.scopeType === 'collector' ? data.collectors.value.find(item => item.id === requested.scopeId) : undefined
@@ -51,7 +51,13 @@ export function useWorkspaceRoute(
       origin.value = collector ? readOrigin(collector) : undefined
       apply(collector, channel)
     } else if (collector && !origin.value) origin.value = readOrigin(collector)
-    const query = { ...route.query, ...collectScopeQuery(resolved) }
+    // 切换范围会清空筛选，工作台带来的条件在范围恢复后只应用一次。
+    const { pointFilter } = route.query
+    if (resolved.scopeType === 'all' && (pointFilter === 'attention' || pointFilter === 'all')) {
+      data.pointState.value = pointFilter === 'attention' ? 'attention' : ''
+      data.pointSearch.value = []
+    }
+    const query = { ...route.query, ...collectScopeQuery(resolved), pointId: collector ? route.query.pointId : undefined, pointFilter: undefined }
     if (router.resolve({ path, query }).fullPath !== route.fullPath) void router.replace({ path, query })
   }, { immediate: true, flush: 'sync' })
 
@@ -60,7 +66,7 @@ export function useWorkspaceRoute(
       : channel ? { scopeType: 'channel', scopeId: channel.id } : { scopeType: 'all', scopeId: '' }
     let parent = data.collector.value ? parentScope.value : current()
     if (parent.scopeType === 'channel' && parent.scopeId !== collector?.channelId) parent = { scopeType: 'all', scopeId: '' }
-    return router.push({ path, query: { ...route.query, ...collectScopeQuery(scope) }, state: collector ? { collectorReturnType: parent.scopeType, collectorReturnId: parent.scopeId } : {} })
+    return router.push({ path, query: { ...route.query, ...collectScopeQuery(scope), pointId: undefined }, state: collector ? { collectorReturnType: parent.scopeType, collectorReturnId: parent.scopeId } : {} })
   }
   return { select, parentScope }
 }

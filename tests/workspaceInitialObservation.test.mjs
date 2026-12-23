@@ -260,6 +260,38 @@ test('history shares the workspace stream, retains its point outside the viewpor
   } finally {value.close()}
 })
 
+test('全部点位使用同一份筛选目录，按所属采集器订阅并在离开时释放', async () => {
+  const value = await reconnectingWorkspace(true)
+  const { data, api, observations } = value
+  try {
+    const rows = [
+      { id: 'a', name: 'A', collectorId: 'collector' },
+      { id: 'b', name: 'B', collectorId: 'other' },
+      { id: 'c', name: 'C', collectorId: 'other' },
+    ]
+    api.listWorkspacePoints = async query => {
+      assert.deepEqual(query.terms, [])
+      return { success: true, result: rows }
+    }
+    data.select()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(data.pointScope.value, true)
+    assert.deepEqual(data.filteredPoints.value.map(row => row.id), ['a', 'b', 'c'])
+    assert.equal(data.pointOwner('b').id, 'other')
+    data.setVisiblePoints(['a', 'b'])
+    const streams = observations.slice(-2)
+    assert.deepEqual(streams.map(({ id, pointIds }) => [id, pointIds]), [['collector', ['a']], ['other', ['b']]])
+    await data.applyPoint('b', { ...rows[1], name: 'B2' })
+    streams[1].observer.next({ nodes: [{ points: [{ id: 'b', available: true, state: 'running' }] }] })
+    assert.equal(data.pointsById.value.get('b').name, 'B2')
+    assert.equal(data.pointsById.value.get('b').runtime.state, 'running')
+    assert.equal(data.pointsById.value.get('a').runtime, undefined)
+    data.select(undefined, 'channel')
+    assert.equal(data.pointScope.value, false)
+    assert.ok(streams.every(stream => stream.observer.closed))
+  } finally { value.close() }
+})
+
 test('search inputs filter after typing or clearing and cancel pending work when leaving',async()=>{
   const value=await reconnectingWorkspace(),{data}=value
   const settle=()=>new Promise(resolve=>setTimeout(resolve,280))
@@ -271,8 +303,8 @@ test('search inputs filter after typing or clearing and cancel pending work when
     assert.deepEqual(data.filteredPoints.value.map(row=>row.id),['second'])
     data.pointSearch.value=[];await vue.nextTick();await settle()
     assert.equal(data.filteredPoints.value.length,2,'clear restores the point list without Enter')
-    data.select();await new Promise(resolve=>setImmediate(resolve))
-    data.collectors.value=data.collectors.value.map(row=>({...row,name:row.id}))
+    data.collectors.value=data.collectors.value.map(row=>({...row,name:row.id,channelId:'channel'}))
+    data.select(undefined,'channel');await new Promise(resolve=>setImmediate(resolve))
     data.search.value=[{column:'name',termType:'like',value:'other'}];await vue.nextTick();await settle()
     assert.deepEqual(data.filteredCollectors.value.map(row=>row.id),['other'])
     data.search.value=[{column:'name',termType:'like',value:'collector'}];await vue.nextTick()

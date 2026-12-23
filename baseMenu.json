@@ -1,21 +1,21 @@
 [
   {
-    "code": "resources-devices",
-    "name": "设备管理",
+    "code": "resources",
+    "name": "资源中心",
     "owner": "iot",
     "i18nMessages": {
       "name": {
-        "zh_CN": "设备管理",
-        "en_US": "Devices",
-        "en": "Devices",
-        "ja": "デバイス管理",
-        "ja_JP": "デバイス管理"
+        "zh_CN": "资源中心",
+        "en_US": "Resources",
+        "en": "Resources",
+        "ja": "リソースセンター",
+        "ja_JP": "リソースセンター"
       }
     },
-    "id": "jetlinks-resource-devices",
-    "url": "/resources/devices",
-    "icon": "icon-shebeiguanli",
-    "sortIndex": 3,
+    "id": "jetlinks-resource",
+    "url": "/resources",
+    "icon": "icon-ziyuanzhongxin",
+    "sortIndex": 2,
     "permissions": [],
     "buttons": [],
     "options": {

@@ -33,7 +33,7 @@ export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, h
   watch([data.pointSort, data.pointState, data.pointSearch], clear)
   async function run(action: PointBatchAction, pointId?: string) {
     const collectorId = data.collector.value?.id
-    if (!collectorId || state.value.busy || state.value.blocked) return
+    if ((!collectorId && !data.pointScope.value) || state.value.busy || state.value.blocked) return
     const single = pointId !== undefined
     if (single && selecting.value) return
     const targetIds = single ? [pointId] : keys.value
@@ -47,7 +47,8 @@ export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, h
         await data.trial(targets)
       } else {
         const response = await { enable: enablePoints, disable: disablePoints, delete: deletePoints }[action](
-          pointBatchQuery(collectorId, targets)
+          collectorId ? pointBatchQuery(collectorId, targets)
+            : { terms: [{ column: 'id', termType: 'in', value: targets }] }
         )
         if (!response.success) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
         const count = Number(response.result)

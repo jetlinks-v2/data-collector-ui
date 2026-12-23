@@ -7,15 +7,18 @@ import { pointRecording } from '../../../utils/runtimePresentation'
 import type { CollectorObject, CollectorObservation, EntityKind, MetricDefinition, RuntimeSnapshot, RecordingSnapshot, WorkspaceRecordingTarget } from '../../../types/workspace'
 
 /** 指标优先复用页面实时流；浮层只按需读取完整回放，不控制采集器录制策略。 */
-export function useWorkspaceRuntime(collector:Ref<CollectorObject|undefined>,paused:Ref<boolean>,observation:Ref<CollectorObservation|undefined>,sharedRecording:Ref<RecordingSnapshot|undefined>,recordingTarget:Ref<WorkspaceRecordingTarget|undefined>,summaries:{collectors:Ref<CollectorObject[]>;channels:Ref<CollectorObject[]>}) {
+export function useWorkspaceRuntime(collector:Ref<CollectorObject|undefined>,paused:Ref<boolean>,observation:Ref<CollectorObservation|undefined>,sharedRecording:Ref<RecordingSnapshot|undefined>,recordingTarget:Ref<WorkspaceRecordingTarget|undefined>,summaries:{collectors:Ref<CollectorObject[]>;channels:Ref<CollectorObject[]>;pointsById:Ref<Map<string,CollectorObject>>}) {
   const {t,locale}=useI18n()
   const snapshot=shallowRef<RuntimeSnapshot>(),recording=shallowRef<RecordingSnapshot>()
   const definitions=shallowRef<MetricDefinition[]>([]),error=ref(''),loading=ref(false)
   const target=ref<{kind:EntityKind;id:string}>(),open=ref(false)
+  const targetPoint = computed(() => target.value?.kind === 'point' && !collector.value
+    ? summaries.pointsById.value.get(target.value.id) : undefined)
+  const ownerId = computed(() => collector.value?.id || targetPoint.value?.collectorId)
   const sharedSnapshot=computed(()=>{
     const current=target.value
     if(!current)return
-    if(current.kind === 'point')return observedRuntime(observation.value,current.kind,current.id)
+    if(current.kind === 'point')return targetPoint.value?.runtime || observedRuntime(observation.value,current.kind,current.id)
     const objects=current.kind === 'channel' ? summaries.channels.value : summaries.collectors.value
     return objects.find(object=>object.id === current.id)?.runtime
   })
@@ -24,7 +27,7 @@ export function useWorkspaceRuntime(collector:Ref<CollectorObject|undefined>,pau
   function cancelRecording() { if(recordingTarget.value)recordingTarget.value=undefined }
   function cancel() { ++revision;subscription?.unsubscribe();subscription=undefined;cancelRecording();loading.value=false }
   function connectRecording() {
-    const id=collector.value?.id,serverId=snapshot.value?.serverId
+    const id=ownerId.value,serverId=snapshot.value?.serverId
     if(!active || !open.value || paused.value || document.hidden || !id || !serverId || !snapshot.value?.available || target.value?.kind === 'channel'){cancelRecording();return}
     if(recordingTarget.value?.collectorId !== id || recordingTarget.value.serverId !== serverId)recordingTarget.value={collectorId:id,serverId,interval:1000}
   }
@@ -60,7 +63,7 @@ export function useWorkspaceRuntime(collector:Ref<CollectorObject|undefined>,pau
   function close(){open.value=false;cancel()}
   watch([target,open,paused,locale],connect)
   watch(sharedRecording,value=>{
-    if(open.value && value && value.collectorId === collector.value?.id && value.serverId === snapshot.value?.serverId){recording.value=value;error.value=''}
+    if(open.value && value && value.collectorId === ownerId.value && value.serverId === snapshot.value?.serverId){recording.value=value;error.value=''}
   })
   watch(sharedSnapshot,shared=>{
     if(!open.value || !target.value || paused.value || !active || document.hidden)return
