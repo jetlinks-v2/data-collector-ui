@@ -2,7 +2,7 @@
   <div class="batch-item" @click.stop="onClick">
     <div class="item-content">
       <div class="item-avatar">
-        <img :width="40" :height="40" :src="record.photoUrl || DeviceGateWayImg" />
+        <img :width="40" :height="40" :src="getFileReadUrl(record.photoUrl) || DeviceGateWayImg" />
       </div>
       <div class="item-body">
         <div class="item-body-title">
@@ -40,6 +40,7 @@
 </template>
 
 <script setup>
+import { getFileReadUrl } from '@jetlinks-web-core/api/comm'
 import DeviceGateWayImg from '../../../../assets/device-gateway.png'
 
 defineOptions({ name: 'BatchCard' })

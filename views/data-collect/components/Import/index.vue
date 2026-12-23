@@ -67,6 +67,7 @@
 </template>
 
 <script setup>
+import { getFileDownloadUrl } from '@jetlinks-web-core/services/file-address';
 import {FileStaticPath} from "@jetlinks-web-core/api/comm";
 import {downloadFileByUrl, getToken, onlyMessage} from "@jetlinks-web/utils";
 import {useI18n} from "vue-i18n";
@@ -119,7 +120,7 @@ const result = reactive({
   loading: false,
   success: 0,
   error: 0,
-  errMessage: undefined
+  errMessage: ''
 })
 const disabled = ref(false)
 const templateLoading = ref(false)
@@ -131,7 +132,7 @@ const submitData = (file) => {
     result.loading = true
     result.success = 0
     result.error = 0
-    result.errMessage = undefined
+    result.errMessage = ''
     const obs = new Observable(observer => {
       fetch(props.request(), {
         method: 'POST',
@@ -248,7 +249,7 @@ const beforeUpload = (_file, fileList) => {
 };
 
 const downError = () => {
-  window.open(result.errMessage);
+  if (result.errMessage) window.open(getFileDownloadUrl(result.errMessage));
 };
 
 const downTemplate = async (type) => {

@@ -50,7 +50,7 @@
                                 :width="80"
                                 :height="80"
                                 :src="
-                                    slotProps?.photoUrl ||
+                                    getFileReadUrl(slotProps?.photoUrl) ||
                                     DeviceGatewayImg
                                 "
                             />
@@ -100,6 +100,7 @@
 </template>
 
 <script setup>
+import { getFileReadUrl } from '@jetlinks-web-core/api/comm';
 import {query, queryNoPagingPost, queryTree} from '../../../../api/others';
 import dayjs from 'dayjs'
 import {onlyMessage} from '@jetlinks-web/utils';

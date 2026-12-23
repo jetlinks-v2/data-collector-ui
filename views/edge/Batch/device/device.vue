@@ -40,7 +40,7 @@
                     >
                         <template #img>
                           <Image
-                            :src="slotProps?.photoUrl || DeviceCardImg"
+                            :src="getFileReadUrl(slotProps?.photoUrl) || DeviceCardImg"
                             class="card-list-img-80"
                           />
                         </template>
@@ -88,6 +88,7 @@
 </template>
 
 <script setup>
+import { getFileReadUrl } from '@jetlinks-web-core/api/comm';
 import { query, queryNoPagingPost, queryTree, detail } from '../../../../api/others';
 import { getContext } from '../util';
 import { omit } from 'lodash-es';

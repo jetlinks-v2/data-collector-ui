@@ -67,7 +67,7 @@
                                 :width="80"
                                 :height="80"
                                 :src="
-                                    slotProps?.photoUrl ||
+                                    getFileReadUrl(slotProps?.photoUrl) ||
                                     DeviceGatewayImg
                                 "
                                 alt=""
@@ -175,6 +175,7 @@
 </template>
 
 <script setup lang="ts">
+import { getFileReadUrl } from '@jetlinks-web-core/api/comm';
 import { createReusableTemplate } from '@vueuse/core'
 
 import Save from './Save/index.vue';
