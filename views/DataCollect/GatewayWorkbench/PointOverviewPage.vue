@@ -1,5 +1,5 @@
 <template>
-  <GatewayWorkbench :device="{ id: 'edge-runtime' }" view="overview" standalone />
+  <GatewayWorkbench />
 </template>
 
 <script setup lang="ts">

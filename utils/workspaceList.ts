@@ -4,9 +4,27 @@ import { objectDisplayState, objectTone, stateValue } from '../types/workspace'
 
 export type WorkspaceSort = 'newest' | 'name' | 'pointKey' | 'attention' | 'duration' | 'gap' | 'filtered'
 /** A query-time index contains scalar summaries, never the latest value or per-node metric trees. */
-export interface WorkspaceRuntimeIndex { state: string; priority: number; duration?: number; gap?: number; filtered?: number }
-export const pointIndexMetrics = ['lastCollectionTimeNanos', 'expectedIntervalMillis', 'receivedAgeNanos', 'lastReceivedIntervalNanos', 'filteredOutlierSamples', 'filteredUnchangedSamples', 'filteredDeadbandSamples', 'filteredConversionSamples']
-export const collectorIndexMetrics = ['lastTaskTimeNanos', 'pending', ...pointIndexMetrics.slice(4)]
+export interface WorkspaceRuntimeIndex { state: string; priority: number; attention?: boolean; duration?: number; gap?: number; filtered?: number }
+const filterMetrics = ['filteredOutlierSamples', 'filteredUnchangedSamples', 'filteredDeadbandSamples', 'filteredConversionSamples']
+export const pointAttentionMetrics = ['lastDataTime', 'scheduledHere', 'scheduledSamples', 'expectedIntervalMillis', 'scheduledAgeNanos']
+export const pointIndexMetrics = ['lastCollectionTimeNanos', 'receivedAgeNanos', 'lastReceivedIntervalNanos', ...pointAttentionMetrics, ...filterMetrics]
+export const collectorIndexMetrics = ['lastTaskTimeNanos', 'pending', ...filterMetrics]
+
+/** 首帧到达前只识别已停用的点位。全量索引只取最后一次有效采样时间，不下载点值。 */
+export function pointNeedsAttention(point: PointRow) {
+  if (['disabled', 'paused', 'stopped'].includes(stateValue(point.state))) return true
+  if (!point.runtime) return false
+  if (objectTone(point) !== 'ok') return true
+  const nodes = point.monitoring?.nodes || [point.runtime]
+  if (!point.latest && !nodes.some(node => {
+    const time = node.metrics?.values.lastDataTime
+    return node.available && time?.available && time.value != null
+  })) return true
+  const cadence = point.monitoring?.cadence
+  // 仅按周期采样判断超时，手动试读不会重置周期时间。
+  return !!cadence && (!cadence.count || (cadence.ageNanos != null && Math.floor(cadence.ageNanos / 2_000_000) > cadence.expectedMillis))
+}
+
 export const runtimeSort = (sort: WorkspaceSort) => ['attention', 'duration', 'gap', 'filtered'].includes(sort)
 export const runtimeFilter = (state: string) => !!state && !['enabled', 'disabled'].includes(state)
 
@@ -15,7 +33,7 @@ function matchesState(object:CollectorObject, state:string, index:Map<string,Wor
   if(!runtimeFilter(state))return stateValue(object.state) === state
   const value=index.get(object.id)
   if(!value)return false
-  if(state === 'attention')return value.priority <= 1
+  if(state === 'attention')return value.attention ?? (value.priority <= 1)
   if(state === 'running')return ['running','recovered'].includes(value.state)
   if(state === 'protection')return ['open','retrying','halfOpen'].includes(value.state)
   return value.state === state
@@ -63,7 +81,7 @@ export function workspaceStateCounts(objects:CollectorObject[],search:WorkspaceM
   return counts
 }
 
-export function workspaceRuntimeIndex(object: CollectorObject): WorkspaceRuntimeIndex {
+export function workspaceRuntimeIndex(object: CollectorObject, kind: 'collector' | 'point' = 'collector'): WorkspaceRuntimeIndex {
   const monitoring = object.monitoring
   const interval = monitoring?.receivedIntervalNanos
   const age = monitoring?.receivedAgeNanos
@@ -74,6 +92,7 @@ export function workspaceRuntimeIndex(object: CollectorObject): WorkspaceRuntime
   const priority = inactive ? 4 : tone === 'bad' || Object.entries(counts).some(([state, count]) => count > 0 && ['collectionError', 'failed', 'open'].includes(state)) ? 0
     : tone === 'warn' || monitoring?.pending || monitoring?.pointSummary?.longGap ? 1 : tone === 'gray' ? 2 : 3
   return { state: stateValue(objectDisplayState(object)), priority, duration: monitoring?.durationNanos,
+    attention: kind === 'point' ? pointNeedsAttention(object) : undefined,
     gap: expected && interval != null ? Math.max(interval, age || 0) / (expected * 1e6) : undefined, filtered: monitoring?.filteredTotal }
 }
 

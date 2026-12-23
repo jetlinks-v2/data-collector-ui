@@ -1,12 +1,5 @@
 <template>
-  <section class="point-overview" :class="{ standalone }">
-    <header v-if="!standalone" class="overview-title">
-      <h2>{{ t('collectorGatewayWorkbench.pointOverview') }}</h2>
-      <a-button @click="$emit('back')">
-        <LeftOutlined />{{ t('collectorGatewayWorkbench.backWorkbench') }}
-      </a-button>
-    </header>
-
+  <section class="point-overview">
     <a-spin :spinning="loading">
       <section class="summary">
         <article class="surface total">
@@ -15,7 +8,7 @@
             <strong>{{ points.length }}</strong>
           </div>
           <div class="counts">
-            <div><span><i class="dot" />{{ t('collectorGatewayWorkbench.normalPoints') }}</span><b>{{ points.length - issues.length }}</b></div>
+            <div><span><i class="dot" />{{ t('collectorGatewayWorkbench.normalPoints') }}</span><b>{{ healthyCount }}</b></div>
             <a-button type="text" :disabled="!issues.length" @click="openPoints('attention')">
               <span><i class="dot" :class="{ stale: issues.length }" />{{ t('collectorGatewayWorkbench.attentionPoints') }}</span>
               <b>{{ issues.length }}</b>
@@ -79,18 +72,18 @@
                 <PointValueDisplay :point="point" :unit="point.unit" empty-text="—" preview-bytes="inline" />
               </div>
               <div class="meta">
-                <i class="dot" :class="{ stale: needsAttention(point) }" />
+                <i class="dot" :class="{ pending: !point.runtime, stale: needsAttention(point) }" />
                 <time :title="sampleTime(point, true)">{{ sampleTime(point) }}</time>
                 <span>{{ period(point) }}</span>
               </div>
               <PointIo :point="point" :parent-enabled="parentEnabled(point)"
-                :trial="pointTrial.singles.get(point.id)?.state.value"
+                :writing="pendingWrite === point.id" :trial="pointTrial.singles.get(point.id)?.state.value"
                 @stop="pointTrial.singles.get(point.id)?.stop()"
                 @read="$emit('read', point)" @write="$emit('write', point)" @history="$emit('history', point)" />
             </article>
             <a-empty v-if="!loading && !pagedPoints.length" class="empty-points" :description="t('collectorGatewayWorkbench.emptyPoint')" />
           </div>
-          <CorePagination v-if="filteredPoints.length > pageSize" v-model:current="page" size="small"
+          <CorePagination v-if="filteredPoints.length > pageSize" v-model:current="page"
             :page-size="pageSize" :total="filteredPoints.length" :show-size-changer="false" />
         </section>
 
@@ -126,14 +119,14 @@ import { useI18n } from 'vue-i18n'
 import { useElementBounding, useElementSize, useWindowSize } from '@vueuse/core'
 import {
   DownloadOutlined, ExportOutlined, FilterOutlined, InfoCircleOutlined, WarningOutlined,
-  LeftOutlined, RightOutlined, StarFilled, StarOutlined,
+  RightOutlined, StarFilled, StarOutlined,
 } from '@ant-design/icons-vue'
 import ConditionFilter, { type ConditionFilterField, type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
 import CorePagination from '@jetlinks-web-core/components/CorePagination'
 import { useMenuStore } from '@jetlinks-web-core/store/menu'
-import { onlyMessage } from '@jetlinks-web/utils'
-import { objectTone, pointAddress, stateValue, type CollectorObject, type PointRow } from '../../../types/workspace'
-import { workspaceSearch } from '../../../utils/workspaceList'
+import { onlyMessage } from '@jetlinks-web-core/utils/comm'
+import { pointAddress, stateValue, type CollectorObject, type PointRow } from '../../../types/workspace'
+import { pointNeedsAttention as needsAttention, workspaceSearch } from '../../../utils/workspaceList'
 import PointValueDisplay from '../../data-collect/components/workspace/PointValueDisplay.vue'
 import PointIo from '../../data-collect/components/workspace/PointIo.vue'
 import type { usePointTrial } from '../../data-collect/hook/usePointTrial'
@@ -147,10 +140,9 @@ const props = defineProps<{
   loading: boolean
   runningHistory: Array<number | undefined>
   rateStats: { received?: number; filtered?: number; output?: number }
-  standalone?: boolean
+  pendingWrite: string
 }>()
 defineEmits<{
-  back: []
   'toggle-favorite': [id: string]
   read: [point: PointRow]
   write: [point: PointRow]
@@ -192,13 +184,6 @@ function owner(point: PointRow) {
 function parentEnabled(point: PointRow) {
   return stateValue(byCollector.value.get(point.collectorId || '')?.state) === 'enabled'
 }
-function needsAttention(point: PointRow) {
-  if (!point.latest || objectTone(point) !== 'ok') return true
-  const cadence = point.monitoring?.cadence
-  if (!cadence) return false
-  // 与网关 PointRuntimeSummary 的 longGap 口径保持一致，手动试读不刷新周期采集时间。
-  return !cadence.count || (cadence.ageNanos != null && Math.floor(cadence.ageNanos / 2_000_000) > cadence.expectedMillis)
-}
 function issueLabel(point: PointRow) {
   if (['disabled', 'paused', 'stopped'].includes(stateValue(point.state))) return t('collectorGatewayWorkbench.disabled')
   if (point.runtime?.currentFailure || point.runtime?.available === false) return t('collectorGatewayWorkbench.attentionPoints')
@@ -234,6 +219,7 @@ function openPoint(point: PointRow) {
   })
 }
 
+const healthyCount = computed(() => props.points.filter(point => point.runtime && !needsAttention(point)).length)
 const issues = computed(() => props.points.filter(needsAttention))
 const matchPoint = computed(() => workspaceSearch(searchTerms.value))
 const filteredPoints = computed(() => {
@@ -285,12 +271,10 @@ watch(() => filteredPoints.value.length, count => {
   container-type: inline-size;
   min-width: 0;
   min-height: 100%;
-  padding: 16px;
-  background: var(--page-background, #f4f5f8);
+  background: transparent;
   border-radius: 18px;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
-  &.standalone { padding: 0; background: transparent; }
   h2, h3 { margin: 0; color: inherit; font-weight: 600; }
   h2 { font-size: 24px; line-height: 34px; }
   h3 { font-size: 18px; line-height: 26px; white-space: nowrap; }
@@ -298,11 +282,10 @@ watch(() => filteredPoints.value.length, count => {
   .ellipsis { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 .warning { color: var(--alert, #c55129); font-size: 12px; white-space: nowrap; }
-.overview-title, .section-head, .card-title, .owner, .meta, .counts span, .metric > span, .metric strong {
+.section-head, .card-title, .owner, .meta, .counts span, .metric > span, .metric strong {
   display: flex;
   align-items: center;
 }
-.overview-title { justify-content: space-between; margin-bottom: 16px; }
 .surface {
   min-width: 0;
   border: 1px solid color-mix(in srgb, var(--wire) 70%, transparent);
@@ -341,6 +324,7 @@ watch(() => filteredPoints.value.length, count => {
   .ant-btn:not(:disabled):hover { color: var(--accent); background: transparent; }
 }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #13b687; }
+.dot.pending { background: var(--sub); }
 .dot.stale { background: #f27b48; }
 .bars {
   display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end;
@@ -478,7 +462,6 @@ watch(() => filteredPoints.value.length, count => {
   .summary .rates .metric { padding-inline: 8px; }
   .summary .rates .metric > span { font-size: 12px; }
   .summary .rates strong { font-size: 19px; }
-  .overview-title h2 { font-size: 21px; }
   .dashboard .section-head { gap: 8px; }
 }
 </style>

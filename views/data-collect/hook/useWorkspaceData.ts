@@ -87,7 +87,7 @@ export function useWorkspaceData() {
   const stateCounts=computed(()=>{
     const rows=pointScope.value ? points.value.filter(point => !point.id.startsWith('_new:')) : scopedCollectors.value
     const index=new Map(pointScope.value ? pointIndex.value : collectorIndex.value)
-    for(const row of rows)if(row.runtime && !index.has(row.id))index.set(row.id,workspaceRuntimeIndex(row))
+    for(const row of rows)if(row.runtime && !index.has(row.id))index.set(row.id,workspaceRuntimeIndex(row, pointScope.value ? 'point' : 'collector'))
     return workspaceStateCounts(rows,pointScope.value ? pointMatch.value : collectorMatch.value,index)
   })
   let countSubscription:Subscription|undefined
@@ -129,7 +129,7 @@ export function useWorkspaceData() {
   function updateRuntimeOrder(updatedPoints:PointRow[] = []) {
     if(updatedPoints.length) {
       const index=new Map(pointIndex.value)
-      for(const row of updatedPoints)if(row.runtime)index.set(row.id,workspaceRuntimeIndex(row))
+      for(const row of updatedPoints)if(row.runtime)index.set(row.id,workspaceRuntimeIndex(row, 'point'))
       pointIndex.value=index
       if(runtimeSort(pointSort.value) || runtimeFilter(pointState.value))applyPointOrder()
     }
