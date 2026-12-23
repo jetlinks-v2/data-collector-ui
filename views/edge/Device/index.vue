@@ -63,7 +63,7 @@
                 >
                     <template #img>
                       <Image
-                        :src="slotProps?.photoUrl || url"
+                        :src="getFileReadUrl(slotProps?.photoUrl) || url"
                         class="card-list-img-80"
                       />
                     </template>
@@ -212,6 +212,7 @@
 </template>
 
 <script lang="ts" setup>
+import { getFileReadUrl } from '@jetlinks-web-core/api/comm';
 import { createReusableTemplate } from '@vueuse/core'
 
 import { watch } from 'vue';

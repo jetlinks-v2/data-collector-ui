@@ -49,7 +49,7 @@
           >
             <template #img>
               <slot name="img">
-                <img :src="slotProps.photoUrl || imgUrl"  />
+                <img :src="getFileReadUrl(slotProps.photoUrl) || imgUrl"  />
               </slot>
             </template>
             <template #content>
@@ -84,6 +84,7 @@
 </template>
 
 <script setup>
+import { getFileReadUrl } from '@jetlinks-web-core/api/comm';
 import imgUrl from '@data-collector-ui/assets/device-card.png'
 import {query} from "@data-collector-ui/api/others";
 import { useI18n } from 'vue-i18n';

@@ -39,7 +39,7 @@
                 <a-space size="large">
                     <a-badge status="error" :text="$t('Import.NormalUpload.135131-5') + '&emsp;'" />
                     <span>{{ $t('Import.NormalUpload.135131-4') }}{{ failCount }}</span>
-                    <a :href="detailFile" v-if="failCount">{{ $t('Import.NormalUpload.135131-6') }}</a>
+                    <a :href="getFileDownloadUrl(detailFile)" v-if="failCount">{{ $t('Import.NormalUpload.135131-6') }}</a>
                 </a-space>
             </div>
         </div>
@@ -47,6 +47,7 @@
 </template>
 
 <script lang="ts" setup>
+import { getFileDownloadUrl } from '@jetlinks-web-core/services/file-address';
 import { deviceImport ,templateDownload} from '../../api/others';
 import {onlyMessage,downloadFileByUrl} from "@jetlinks-web/utils";
 import { EventSourcePolyfill } from 'event-source-polyfill';
