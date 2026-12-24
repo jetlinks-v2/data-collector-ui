@@ -12,7 +12,7 @@
     </div>
     </div>
     <div class="cw-navigation-list">
-    <button class="cw-nav-item" :aria-current="!selected && !selectedChannel" @click="$emit('select')"><WorkspaceIcon name="grid" :size="16" /><span>{{ $t('collectorWorkspace.allCollectors') }}</span><small v-if="!loading && total != null">{{ total }}</small></button>
+    <button class="cw-nav-item" :aria-current="!selected && !selectedChannel" @click="$emit('select')"><WorkspaceIcon name="grid" :size="16" /><span>{{ $t('PointWorkspace.allPoints') }}</span><small v-if="!loading && total != null">{{ total }}</small></button>
     <WorkspaceSkeleton v-if="loading" kind="navigation" />
     <template v-else><section v-for="group in groups" :key="group.id" :class="view === 'space' ? 'cw-nav-group' : 'cw-nav-flat'">
       <div v-if="view === 'space'" class="cw-nav-group-heading">

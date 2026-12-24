@@ -46,6 +46,13 @@
             </a-tooltip>
           </div>
         </template>
+        <template #favorite="record">
+          <a-button type="text" size="small" class="point-workspace__favorite" :class="{ 'is-favorite': isFavorite(record.id) }"
+            :aria-label="isFavorite(record.id) ? $t('collectorGatewayWorkbench.unfavorite') : $t('collectorGatewayWorkbench.favorite')"
+            @click.stop="toggleFavorite(record.id)">
+            <AIcon :type="isFavorite(record.id) ? 'StarFilled' : 'StarOutlined'" />
+          </a-button>
+        </template>
         <template #name="record">
           <div class="point-workspace__name">
             <a v-if="actions.canView.value" @click="actions.view(record)"><j-ellipsis>{{ record.name }}</j-ellipsis></a>
@@ -100,7 +107,7 @@
 </template>
 <script setup lang="ts">
 import CorePagination from '@jetlinks-web-core/components/CorePagination'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import dayjs from 'dayjs'
 import { useI18n } from 'vue-i18n'
 import ConditionFilter from '@jetlinks-web-core/components/ConditionFilter'
@@ -115,6 +122,7 @@ import Save from './Save/index.vue'
 import Import from '../Import/index.vue'
 import BatchUpdate from './components/BatchUpdate.vue'
 import { defaultPointColumns, pointActionColumn, pointSearchFields } from './columns'
+import { loadPointFavorites, pointFavoritesScope, savePointFavorites } from '@data-collector-ui/utils/pointFavorites'
 import { usePointList } from './usePointList'
 import { usePointSearch } from './usePointSearch'
 import { usePointSelection } from './usePointSelection'
@@ -131,7 +139,10 @@ const columns = ref<any[]>(defaultPointColumns())
 // 按可见列分配表格宽度，让长地址在单元格内省略，不反向撑大整页。
 const tableWidth = computed(() => columns.value.reduce((width, column) => width + (Number(column.width) || 150), 48))
 const columnsVisible = ref(false)
+const favorites = ref<Set<string>>(new Set())
+const favoriteScope = computed(() => actions.scope.value.id ? pointFavoritesScope(String(actions.scope.value.id)) : '')
 const { searchTerms, search } = usePointSearch(state)
+watch(favoriteScope, scope => { favorites.value = scope ? loadPointFavorites(scope) : new Set() }, { immediate: true })
 function sort(key: string, order: string) {
   state.sort = state.sort === key && state.order === order ? '' : key
   state.order = order === 'asc' ? 'asc' : 'desc'
@@ -141,6 +152,14 @@ function resizeColumn(width: number, column: { key: string }) {
   columns.value = columns.value.map(item => item.key === column.key ? { ...item, width } : item)
 }
 function saveColumns(value: any[]) { columns.value = [...value.filter(item => item.key !== 'action'), pointActionColumn]; columnsVisible.value = false }
+function isFavorite(id: string) { return favorites.value.has(id) }
+function toggleFavorite(id: string) {
+  const next = new Set(favorites.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  favorites.value = next
+  if (favoriteScope.value) savePointFavorites(favoriteScope.value, next)
+}
 const loadData = async () => { await Promise.all([pointTopRef.value?.loadData(), reload()]) }
 defineExpose({ loadData })
 </script>
@@ -157,6 +176,8 @@ defineExpose({ loadData })
 .point-workspace__name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .point-workspace__name > a { min-width: 0; max-width: 100%; color: var(--jet-theme-primary); font-size: var(--fs-14); }
 .point-workspace__name > a:hover { color: var(--jet-theme-primary); }
+.point-workspace__favorite { color: var(--jet-theme-text-secondary); }
+.point-workspace__favorite.is-favorite { color: #e9a51e; }
 .point-workspace__status { white-space: nowrap; }
 .point-workspace__status :deep(.ant-badge-status-text) { margin-inline-start: var(--space-1); font-size: var(--fs-12); }
 .point-workspace__value :deep(.value) { flex: 1; min-width: 0; line-height: 18px; }

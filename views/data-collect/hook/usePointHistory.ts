@@ -45,9 +45,25 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   const isArray = computed(() => kind.value.startsWith('array-'))
   const maxIndex = computed(() => Math.max(0, ...samples.value.map(sample => Array.isArray(sample.value) ? sample.value.length - 1 : 0)))
   const canAddIndex = computed(() => indexInput.value != null && Number.isInteger(indexInput.value) && indexInput.value >= 0 && indexInput.value <= maxIndex.value && indices.value.length < 8 && !indices.value.includes(indexInput.value))
-  const chart = computed(() => pointHistoryChart(samples.value.slice(-chartLimit), dataType.value, indices.value, t('collectorWorkspace.noData')))
+  const hasMore = computed(() => source.value === 'stored' && effectiveAggregation.value === 'raw' && !ended.value && rows.value.length < total.value)
+  const chartLimited = computed(() => effectiveAggregation.value === 'raw' && samples.value.length >= chartLimit && (hasMore.value || samples.value.length > chartLimit))
+  const chartSamples = computed(() => samples.value.slice(-chartLimit))
+  const chart = computed(() => pointHistoryChart(chartSamples.value, dataType.value, indices.value, t('collectorWorkspace.noData')))
+  // 倒序查询达到上限后，先展示已加载的时间段，滑块仍保留整个查询范围。
+  const chartWindow = computed(() => {
+    if (selectedRange.value) return selectedRange.value
+    if (!chartLimited.value) return extent.value
+    const start = chartSamples.value[0].timestamp
+    const end = chartSamples.value[chartSamples.value.length - 1].timestamp
+    return start < end ? [start, end] : extent.value
+  })
   const chartConfiguration = computed(() => ({
     ...chart.value.option,
+    grid: { ...chart.value.option.grid, left: 12, right: 32, top: 46, bottom: 56 },
+    series: chart.value.option.series.map(series => ({
+      ...series,
+      lineStyle: { width: 1.25, opacity: 0.82, ...series.lineStyle },
+    })),
     xAxis: {
       ...chart.value.option.xAxis,
       splitNumber: preview.value ? 3 : 6,
@@ -56,13 +72,21 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
         formatter: { hour: '{HH}:{mm}:{ss}', minute: '{HH}:{mm}:{ss}', second: '{HH}:{mm}:{ss}', millisecond: '{HH}:{mm}:{ss}.{SSS}' },
       },
     },
-    dataZoom: chart.value.option.dataZoom.map(zoom => ({ ...zoom, ...(source.value === 'stored' ? { startValue: selectedRange.value?.[0] ?? extent.value?.[0], endValue: selectedRange.value?.[1] ?? extent.value?.[1], rangeMode: ['value', 'value'] } : {}) })), toolbox: { show: !preview.value, right: 8, feature: { dataZoom: { yAxisIndex: 'none', title: { zoom: t('collectorHistory.selectRange'), back: t('collectorHistory.resetRange') } } } } }))
+    dataZoom: chart.value.option.dataZoom.map(zoom => ({
+      ...zoom,
+      ...(source.value === 'stored' ? {
+        startValue: chartWindow.value?.[0], endValue: chartWindow.value?.[1], rangeMode: ['value', 'value'],
+      } : {}),
+    })),
+    toolbox: {
+      show: !preview.value, right: 8, top: 4, itemSize: 14, itemGap: 14,
+      feature: { dataZoom: { yAxisIndex: 'none', title: { zoom: t('collectorHistory.selectRange'), back: t('collectorHistory.resetRange') } } },
+    },
+  }))
   const chartOption = shallowRef(chartConfiguration.value), chartData = computed(() => ({ ...chart.value.data, xAxis: { id: 'time', min: source.value === 'stored' ? extent.value?.[0] : undefined, max: source.value === 'stored' ? extent.value?.[1] : undefined } }))
   watch(chartConfiguration, value => { if (!isEqual(chartOption.value, value)) chartOption.value = value })
   const tableRows = computed(() => samples.value.slice().reverse().map((row, index) => ({ ...row, rowIndex: index + 2 })))
-  const hasMore = computed(() => source.value === 'stored' && effectiveAggregation.value === 'raw' && !ended.value && rows.value.length < total.value)
   const chartActive = computed(() => open.value && !preview.value && view.value === 'chart' && kind.value !== 'table' && source.value === 'stored')
-  const chartLimited = computed(() => effectiveAggregation.value === 'raw' && samples.value.length >= chartLimit && (hasMore.value || samples.value.length > chartLimit))
   const recording = computed(() => open.value && !data.historyPaused.value && !data.paused.value && !data.valueError.value)
   const summary = computed(() => [point.value?.pointKey || point.value?.id, dataType.value?.type || dataType.value?.id, dataType.value?.unit || point.value?.unit].filter(Boolean).join(' · '))
   const sourceOptions = computed(() => [{ value: 'live', label: t('collectorHistory.live') }, { value: 'stored', label: t('collectorHistory.stored') }])
@@ -77,10 +101,11 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   function cancel() { ++revision; zoomQuery.cancel(); detailRequest?.abort(); queryRequest?.abort(); detailRequest = undefined; queryRequest = undefined; loading.value = loadingMore.value = false; detailsLoading.value = false }
   function close() { remember(); open.value = false; data.historyPointId.value = ''; cancel() }
   async function show(value: PointRow, trigger?: HTMLElement, asPreview = false) {
-    if (value.id.startsWith('_new:') || !data.collector.value) return
+    const collectorId = data.collector.value?.id || value.collectorId
+    if (value.id.startsWith('_new:') || !collectorId) return
     if (asPreview && open.value && !preview.value) return
     if (trigger) returnFocus = trigger
-    remember(); cancel(); target.value = { ...value, collectorId: data.collector.value.id }; details.value = undefined; decodedType.value = undefined
+    remember(); cancel(); target.value = { ...value, collectorId }; details.value = undefined; decodedType.value = undefined
     preview.value = asPreview
     rows.value = []; total.value = 0; error.value = ''; detailsError.value = ''; nextPage = 0; indexInput.value = 0; extent.value = selectedRange.value = undefined; expandedId.value = undefined
     const saved = preferences.get(key())
@@ -189,7 +214,7 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   }
   watch([open, detailsLoading, source, period, range, aggregation, interval], () => { if (open.value && !detailsLoading.value) { selectedRange.value = undefined; refresh() } })
   watch([view, preview], () => { if (view.value !== 'chart') zoomQuery.cancel(); void fillChart() })
-  watch(() => data.collector.value?.id, () => { if (open.value) close() })
+  watch(data.historyPointId, id => { if (!id && open.value) close() })
   onDeactivated(() => { pendingSettings = undefined; close(); preferences.clear() })
   onBeforeUnmount(() => { cancel(); data.historyPointId.value = ''; preferences.clear() })
   const state = { open, preview, point, summary, stored, source, sourceOptions, view, period, periodOptions, range, aggregation, effectiveAggregation, aggregateOptions, interval, intervalOptions, detailsLoading, detailsError, loading, loadingMore, error, samples, tableRows, total, hasMore, loadMore, chartLimit, chartLimited, selectedRange, resetZoom, chartEvents, expandedId, kind, isArray, indices, indexInput, maxIndex, canAddIndex, addIndex, removeIndex, chartOption, chartData, buffer, recording, paused: data.historyPaused, streamError: data.valueError, pagePaused: data.paused, show, close, hidePreview, expand, configure, afterOpenChange, refresh, formatTime: (value: number) => dayjs(value).format('YYYY-MM-DD HH:mm:ss.SSS'), formatClock: (value: number) => dayjs(value).format('HH:mm:ss.SSS'), formatDate: (value: number) => dayjs(value).format('YYYY-MM-DD') }

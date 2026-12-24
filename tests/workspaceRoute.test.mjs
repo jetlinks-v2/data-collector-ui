@@ -19,7 +19,7 @@ async function workspace(url = '/collectors', canSelect = () => true) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/collectors', component: {} }, { path: '/other', component: {} }] })
   await router.push(url)
   const route = vue.reactive(Object.fromEntries(['path', 'fullPath', 'query'].map(key => [key, vue.computed(() => router.currentRoute.value[key])])))
-  const data = { initializing: vue.ref(true), collector: vue.ref(), selectedChannelId: vue.ref(''), collectors: vue.ref([]), channels: vue.ref([]), error: vue.ref('') }
+  const data = { pointSearch: vue.ref([]), pointState: vue.ref(''), initializing: vue.ref(true), collector: vue.ref(), selectedChannelId: vue.ref(''), collectors: vue.ref([]), channels: vue.ref([]), error: vue.ref('') }
   const changes = [], scope = vue.effectScope()
   let guard
   const { useWorkspaceRoute } = load('useWorkspaceRoute', {
@@ -191,4 +191,22 @@ test('returning to a parent uses the existing leave guard and preserves context 
     await state.select(undefined,state.data.channels.value[0]);await settle()
     assert.equal(state.data.selectedChannelId.value,'c')
   } finally {state.stop()}
+})
+
+test('查看全部异常退出单采集器范围并只应用一次筛选', async () => {
+  const state = await workspace('/collectors?scopeType=collector&scopeId=a')
+  try {
+    state.ready()
+    await settle()
+    state.data.pointSearch.value = [{ column: 'name', value: 'old' }]
+    await state.router.push('/collectors?pointFilter=attention')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(state.data.collector.value, undefined)
+    assert.equal(state.data.pointState.value, 'attention')
+    assert.deepEqual(state.data.pointSearch.value, [])
+    assert.equal(state.router.currentRoute.value.query.pointFilter, undefined)
+    await state.router.push('/collectors?pointFilter=all')
+    await settle()
+    assert.equal(state.data.pointState.value, '')
+  } finally { state.stop() }
 })

@@ -45,6 +45,12 @@ test('selection is explicit, stable across telemetry, scoped to filtered points 
     assert.deepEqual(calls, [], 'selection never executes an action')
     await batch.run('enable')
     assert.deepEqual(calls[0].terms, [{ column: 'collectorId', value: 'collector' }, { column: 'id', termType: 'in', value: ['a', 'b'] }])
+    data.pointScope = vue.ref(true)
+    data.collector.value = undefined
+    await vue.nextTick()
+    batch.start(); batch.all()
+    await batch.run('enable')
+    assert.deepEqual(calls[1].terms, [{ column: 'id', termType: 'in', value: ['a', 'b'] }])
     batch.toggle('a'); data.pointSearch.value = [{column:'name',termType:'like',value:'b'}]; await vue.nextTick()
     assert.equal(batch.state.value.selecting, false)
     assert.deepEqual(batch.state.value.keys, [])

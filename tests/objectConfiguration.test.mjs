@@ -114,7 +114,7 @@ test('an acknowledgement never marks changes made after the sent snapshot as app
 test('folding and navigating preserve configuration drafts while only the current editor remains mounted',async()=>{
   let confirmations=0,leave=false,leaveRoute
   const one={id:'one',configuration:{}},two={id:'two',configuration:{}},channelValue={id:'channel',configuration:{host:'original'}}
-  const data={orderHeld:vue.ref(false),collector:vue.ref(one),collectors:vue.ref([one,two]),channels:vue.ref([channelValue]),points:vue.ref([]),selectedPoint:vue.ref(),selectedPointId:vue.ref(''),paused:vue.ref(false),observation:vue.ref(),select:value=>{data.collector.value=value}}
+  const data={orderHeld:vue.ref(false),selectedChannelId:vue.ref(''),collector:vue.ref(one),collectors:vue.ref([one,two]),channels:vue.ref([channelValue]),points:vue.ref([]),selectedPoint:vue.ref(),selectedPointId:vue.ref(''),paused:vue.ref(false),observation:vue.ref(),select:value=>{data.collector.value=value}}
   const batch={busy:vue.ref(false),state:vue.ref({selecting:false})}
   const {useCollectionWorkspace}=load('useCollectionWorkspace',{
     vue:{...vue,provide(){},onMounted(){},onBeforeUnmount(){}},'vue-i18n':translations,

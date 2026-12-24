@@ -209,6 +209,9 @@ test('the real first-page template binds toolbar, row, detail and live-value per
         '@jetlinks-web-core/components/CorePagination': empty,
         '@jetlinks-web-core/components/ConditionFilter': empty,
         '@data-collector-ui/components/RenderComponents': empty,
+        '@data-collector-ui/utils/pointFavorites': {
+          pointFavoritesScope: id => id, loadPointFavorites: () => new Set(), savePointFavorites() {},
+        },
         '@jetlinks-web-core/components/BatchDropdown/index.vue': {__esModule: true, default: {props: ['actions'], render() {return vue.h('button', {'data-batch': this.actions.map(action => action.key).join(',')}, 'batch')}}},
         '../../data': {ChannelState: {}},
         './columns': {defaultPointColumns: () => [], pointActionColumn: {}, pointSearchFields: []},

@@ -9,7 +9,7 @@ import {ref} from 'vue'
 const require=createRequire(import.meta.url)
 const source=readFileSync(new URL('../views/data-collect/components/Point/components/WritePoint.vue',import.meta.url),'utf8')
 const {content}=compileScript(parse(source).descriptor,{id:'point-write-feedback'})
-function fixture(write,validate=async()=>({value:'18446744073709551615'})){
+function fixture(write,validate=async()=>({value:'18446744073709551615'}),provider='generic'){
   const events=[],messages=[],calls=[],module={exports:{}}
   const mocks={
     '@data-collector-ui/api/data-collect/collector':{writePoint:async(...args)=>{calls.push(args);return write(...args)}},
@@ -17,7 +17,7 @@ function fixture(write,validate=async()=>({value:'18446744073709551615'})){
     '@jetlinks-web/utils':{onlyMessage:value=>messages.push(value)},
   }
   new Function('require','module','exports','ref',transformSync(content,{loader:'ts',format:'cjs'}).code)(id=>mocks[id] || require(id),module,module.exports,ref)
-  const state=module.exports.default.setup({data:{id:'point',collectorId:'collector',name:'Point',provider:'generic'}},{expose(){},emit:(...args)=>events.push(args)})
+  const state=module.exports.default.setup({data:{id:'point',collectorId:'collector',name:'Point',provider}},{expose(){},emit:(...args)=>events.push(args)})
   state.formRef.value={validate}
   return {state,events,messages,calls}
 }
@@ -55,4 +55,16 @@ test('invalid forms do not send writes or show a misleading transport failure',a
   await state.handleOk()
   assert.deepEqual(calls,[]);assert.deepEqual(events,[])
   assert.equal(state.writeError.value,'');assert.equal(state.loading.value,false)
+})
+
+test('无样本时写入表单初始为空，保留零、布尔值和协议数组', async () => {
+  for (const value of [0, false, [0, false]]) {
+    const {state, calls, events} = fixture(() => ({success:true}), async () => ({value}), Array.isArray(value) ? 'OPC_UA' : 'generic')
+    assert.deepEqual(state.formData.value.value, Array.isArray(value) ? [''] : '')
+    await state.handleOk()
+    assert.deepEqual(calls[0], ['collector', [{pointId:'point',value}]])
+    assert.deepEqual(events, [['save']])
+  }
+  const {state} = fixture(() => ({success:true}), undefined, 'OPC_UA')
+  await assert.rejects(state.validatorOpc_UA({}, ['']))
 })

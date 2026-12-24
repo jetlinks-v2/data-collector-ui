@@ -114,7 +114,11 @@ export const pointActionColumn = {
     title: i18n.global.t('Channel.index.290640-11'),
     dataIndex: 'action', key: 'action', fixed: 'right', width: 96, scopedSlots: true,
 }
-export const defaultPointColumns = () => [...baseColumns, pointActionColumn]
+export const pointFavoriteColumn = {
+    title: i18n.global.t('collectorGatewayWorkbench.favoritePoints'),
+    dataIndex: 'favorite', key: 'favorite', fixed: 'left', width: 72, scopedSlots: true,
+}
+export const defaultPointColumns = () => [pointFavoriteColumn, ...baseColumns, pointActionColumn]
 export const pointSearchFields: ConditionFilterField[] = [
     ...baseColumns.filter(column => column.search) as ConditionFilterField[],
     { title: i18n.global.t('PointWorkspace.identifier'), dataIndex: 'id', key: 'id', search: { type: 'string' } },

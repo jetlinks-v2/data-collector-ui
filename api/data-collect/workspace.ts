@@ -79,7 +79,7 @@ export function queryWorkspaceIndex(objects:CollectorObject[],collectorId?:strin
   return from(batches).pipe(mergeMap(rows=>collectorId
     ? observeWorkspace(collectorId,rows.map(row=>row.id),0,pointIndexMetrics,[],false,false,false).pipe(map(frame=>observedPoints(rows,frame)))
     : monitorCollectors(rows.map(row=>row.id),0,[],collectorIndexMetrics).pipe(map(frame=>monitoredObjects(rows,{timestamp:frame.timestamp,snapshots:frame.collectors}))),2),
-    reduce((index,rows)=>{for(const row of rows)index.set(row.id,workspaceRuntimeIndex(row));return index},new Map<string,WorkspaceRuntimeIndex>()))
+    reduce((index,rows)=>{for(const row of rows)index.set(row.id,workspaceRuntimeIndex(row, collectorId ? 'point' : 'collector'));return index},new Map<string,WorkspaceRuntimeIndex>()))
 }
 /** 数据增量与首帧快照共用一条流，不因数据更新读取指标。 */
 export function observePointValues(points:PointRow[],interval=2000,includeRawData=false){

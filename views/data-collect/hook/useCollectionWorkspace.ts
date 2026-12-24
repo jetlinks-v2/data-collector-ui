@@ -61,7 +61,7 @@ export function useCollectionWorkspace() {
   provide('filter-value', reactive({ channel: false, collector: false, point: false, provider: [], runningState: [], state: [], collectorState: [] }))
   provide(REFRESH_HANDLER, { refreshAll: refresh, refreshLeft: data.initialize, refreshRight: data.loadPoints })
   const diagnosticState = computed(() => ({ snapshot: runtime.snapshot.value, recording: runtime.recording.value, definitions: runtime.definitions.value, loading: runtime.loading.value, error: runtime.error.value || data.valueError.value }))
-  async function refresh() { if (batch.busy.value) return; await data.initialize(); if (data.collector.value) await data.loadPoints() }
+  async function refresh() { if (batch.busy.value) return; await data.initialize() }
   watch(advanced, open => { if (!open) void refresh() })
   async function confirmConfiguration() {
     if (configurationSaving.value) return false
@@ -85,8 +85,8 @@ export function useCollectionWorkspace() {
   function applySelection(value?: CollectorObject, selectedChannel?:CollectorObject) {
     closePoint(false)
     navigation.value?.close(main.value)
-    if (!data.collector.value) listPositions.set(data.selectedChannelId.value || '', { scroll: content.value?.scrollTop || 0, search: data.search.value, state: data.collectorState.value, sort: data.collectorSort.value })
-    const position = !value ? listPositions.get(selectedChannel?.id || '') : undefined
+    if (data.selectedChannelId.value) listPositions.set(data.selectedChannelId.value || '', { scroll: content.value?.scrollTop || 0, search: data.search.value, state: data.collectorState.value, sort: data.collectorSort.value })
+    const position = selectedChannel ? listPositions.get(selectedChannel.id) : undefined
     if (position) { data.search.value = position.search; data.collectorState.value = position.state; data.collectorSort.value = position.sort }
     stashObject(); objectTarget.value=undefined; objectEditor.value=undefined
     closeDiagnostic(); data.select(value,selectedChannel?.id); editingId.value = ''; objectForm.value = undefined; choosingProvider.value = false; setupProvider.value = undefined
@@ -94,6 +94,10 @@ export function useCollectionWorkspace() {
   }
   async function cancelSetup() { if (await confirmConfiguration()) { setupProvider.value = undefined; choosingProvider.value = true } }
   function startCollection() {
+    batch.clear()
+    closePoint(false)
+    closeDiagnostic()
+    data.setVisiblePoints([])
     const channel = data.selectedChannelId.value ? data.channel.value : undefined
     setupProvider.value = channel ? data.providers.value.find(provider => provider.id === channel.provider) : undefined
     choosingProvider.value = !setupProvider.value
