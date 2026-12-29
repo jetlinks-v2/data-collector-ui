@@ -521,8 +521,14 @@ test('range replacement actions keep decimal text, initialize only their own fie
   model.managedConfiguration.outlier.configuration.min = '-0.2'
   model.managedConfiguration.outlier.configuration.max = '1.3'
   await assert.doesNotReject(rules.validate())
-  model.managedConfiguration.outlier.configuration.max = ' 1.3'
-  await assert.rejects(rules.validate(), /pointProcessing\.invalidMax/)
+  for (const max of [' 1.3', '1e2147483649', '0e-2147483648', '1.0e-2147483647']) {
+    model.managedConfiguration.outlier.configuration.max = max
+    await assert.rejects(rules.validate(), /pointProcessing\.invalidMax/)
+  }
+  Object.assign(model.managedConfiguration.outlier.configuration, {
+    min:'-1e-2147483647', max:'1.0e2147483649', value:'0e+00000000002147483648',
+  })
+  await assert.doesNotReject(rules.validate())
 
   rules.cleaningAction.value = 'rangePrevious'
   assert.deepEqual(model.managedConfiguration.outlier.configuration, { action:'rangePrevious', min:'', max:'', maxAgeMillis:30000 })

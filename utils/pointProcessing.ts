@@ -20,14 +20,19 @@ export const pointMappings = {
 
 const decimal = (value: unknown) => validDecimal(value) && Number.isFinite(Number(value))
 const positive = (value: number) => Number.isSafeInteger(value) && value > 0
-const rangeDecimal = (value: unknown) => typeof value === 'string' && validDecimal(value)
 const maxAgeLimit = 9007199254740991n
 
 function decimalParts(value: unknown) {
-  const match = String(value).match(/^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/)
+  if (typeof value !== 'string') return undefined
+  const match = value.match(/^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/)
   if (!match) return undefined
   const whole = match[2] || ''
   const fraction = match[3] ?? match[4] ?? ''
+  const exponent = BigInt(match[5] || 0)
+  const scale = BigInt(fraction.length) - exponent
+  // JDK 21 的 BigDecimal(String) 接受最多十位有效指数数字，最终 scale 必须落在 int 范围内。
+  if (exponent < -9999999999n || exponent > 9999999999n ||
+    scale < -2147483648n || scale > 2147483647n) return undefined
   const raw = whole + fraction
   const first = raw.search(/[1-9]/)
   if (first < 0) return { sign:0, digits:'', point:0n }
@@ -37,13 +42,13 @@ function decimalParts(value: unknown) {
     digits = digits.slice(0, -1)
     trailing += 1
   }
-  const point = BigInt(match[5] || 0) - BigInt(fraction.length) + BigInt(trailing)
+  const point = BigInt(trailing) - scale
   return { sign:match[1] === '-' ? -1 : 1, digits, point }
 }
 
-function compareDecimal(left: unknown, right: unknown) {
-  const a = decimalParts(left), b = decimalParts(right)
-  if (!a || !b) return undefined
+type DecimalParts = NonNullable<ReturnType<typeof decimalParts>>
+
+function compareDecimal(a: DecimalParts, b: DecimalParts) {
   if (a.sign !== b.sign) return a.sign > b.sign ? 1 : -1
   if (!a.sign) return 0
   const aOrder = BigInt(a.digits.length - 1) + a.point
@@ -67,14 +72,14 @@ export function maxAgeMillisFromInput(value: unknown): number | undefined {
 export function invalidPointCleaningField(config: PluginConfiguration, numeric: boolean): string | undefined {
   if (config.action !== 'rangeFixed' && config.action !== 'rangePrevious') return undefined
   if (!numeric) return 'numeric'
-  if (!rangeDecimal(config.min)) return 'min'
-  if (!rangeDecimal(config.max)) return 'max'
-  const range = compareDecimal(config.min, config.max)
-  if (range === undefined || range > 0) return 'range'
+  const min = decimalParts(config.min)
+  if (!min) return 'min'
+  const max = decimalParts(config.max)
+  if (!max) return 'max'
+  if (compareDecimal(min, max) > 0) return 'range'
   if (config.action === 'rangeFixed') {
-    if (!rangeDecimal(config.value)) return 'value'
-    const lower = compareDecimal(config.value, config.min), upper = compareDecimal(config.value, config.max)
-    if (lower === undefined || upper === undefined || lower < 0 || upper > 0) return 'value'
+    const value = decimalParts(config.value)
+    if (!value || compareDecimal(value, min) < 0 || compareDecimal(value, max) > 0) return 'value'
   } else if (!validMaxAgeMillis(config.maxAgeMillis)) return 'maxAgeMillis'
   return undefined
 }

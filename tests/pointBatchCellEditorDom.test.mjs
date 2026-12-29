@@ -477,7 +477,7 @@ test('点位编辑失焦、选择完成、确认公式时才触发保存，新�
     './ProcessingRules.vue':{__esModule:true,default:{setup(_, {expose}) {
       const { useProcessingRules } = load('views/data-collect/hook/useProcessingRules.ts')
       const rules=useProcessingRules(()=>model,()=>({dataType:{id:'double'}}))
-      expose({validate:rules.validate,error:rules.error})
+      expose({prepareValidation:rules.prepareValidation,error:rules.error})
       formula=rules.formulas.deadband
       const Formula = load('views/data-collect/components/workspace/ProcessingFormula.vue').default
       return ()=>vue.h(Formula,{editor:formula,saveOnFinish:true})
@@ -490,7 +490,7 @@ test('点位编辑失焦、选择完成、确认公式时才触发保存，新�
     model=draft.model.value
     return ()=>vue.h(Editor,{
       model, resolved:point.value, collector:collector.value, dirty:draft.dirty.value, saving:draft.saving.value,
-      error:draft.error.value, onApply:validate=>{pending=draft.apply(validate)}
+      error:draft.error.value, onApply:(validate,isCurrent)=>{pending=draft.apply(validate,isCurrent)}
     })
   }},{'a-input':require('ant-design-vue/lib/input').default,'a-popover':passthrough,'a-spin':passthrough,
     'a-input-number':passthrough,'a-textarea':TextArea,'a-button':require('ant-design-vue/lib/button').default,
@@ -703,7 +703,7 @@ test('scalar and array values preview on hover or focus, pin on click and keep p
   }
 })
 
-test('清洗新动作输入经真实 PointProcessingFields 与失焦保存链才更新，越权与新建不自动保存', async () => {
+test('点位清洗规则的失焦保存和显式应用等待当前解码类型并保留非法草稿', async () => {
   const stub = { __esModule:true, default:passthrough }
   const point = vue.ref({
     id:'existing', name:'Meter', pointKey:'meter', provider:'test', address:'30001', configuration:{}, accessModes:['read'],
@@ -711,7 +711,17 @@ test('清洗新动作输入经真实 PointProcessingFields 与失焦保存链才
       configuration:{ action:'rangePrevious', min:'0', max:'100', maxAgeMillis:30000 } } }
   })
   let allowed = true, model, draft, pending, rules
-  const saves = [], creates = []
+  let updateGate, keyGate, nextValidation
+  const gate = () => ({ started:Promise.withResolvers(), response:Promise.withResolvers() })
+  const saves = [], creates = [], confirmed = []
+  const codecReplies = new Map()
+  const PermissionButton = { props:['disabled'], setup:(props, { slots }) =>
+    () => vue.h('button', { disabled:props.disabled }, slots.default?.()) }
+  const Decoding = { props:['model'], setup:props => () => vue.h('div',
+    ['hex', 'int16', 'int32'].map(codec => vue.h('button', {
+      type:'button', 'data-codec':codec,
+      onClick:() => { props.model.managedConfiguration.codec = codec },
+    }, codec))) }
   const shared = loader()
   const collector = vue.ref({id:'collector', configuration:{}})
   const load = loader({
@@ -724,41 +734,61 @@ test('清洗新动作输入经真实 PointProcessingFields 与失焦保存链才
       MathExpressionView:passthrough, ArithmeticSteps:passthrough
     },
     './EditorIconPicker.vue':stub, './RuntimeCardMetrics.vue':stub, './PointValueDisplay.vue':stub,
-    './WorkspaceIcon.vue':stub, './PointDecoding.vue':stub, '../../../../components/RenderComponents':stub,
-    '../../../../api/data-collect/collector':{_validateField:async()=>({success:true})},
+    './WorkspaceIcon.vue':stub, './PointDecoding.vue':{__esModule:true,default:Decoding}, '../../../../components/RenderComponents':stub,
+    '../../../../api/data-collect/collector':{_validateField:async(id, fields)=>{
+      if (!keyGate) return {success:true}
+      keyGate.started.resolve({id, fields})
+      return keyGate.response.promise
+    }},
     '@jetlinks-web/utils':{onlyMessage(){}},
     '../../../api/data-collect/collector':{
-      updatePoint:async(id,payload)=>{ saves.push({id,payload}); return {success:true,result:1} },
+      updatePoint:async(id,payload)=>{
+        saves.push({id,payload})
+        if (!updateGate) return {success:true,result:1}
+        updateGate.started.resolve()
+        return updateGate.response.promise
+      },
       savePoint:async(payload)=>{ creates.push(payload); return {success:true,result:{id:'created'}} },
-      getPointDataType:async()=>({success:true,result:{dataType:{id:'double'}}}),
+      getPointDataType:codec=>new Promise(resolve=>codecReplies.set(codec, resolve)),
       getCollectorError:async()=>({success:true,result:[]}),
       getCollectorExpressionFunctions:async()=>[],
     },
-    '../../hook/usePointPlugin':{usePointPlugin:()=>({loading:vue.ref(false),metadataLoading:vue.ref(false),error:vue.ref(''),source:vue.ref(),capabilities:vue.ref({autoCodec:true,accessModes:[{value:'read'}]})})},
-    './ProcessingRules.vue':{__esModule:true,default:{setup(_, {expose}) {
-      rules = load('views/data-collect/hook/useProcessingRules.ts').useProcessingRules(()=>model, ()=>({dataType:{id:'double'}}))
-      expose({validate:rules.validate, error:rules.error})
+    '../../hook/usePointPlugin':{usePointPlugin:()=>({loading:vue.ref(false),metadataLoading:vue.ref(false),error:vue.ref(''),source:vue.ref(),capabilities:vue.ref({autoCodec:false,accessModes:[{value:'read'}]})})},
+    './ProcessingRules.vue':{__esModule:true,default:{props:['model'],setup(props, {expose}) {
+      rules = load('views/data-collect/hook/useProcessingRules.ts').useProcessingRules(()=>props.model, ()=>({dataType:{id:'double'}}))
+      expose({prepareValidation:rules.prepareValidation, error:rules.error, codecTypeLoading:rules.codecTypeLoading})
       const Fields = load('views/data-collect/components/workspace/PointProcessingFields.vue').default
       // 与 ProcessingRules.vue 第 37～41 行一致：provider 加 v-model:configuration。
       return ()=>vue.h(Fields,{
-        provider:model.managedConfiguration.outlier.provider,
-        configuration:model.managedConfiguration.outlier.configuration,
-        'onUpdate:configuration':value=>{ model.managedConfiguration.outlier.configuration = value },
+        provider:props.model.managedConfiguration.outlier.provider,
+        configuration:props.model.managedConfiguration.outlier.configuration,
+        'onUpdate:configuration':value=>{ props.model.managedConfiguration.outlier.configuration = value },
       })
     }}}
   })
   const Editor = load('views/data-collect/components/workspace/PointEditor.vue').default
   const {usePointDraft} = load('views/data-collect/hook/usePointDraft.ts')
+  const {stateValue} = load('types/workspace.ts')
   const page = mount({setup(){
-    draft = usePointDraft(point, collector, async()=>{})
-    model = draft.model.value
-    return ()=>vue.h(Editor,{
-      model, resolved:point.value, collector:collector.value, dirty:draft.dirty.value, saving:draft.saving.value,
-      error:draft.error.value, onApply:validate=>{pending=draft.apply(validate)}
-    })
+    draft = usePointDraft(point, collector, async(_oldId, value)=>{ confirmed.push(value) })
+    return ()=>{
+      model = draft.model.value
+      return vue.h(Editor,{
+        key:`${collector.value.id}:${model.id}:${stateValue(model.state)}:${draft.revision.value}`,
+        model, resolved:point.value, collector:collector.value, dirty:draft.dirty.value, saving:draft.saving.value,
+        error:draft.error.value, onRestore:draft.restore, onApply:(validate, isCurrent)=>{
+          const completed = nextValidation
+          nextValidation = undefined
+          pending = draft.apply(async () => {
+            await validate()
+            completed?.resolve()
+          }, isCurrent)
+        }
+      })
+    }
   }},{'a-input':require('ant-design-vue/lib/input').default,'a-popover':passthrough,'a-spin':passthrough,
     'a-input-number':passthrough,'a-textarea':TextArea,'a-button':require('ant-design-vue/lib/button').default,
-    'a-alert':passthrough,'a-skeleton':passthrough,'j-permission-button':passthrough})
+    'a-alert':passthrough,'a-skeleton':passthrough,'j-permission-button':PermissionButton})
   const label = key => key.split('.').reduce((value,name)=>value?.[name],words) || key
   const field = name => {
     const target = label(name)
@@ -828,13 +858,225 @@ test('清洗新动作输入经真实 PointProcessingFields 与失焦保存链才
     await blur(deniedMin)
     assert.equal(saves.length, deniedBefore, '无更新权限失焦不自动更新')
     allowed = true
-    model.id = '_new:1'
+    const selectCodec = async codec => {
+      page.container.querySelector(`[data-codec="${codec}"]`).click()
+      await settle()
+    }
+    const replyCodec = (codec, type) => {
+      const reply = codecReplies.get(codec)
+      assert.ok(reply, `未发起 ${codec} 的类型查询`)
+      codecReplies.delete(codec)
+      reply({success:true,result:type ? {dataType:{id:type}} : {}})
+    }
+    const finishCodec = async (codec, type) => {
+      replyCodec(codec, type)
+      await settle()
+      if (pending) await pending
+      await settle()
+    }
+    await selectCodec('hex')
+    assert.equal(saves.length, deniedBefore, '文本解码器详情等待中不发送 PUT')
+    await finishCodec('hex', 'string')
+    assert.equal(saves.length, deniedBefore, '文本解码器与原规则不兼容')
+    assert.equal(model.managedConfiguration.codec, 'hex')
+    assert.ok(rules.error.value)
+
+    await selectCodec('int16')
+    await selectCodec('int32')
+    await finishCodec('int16', 'string')
+    assert.equal(saves.length, deniedBefore, '迟到响应不能放行新解码器')
+    assert.equal(rules.codecTypeLoading.value, true)
+    assert.equal(rules.error.value, '')
+    await finishCodec('int32', 'int')
+    assert.equal(saves.length, deniedBefore + 1)
+    assert.equal(saves.at(-1).payload.managedConfiguration.codec, 'int32')
+
+    for (const secondTypePending of [false, true]) {
+      const before = saves.length
+      const originalCodec = model.managedConfiguration.codec
+      const numericCodec = originalCodec === 'int32' ? 'int16' : 'int32'
+      const renamed = secondTypePending ? 'Meter B' : 'Meter A'
+      const name = page.container.querySelector('.cw-name-field input')
+      const renameGate = gate()
+      updateGate = renameGate
+      await type(name, renamed)
+      name.blur()
+      await renameGate.started.promise
+      const renaming = pending
+      assert.equal(saves.length, before + 1)
+      assert.equal(saves[before].payload.name, renamed)
+
+      await selectCodec('hex')
+      const validated = Promise.withResolvers()
+      nextValidation = validated
+      replyCodec('hex')
+      await validated.promise
+      const obsolete = pending
+      assert.notEqual(obsolete, renaming)
+      assert.equal(saves.length, before + 1, '未知类型校验通过后等待前序 PUT')
+
+      await selectCodec(numericCodec)
+      await selectCodec('hex')
+      replyCodec(numericCodec, 'int')
+      if (!secondTypePending) replyCodec('hex', 'string')
+      await settle()
+      assert.equal(rules.codecTypeLoading.value, secondTypePending)
+      if (!secondTypePending) assert.ok(rules.error.value)
+
+      updateGate = undefined
+      renameGate.response.resolve({success:true,result:1})
+      await Promise.all([renaming, obsolete])
+      await settle()
+      assert.equal(saves.length, before + 1, '重选同一解码器后仅前序改名 PUT 完成')
+      assert.equal(confirmed[before].name, renamed, '已发送的改名 PUT 仍正常确认')
+      assert.equal(confirmed[before].managedConfiguration.codec, originalCodec)
+      assert.equal(draft.error.value, '')
+      assert.equal(draft.dirty.value, true)
+      assert.equal(model.managedConfiguration.codec, 'hex')
+      if (secondTypePending) await finishCodec('hex', 'string')
+      assert.ok(rules.error.value)
+
+      await selectCodec(numericCodec)
+      await finishCodec(numericCodec, 'int')
+      assert.equal(saves.length, before + 2, '最新的合法数值类型只更新一次')
+      assert.equal(saves.at(-1).payload.managedConfiguration.codec, numericCodec)
+      assert.equal(saves.at(-1).payload.name, renamed)
+      assert.equal(draft.dirty.value, false)
+    }
+
+    const action = key => [...page.container.querySelectorAll('.cw-editor-footer button')]
+      .find(button => button.textContent.replace(/\s+/g, '') === label(key).replace(/\s+/g, ''))
+    const retry = () => action('collectorWorkspace.retry')
+    const restore = () => action('collectorWorkspace.restore')
+    const initial = point.value
+    const other = {
+      ...initial, id:'other', name:'Other', pointKey:'other'
+    }
+    for (const scenario of ['retry', 'continue', 'clean']) {
+      const before = saves.length
+      const originalCodec = model.managedConfiguration.codec
+      const renameGate = gate()
+      updateGate = renameGate
+      const name = page.container.querySelector('.cw-name-field input')
+      const renamed = `Meter ${scenario}`
+      await type(name, renamed)
+      name.blur()
+      await renameGate.started.promise
+      const renaming = pending
+
+      if (scenario !== 'clean') {
+        const numericCodec = originalCodec === 'int32' ? 'int16' : 'int32'
+        await selectCodec(numericCodec)
+        const validated = Promise.withResolvers()
+        nextValidation = validated
+        replyCodec(numericCodec, 'int')
+        await validated.promise
+        assert.notEqual(pending, renaming)
+      }
+      const queued = pending
+      const nextCodec = model.managedConfiguration.codec
+      const originalDraft = model
+      const originalEditor = page.container.querySelector('.cw-editor')
+      assert.equal(saves.length, before + 1)
+      point.value = other
+      await settle()
+      assert.equal(model.id, other.id)
+      assert.equal(originalEditor.isConnected, false)
+      point.value = initial
+      await settle()
+      assert.equal(model, originalDraft)
+      assert.notEqual(page.container.querySelector('.cw-editor'), originalEditor)
+      assert.equal(draft.dirty.value, true)
+      assert.equal(draft.saving.value, true)
+      assert.equal(retry(), undefined)
+      assert.equal(restore(), undefined)
+      replyCodec(nextCodec, 'int')
+      await settle()
+      assert.equal(rules.error.value, '')
+
+      const currentName = page.container.querySelector('.cw-name-field input')
+      assert.equal(currentName.value, renamed)
+      if (scenario === 'continue') await type(currentName, 'Meter continued')
+
+      updateGate = undefined
+      renameGate.response.resolve({success:true,result:1})
+      await Promise.all([renaming, queued])
+      await settle()
+      assert.equal(saves.length, before + 1, '重挂后只确认已经发出的改名 PUT')
+      assert.equal(confirmed[before].managedConfiguration.codec, originalCodec)
+      assert.equal(draft.saving.value, false)
+      assert.equal(draft.error.value, '')
+      assert.equal(draft.dirty.value, scenario !== 'clean')
+      assert.equal(model.managedConfiguration.codec, nextCodec)
+
+      if (scenario === 'retry') {
+        assert.equal(restore()?.disabled, false)
+        assert.equal(retry()?.disabled, false)
+        retry().click()
+        await pending
+        await settle()
+      } else {
+        assert.equal(retry(), undefined)
+        assert.equal(restore(), undefined)
+        if (scenario === 'continue') await blur(currentName)
+      }
+      assert.equal(saves.length, before + (scenario === 'clean' ? 1 : 2))
+      assert.equal(saves.at(-1).payload.managedConfiguration.codec, nextCodec)
+      assert.equal(saves.at(-1).payload.name, scenario === 'continue' ? 'Meter continued' : renamed)
+      assert.equal(draft.dirty.value, false)
+      assert.equal(retry(), undefined)
+      assert.equal(restore(), undefined)
+    }
+
+    point.value = {...confirmed.at(-1), id:'_new:1'}
     await settle()
+    await finishCodec(model.managedConfiguration.codec, 'int')
     const newBefore = saves.length
     const newMin = field('collectorProcessing.min')
     await type(newMin, '2')
     await blur(newMin)
     assert.equal(saves.length, newBefore, '新建点位失焦不自动更新')
     assert.equal(creates.length, 0, '新建点位仅点击应用才创建')
+    const apply = () => action('collectorWorkspace.apply')
+    await selectCodec('hex')
+    assert.equal(apply().disabled, true)
+    apply().click()
+    assert.equal(creates.length, 0, '文本解码器详情等待中不发送 POST')
+    await finishCodec('hex', 'string')
+    assert.equal(apply().disabled, true)
+    assert.equal(creates.length, 0)
+    await selectCodec('int16')
+    await finishCodec('int16')
+    assert.equal(apply().disabled, false)
+    const identifierGate = gate()
+    keyGate = identifierGate
+    apply().click()
+    const obsolete = pending
+    assert.deepEqual(await identifierGate.started.promise, {
+      id:collector.value.id, fields:{pointKey:'meter', id:undefined}
+    })
+    assert.equal(creates.length, 0, '显式应用等待标识校验')
+
+    await selectCodec('int32')
+    await selectCodec('int16')
+    replyCodec('int32', 'int')
+    replyCodec('int16', 'int')
+    await settle()
+    assert.equal(rules.error.value, '')
+    assert.equal(rules.codecTypeLoading.value, false)
+    keyGate = undefined
+    identifierGate.response.resolve({success:true,result:{passed:true}})
+    await obsolete
+    await settle()
+    assert.equal(creates.length, 0, '已过期的显式应用和选择完成均不创建点位')
+    assert.equal(draft.error.value, '')
+    assert.equal(draft.dirty.value, true)
+
+    assert.equal(apply().disabled, false)
+    apply().click()
+    await pending
+    assert.equal(creates.length, 1)
+    assert.equal(creates[0].managedConfiguration.codec, 'int16')
+    assert.equal(confirmed.at(-1).id, 'created')
   } finally {page.close()}
 })

@@ -69,7 +69,7 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
     drafts.delete(id)
     if (model.value?.id === id) active.value = undefined
   }
-  async function apply(validate: () => Promise<unknown>) {
+  async function apply(validate: () => Promise<unknown>, isCurrent?: () => boolean) {
     const draft = active.value
     if (!draft) return
     const creating = draft.model.id.startsWith('_new:')
@@ -78,17 +78,20 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
     const payload = cloneDeep(draft.model)
     delete (payload as PointRow).latest
     // 立即用当前表单校验，同一点位按提交顺序写入。校验期间继续输入的内容留到下一次编辑完成。
-    const pending = persist(draft, payload, creating, validate)
+    const pending = persist(draft, payload, creating, validate, isCurrent)
     draft.pending = pending
     await pending
     if (draft.pending !== pending) return
     draft.pending = undefined
     if (drafts.get(payload.id) === draft && !changed(draft)) drafts.delete(payload.id)
   }
-  async function persist(draft: Draft, payload: CollectorObject, creating: boolean, validate: () => Promise<unknown>) {
+  async function persist(draft: Draft, payload: CollectorObject, creating: boolean, validate: () => Promise<unknown>, isCurrent?: () => boolean) {
     try {
       const [validation] = await Promise.allSettled([validate(), draft.pending])
-      if (!creating && !isEqual(payload, draft.model)) return
+      // 同一解码器重选后，快照可能相同，校验用的查询已失效。
+      if (isCurrent && !isCurrent()) return
+      if (creating ? payload.managedConfiguration?.codec !== draft.model.managedConfiguration?.codec
+        : !isEqual(payload, draft.model)) return
       if (validation.status === 'rejected') throw validation.reason
       if (!creating && isEqual(payload, draft.baseline)) return
       const response = creating
