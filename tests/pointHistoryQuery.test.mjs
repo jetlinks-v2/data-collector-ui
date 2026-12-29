@@ -217,3 +217,51 @@ test('chart batches stop at the plotting budget while the virtual detail list ca
     assert.equal(h.samples.value.length,2200);assert.equal(h.chartData.value.series[0].data.length,2000)
   } finally {f.close()}
 })
+
+test('object output metadata takes precedence over codec and input, and the chart checks page boundaries', async () => {
+  const f = fixture(), h = f.history
+  try {
+    const opening = h.show({ ...point('x'), inputType: 'signal' })
+    const response = full('x', 'signal')
+    response.result[0].managedConfiguration = { codec: { id: 'legacy' } }
+    response.result[0].dataType = { type: 'object', properties: [{ id: 'feature', valueType: { type: 'double', unit: 'g' } }] }
+    f.details[0].resolve(response)
+    await opening
+    await settle()
+    assert.equal(h.kind.value, 'object-number')
+    assert.equal(h.signal.value, true)
+    const data = Array.from({ length: 200 }, (_, i) => ({
+      id: String(i), timestamp: (202 - i) * 1000, value: '{"feature":"1.0000000000000001"}',
+    }))
+    f.queries[0].resolve({ success: true, result: { total: 201, data } })
+    await settle()
+    assert.equal(f.queries.length, 2)
+    f.queries[1].resolve({ success: true, result: { total: 201, data: [{ id: 'old', timestamp: 1000, value: '{"feature":0}' }] } })
+    await settle()
+    const chart = h.chartData.value.series[0].data
+    assert.deepEqual(chart.slice(0, 3).map(point => point.value[1]), [0,null,1])
+    assert.equal(chart[2].exactValue, '1.0000000000000001')
+    assert.equal(h.tableRows.value.length, 201)
+    h.aggregation.value = 'avg'
+    await settle()
+    assert.equal(h.effectiveAggregation.value, 'raw')
+    assert.equal(f.aggregates.length, 0)
+  } finally { f.close() }
+})
+
+test('signal inputs without a result definition retain object details without guessing a chart', async () => {
+  const f = fixture(), h = f.history
+  try {
+    const opening = h.show(point('x'))
+    const response = full('x', 'signal')
+    response.result[0].managedConfiguration = { codec: { id: 'legacy' } }
+    f.details[0].resolve(response)
+    await opening
+    await settle()
+    f.queries[0].resolve(result('{"value":"0"}'))
+    await settle()
+    assert.deepEqual(h.tableRows.value[0].value, { value: '0' })
+    assert.equal(h.kind.value, 'table')
+    assert.equal(f.aggregates.length, 0)
+  } finally { f.close() }
+})

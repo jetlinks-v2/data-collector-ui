@@ -18,6 +18,51 @@ function loadUtility(path){
   return module.exports
 }
 const workspaceList=loadUtility(fileURLToPath(new URL('../utils/workspaceList.ts',import.meta.url)))
+const signalObservation=loadUtility(fileURLToPath(new URL('../utils/signalObservation.ts',import.meta.url)))
+
+test('signal evidence distinguishes unavailable, first input, last evaluated window and output', () => {
+  const { isSignalPoint, signalObservation: observe } = signalObservation
+  const field = value => ({available:true, value})
+  const metrics = { values: {receivedAgeNanos:field(), outputAgeNanos:field()}, observations:{} }
+  const point = { state:'enabled', inputType:'signal', runtime:{available:true,metrics},
+    monitoring:{receivedAgeNanos:8e9,outputAgeNanos:7e9}, latest:{timestamp:1000,parsedData:{rms:3.54}} }
+  assert.equal(isSignalPoint(point),true)
+  assert.equal(isSignalPoint({metadata:{dataType:{id:'signal'}}}),true)
+  assert.equal(isSignalPoint({metadata:{dataType:{type:'array'}},latest:point.latest}),false)
+  assert.equal(observe(point).waitingFirst,undefined,'old node without a child view')
+  assert.equal(observe(point,true).status,'paused')
+  assert.equal(observe({...point,state:'disabled'}).status,'disabled')
+  assert.equal(observe({...point,runtime:{available:true,execution:{role:'standby'},metrics}}).status,'unavailable')
+  const values = {sampleRateHz:field(),windowTimestamp:field()}
+  metrics.observations.signal = {values}
+  assert.equal(observe(point).waitingFirst,true)
+  Object.assign(values,{sampleRateHz:field(1e6),samplesPerChannel:field(20000),timeSource:field('RECEIVE'),
+    valueDomain:field('RAW'),scale:field(0.1),offset:field(-10)})
+  metrics.values.receivedAgeNanos = field(0)
+  assert.equal(observe(point).waitingWindow,true)
+  assert.equal(observe(point).block.durationMs,20)
+  assert.equal(observe(point).block.offset,'-10')
+  assert.equal(observe(point).waitingOutput,true)
+  Object.assign(values,{windowTimestamp:field(2000),quality:field('incomplete'),receivedCount:field(980000),
+    sampleCount:field(1e6),windowTimeSource:field('DEVICE_UTC')})
+  metrics.values.outputAgeNanos = field(1e9)
+  const result = observe(point)
+  assert.equal(result.block.timeSource,'RECEIVE')
+  assert.equal(result.windowTimeSource,'DEVICE_UTC')
+  assert.equal(result.receivedAge,0)
+  assert.equal(result.outputAge,1e9)
+  assert.equal(result.received,980000)
+  assert.equal(result.windowEnd,2000)
+  assert.equal(point.latest.timestamp,1000)
+  values.receivedCount = field(1e6)
+  assert.equal(observe(point).quality,'incomplete','a full but bad window is not valid')
+  values.quality = field('good')
+  values.processingStatus = field('failed')
+  point.runtime.currentFailure = {reason:'dispatch'}
+  assert.equal(observe(point).processing,'failed')
+  assert.equal(observe(point).failure.reason,'dispatch')
+})
+const pointValue=loadUtility(fileURLToPath(new URL('../utils/pointValue.ts',import.meta.url)))
 const {objectDisplayState}=loadUtility(fileURLToPath(new URL('../types/workspace.ts',import.meta.url)))
 const {applyObservedValues}=loadUtility(fileURLToPath(new URL('../utils/workspaceObservation.ts',import.meta.url)))
 const runtimeMonitoring=loadUtility(fileURLToPath(new URL('../utils/runtimeMonitoring.ts',import.meta.url)))
@@ -77,6 +122,8 @@ test('initial queries run together and independent subscriptions paint the first
     if (id === './usePointTrial') return {usePointTrial:()=>({state:vue.ref({running:false,ids:[],total:0,completed:0,error:'',cancelled:false}),run:async()=>0,reset(){},stop(){}})}
     if (id.endsWith('/api/data-collect/collector')) return {}
     if (id.endsWith('/utils/workspaceList')) return workspaceList
+    if (id.endsWith('/utils/signalObservation')) return signalObservation
+    if (id.endsWith('/utils/pointValue')) return pointValue
     if (id.endsWith('/utils/pointHistoryCache')) return pointHistoryCache
     return require(id)
   }, module, module.exports)
@@ -219,6 +266,8 @@ async function reconnectingWorkspace(sorting = false, realMonitoring = false) {
     if(id === './usePointTrial')return {usePointTrial:()=>({state:vue.ref({running:false,ids:[],total:0,completed:0,error:'',cancelled:false}),run:async()=>0,reset(){},stop(){}})}
     if(id.endsWith('/api/data-collect/collector'))return {}
     if(id.endsWith('/utils/workspaceList'))return workspaceList
+    if(id.endsWith('/utils/signalObservation'))return signalObservation
+    if(id.endsWith('/utils/pointValue'))return pointValue
     if(id.endsWith('/utils/pointHistoryCache'))return pointHistoryCache
     return require(id)
   },module,module.exports)
@@ -234,6 +283,42 @@ async function reconnectingWorkspace(sorting = false, realMonitoring = false) {
     close(){unmount.forEach(callback=>callback());scope.stop();globalThis.document=oldDocument},
   }
 }
+
+test('signal details project the selected group, keep rename data and isolate a feature change', async () => {
+  const value = await reconnectingWorkspace(), {data,api,requests,observations} = value
+  try {
+    data.pointsById.value.get('first').inputType = 'signal'
+    let feature = 'rms'
+    const detail = () => ({id: 'first', collectorId: 'collector', configuration: { address: 1 },
+      metadata: { dataType: { type: 'signal' } }, managedConfiguration: { signal: { outputs: [feature] } },
+      dataType: { type: 'object', properties: [{id:feature,valueType:{type:'double'}}] }})
+    api.loadWorkspacePoint = async () => ({success:true,result:[detail()]})
+    api.listWorkspacePoints = async () => ({success:true,result:[{id:'first',inputType:'signal',unit:'V'}]})
+    const metrics = () => requests.filter(r => r.observation).at(-1).observation.pointMetrics
+    assert.deepEqual(metrics(),workspaceList.pointRootMetrics)
+    data.selectedPointId.value = 'first'
+    data.historyPointId.value = 'first'
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(metrics().includes('signal.windowTimestamp'))
+    assert.ok(metrics().includes('receivedAgeNanos'))
+    const stream = observations.at(-1).observer
+    stream.next({data:[{pointId:'first',timestamp:123,parsedData:{rms:0}}]})
+    await data.applyPoint('first',{ ...detail(), name:'Renamed' })
+    assert.equal(data.selectedPoint.value.latest.parsedData.rms,0)
+    assert.equal(observations.at(-1).observer,stream)
+    feature = 'peak'
+    await data.applyPoint('first',detail(),true)
+    assert.equal(data.selectedPoint.value.dataType.properties[0].id,'peak')
+    assert.equal(data.selectedPoint.value.unit,'V')
+    assert.equal(data.historyCache.read('collector','first').samples.length,0)
+    assert.equal(stream.closed,true)
+    stream.next({data:[{pointId:'first',timestamp:124,parsedData:{rms:2}}]})
+    assert.equal(data.selectedPoint.value.latest,undefined)
+    data.selectedPointId.value = ''
+    await vue.nextTick()
+    assert.deepEqual(metrics(),workspaceList.pointRootMetrics)
+  } finally { value.close() }
+})
 
 test('history shares the workspace stream, retains its point outside the viewport and stops appending on close',async()=>{
   const value=await reconnectingWorkspace(),{data}=value

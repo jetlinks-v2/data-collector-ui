@@ -13,7 +13,7 @@ function load(path) {
   cache.set(path,module.exports);return module.exports
 }
 const {createPointHistoryCache,pointHistoryLimits}=load('utils/pointHistoryCache.ts')
-const {pointHistoryKind,pointHistoryChart,storedPointSamples}=load('utils/pointHistoryView.ts')
+const {pointHistoryKind,pointHistoryChart,pointHistoryGroups,storedPointSamples}=load('utils/pointHistoryView.ts')
 const sample=(value,timestamp=1,origin='node/instance')=>({collectorId:'c',pointId:'p',data:{parsedData:value,timestamp},origin})
 
 test('observation cache retains false, zero, precision and immutable values only for its active point',()=>{
@@ -100,4 +100,44 @@ test('stored structured values decode only under trusted metadata and retain sca
   assert.equal(storedPointSamples(rows('false'),{id:'boolean'},JSON.parse)[0].value,false)
   assert.equal(storedPointSamples(rows('001'),{id:'string'},JSON.parse)[0].value,'001')
   assert.equal(storedPointSamples(rows('[broken'),{id:'array'},JSON.parse)[0].value,'[broken')
+})
+
+test('object trends use declared numeric fields, group by unit and keep the exact source value', () => {
+  const type = { type: 'object', properties: [
+    { id: 'a', name: 'First', valueType: { type: 'double', unit: { id: 'millivolt', symbol: 'mV' } } },
+    { id: 'b', valueType: { id: 'long', unit: { id: 'millivolt', symbol: 'mV' } } },
+    { id: 'temperature', valueType: { type: 'float', unit: '°C' } },
+    { id: 'text', valueType: { type: 'string' } },
+    { id: 'nested', valueType: { type: 'object' } },
+  ] }
+  const rows = storedPointSamples([
+    { timestamp: 1000, value: '{"a":"0","b":"18446744073709551615","temperature":25,"text":"123"}' },
+    { timestamp: 2000, value: { a: 1, nested: { n: 5 } } },
+    { timestamp: 3000, value: { a: 2, b: 0, undeclared: 4 } },
+  ], type, JSON.parse)
+  assert.deepEqual(pointHistoryGroups(type).map(group => group.map(item => item.id)), [['a','b'],['temperature']])
+  assert.equal(pointHistoryKind(type, rows), 'object-number')
+  assert.equal(pointHistoryKind({ id: 'object' }, rows), 'table')
+  assert.equal(pointHistoryKind(type, [{ value: { other: 1 } }]), 'table')
+  assert.equal(pointHistoryKind(type, [{ value: { a: 'offline', b: false } }]), 'table')
+  const chart = pointHistoryChart(rows, type, [0], '—')
+  assert.equal(chart.option.yAxis.name, 'mV')
+  assert.equal(chart.option.series[0].name, 'First (a)')
+  assert.equal(chart.option.series[1].showSymbol, true)
+  assert.deepEqual(chart.data.series[0].data.map(row => row.value[1]), [0,1,2])
+  assert.deepEqual(chart.data.series[1].data.map(row => row.value[1]), [Number('18446744073709551615'),null,0])
+  assert.equal(chart.data.series[1].data[0].exactValue, '18446744073709551615')
+  const temperature = pointHistoryChart(rows, type, [], '—', { group: 1 })
+  assert.equal(temperature.option.yAxis.name, '°C')
+  assert.deepEqual(temperature.data.series.map(row => row.id), ['temperature'])
+})
+
+test('one-second signal windows break only visible lines, preserving the original samples and ordinary curves', () => {
+  const type = { id: 'object', properties: [{ id: 'x', valueType: { type: 'number' } }] }
+  const rows = [1000, 2000, 3010, 5010].map((timestamp, x) => ({ timestamp, value: { x } }))
+  const chart = pointHistoryChart(rows, type, [], '—', { signal: true })
+  assert.deepEqual(chart.data.series[0].data.map(row => row.value[1]), [0,1,2,null,3])
+  assert.equal(chart.option.series[0].connectNulls, false)
+  assert.equal(rows.length, 4)
+  assert.deepEqual(pointHistoryChart(rows, type, [], '—').data.series[0].data.map(row => row.value[1]), [0,1,2,3])
 })

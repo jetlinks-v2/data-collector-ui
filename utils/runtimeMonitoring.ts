@@ -74,7 +74,7 @@ function metric(snapshot:RuntimeSnapshot,id:string):number|undefined {
   return metricValue(snapshot.metrics,id)
 }
 
-function metricValue(snapshot:MetricSnapshot|undefined,id:string):number|undefined {
+export function metricValue(snapshot:MetricSnapshot|undefined,id:string):number|undefined {
   const value=snapshot?.values[id]
   if(!value?.available || value.value == null)return
   const number=Number(value.value)

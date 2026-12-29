@@ -16,6 +16,18 @@ test('one observation preserves zero, false and precise numeric text with the ma
   }
 })
 
+test('only confirmed signal window changes can take over after device clock rollback', () => {
+  const report = (time, epoch = '7') => frame([{id:'point',
+    runtime:{...runtime('point'),metrics:{values:{lastDataTime:{available:true,value:time}},observations:{signal:{instanceId:'new'}}}},
+    lastData:{parsedData:{rms:1},timestamp:time,ownerEpoch:epoch}
+  }])
+  const first = observedPoints([{id:'point',inputType:'signal'}],report(22000))
+  assert.equal(observedPoints(first,report(11000))[0].latest.timestamp,11000)
+  assert.equal(observedPoints(first,report(10000,'6'))[0].latest.timestamp,22000)
+  first[0].latest = {timestamp:23000,ownerEpoch:'7'}
+  assert.equal(observedPoints(first,report(11000))[0].latest.timestamp,23000)
+})
+
 test('a complete new round replaces node availability without discarding the last known value',()=>{
   const point={id:'point',configuration:{},name:'point',provider:'test',latest:{parsedData:42,timestamp:99}}
   const observation=frame([{id:'point',runtime:runtime('point',false)}])

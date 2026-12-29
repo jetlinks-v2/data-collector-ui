@@ -1,6 +1,6 @@
 <template>
   <div class="cw-value-display" :class="{ 'cw-long-value': longValue }">
-  <template v-if="!point.runtime && !point.latest && !point.id.startsWith('_new:')">
+  <template v-if="!signal && !point.runtime && !point.latest && !point.id.startsWith('_new:')">
     <a-skeleton-input
       v-for="index in (previewBytes === 'column' ? 2 : 1)"
       :key="index"
@@ -21,9 +21,16 @@
         class="cw-value-inspector"
         @click.stop
       >
-        <header><strong>{{ point.name }}</strong><a-radio-group v-model:value="mode" size="small" :aria-label="$t('collectorValue.view')"><a-radio-button v-for="option in modes" :key="option.id" :value="option.id"><AIcon :type="option.icon" />{{ $t(`collectorValue.${option.id}`) }}</a-radio-button></a-radio-group></header>
+        <header><strong>{{ point.name }}</strong><a-radio-group v-if="!signal" v-model:value="mode" size="small" :aria-label="$t('collectorValue.view')"><a-radio-button v-for="option in modes" :key="option.id" :value="option.id"><AIcon :type="option.icon" />{{ $t(`collectorValue.${option.id}`) }}</a-radio-button></a-radio-group></header>
         <template v-if="mode === 'value'">
-          <pre v-if="!Array.isArray(value)" class="cw-current-value" :class="{ 'cw-value-empty': value == null }">{{ format(value) }}<small v-if="value != null && unit"> {{ unit }}</small></pre>
+          <small v-if="windowEnd" class="cw-value-note">{{ $t('collectorWaveView.windowEnd') }} {{ windowEnd }}</small>
+          <dl v-if="fields" class="cw-current-fields">
+            <template v-for="field in fields" :key="field.id">
+              <dt>{{ field.name }}<small v-if="field.name !== field.id"> ({{ field.id }})</small></dt>
+              <dd>{{ format(field.value) }}<small v-if="field.value != null && (field.unit || readingUnit)"> {{ field.unit || readingUnit }}</small></dd>
+            </template>
+          </dl>
+          <pre v-else-if="!Array.isArray(value)" class="cw-current-value" :class="{ 'cw-value-empty': value == null }">{{ format(value) }}<small v-if="value != null && readingUnit"> {{ readingUnit }}</small></pre>
           <PointHistoryPreview v-if="history?.open.value && history.preview.value && history.point.value?.id === point.id" :state="history" />
           <PointValueGrid v-if="Array.isArray(value)" :values="value" mode="value" :compact="booleanArray" />
         </template>
@@ -53,20 +60,21 @@
     <div
       ref="trigger"
       class="cw-value-anchor"
-      :class="{ 'is-open': open }"
+      :class="{ 'is-open': open, 'cw-window-reading': windowEnd && !previewBytes }"
       @click.stop="previewBytes ? inspect('value') : toggle()"
     >
+      <small v-if="windowEnd && !previewBytes" class="cw-muted">{{ $t('collectorWaveView.windowEnd') }} {{ windowEnd }}</small>
       <div class="cw-value-content" :role="previewBytes === 'column' ? 'cell' : undefined">
         <!-- Array previews and scalar values share the same hover target. -->
         <PointValueStrip v-if="Array.isArray(value) && value.length" :key="booleanArray ? 'boolean' : 'value'" :value="value" :compact="booleanArray" />
-        <button type="button" class="cw-value-trigger" :class="{'is-empty':value == null}" :aria-label="$t('collectorValue.inspect')"  :aria-expanded="open">
+        <button type="button" class="cw-value-trigger" :class="{'is-empty':value == null}" :aria-label="signal ? $t('collectorWaveView.windowEnd') : $t('collectorValue.inspect')"  :aria-expanded="open">
           <small v-if="Array.isArray(value)" class="cw-value-count">{{ $t('collectorValue.elements',{count:value.length}) }}</small>
-          <span v-else class="cw-reading" :title="value == null ? emptyText : format(value)">{{ value == null ? emptyText : format(value) }}<small v-if="value != null && unit">{{ unit }}</small></span>
+          <span v-else class="cw-reading" :title="reading">{{ reading }}<small v-if="value != null && readingUnit"> {{ readingUnit }}</small></span>
           <AIcon type="ExpandAltOutlined" class="cw-value-expand" />
         </button>
       </div>
       <div
-        v-if="previewBytes"
+        v-if="previewBytes && !signal"
         class="cw-sample-bytes"
         :role="previewBytes === 'column' ? 'cell' : undefined"
         @click.stop
@@ -87,6 +95,7 @@
           <AIcon :type="bytesExpanded ? 'UpOutlined' : 'DownOutlined'" />
         </button>
       </div>
+      <span v-else-if="previewBytes === 'column'" role="cell" class="cw-sample-bytes cw-muted">—</span>
     </div>
   </a-popover>
   </template>
@@ -95,9 +104,11 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import dayjs from 'dayjs'
 import type { PointRow } from '../../../../types/workspace'
 import { formatPointValue } from '../../../../utils/pointValue'
-import { pointRawBytes } from '../../../../utils/pointValueView'
+import { isSignalPoint } from '../../../../utils/signalObservation'
+import { pointRawBytes, pointValueFields, pointUnit } from '../../../../utils/pointValueView'
 import PointValueStrip from './PointValueStrip.vue'
 import PointValueGrid from './PointValueGrid.vue'
 import PointHistoryPreview from './PointHistoryPreview.vue'
@@ -107,8 +118,10 @@ import { POINT_HISTORY } from '../../hook/context'
 
 const props = defineProps<{ point: PointRow; emptyText: string; unit?: string; previewBytes?: 'inline' | 'column' }>()
 const {t}=useI18n()
+const signal = computed(() => isSignalPoint(props.point))
 const history=inject(POINT_HISTORY, undefined)
 const open=ref(false),mode=ref('value')
+watch(signal, () => { mode.value = 'value' })
 const {trigger,panel,position,side,onVisibility,toggle}=useHoverPanel(open,visible=>{open.value=visible},{width:404,height:360,align:'left'})
 const historyTrigger=()=>trigger.value?.querySelector('button') || trigger.value
 let activeTrigger: 'bytes' | 'value' | undefined
@@ -122,7 +135,7 @@ watch(open, (visible) => {
 onBeforeUnmount(()=>history?.hidePreview(historyTrigger()))
 const { raw, loading, failed } = usePointValueView(
   () => props.point,
-  computed(() => open.value && !props.previewBytes),
+  computed(() => open.value && !props.previewBytes && !signal.value),
   mode
 )
 const sample = computed(() => (props.previewBytes ? props.point.latest : raw.value))
@@ -132,9 +145,35 @@ function inspect(next: 'bytes' | 'value') {
   activeTrigger = open.value ? next : undefined
 }
 const value=computed(()=>props.point.latest && ('parsedData' in props.point.latest ? props.point.latest.parsedData : props.point.latest.parseData))
+// 悬浮详情复用历史会话已加载的结果定义，列表不逐行查元数据。
+const fields = computed(() => {
+  const detailType = open.value && history?.point.value?.id === props.point.id ? history.dataType?.value : undefined
+  const point = props.point
+  return pointValueFields(value.value, detailType || point.dataType || (!isSignalPoint(point) ? point.metadata?.dataType : undefined))
+})
+const reading = computed(() => {
+  if (value.value == null) return props.emptyText
+  if (!fields.value) return format(value.value)
+  const parts = fields.value.slice(0, 3).map(field => {
+    const showName = !!props.point.dataType
+    const unit = showName && field.value != null && field.unit ? ` ${field.unit}` : ''
+    return `${showName ? field.name : field.id} ${format(field.value)}${unit}`
+  })
+  if (fields.value.length > parts.length) parts.push(`+${fields.value.length - parts.length}`)
+  return parts.join(' · ')
+})
+const readingUnit = computed(() => {
+  if (!fields.value) return pointUnit(props.point.dataType?.unit) || props.unit
+  return signal.value && !props.point.dataType?.properties?.length ? props.unit : ''
+})
+const windowEnd = computed(() => {
+  const timestamp = props.point.latest?.timestamp
+  return signal.value && value.value != null && timestamp != null && Number.isFinite(Number(timestamp))
+    ? dayjs(Number(timestamp)).format('YYYY-MM-DD HH:mm:ss.SSS') : ''
+})
 const longValue = computed(() => {
   const item = value.value
-  return (typeof item === 'string' || typeof item === 'number' || typeof item === 'bigint') && String(item).length > 10
+  return !!fields.value || (typeof item === 'string' || typeof item === 'number' || typeof item === 'bigint') && String(item).length > 10
 })
 const booleanArray=computed(()=>Array.isArray(value.value) && value.value.length > 0 && value.value.every(item=>typeof item === 'boolean'))
 const bytes = computed(() => pointRawBytes(sample.value?.hex))
@@ -153,6 +192,7 @@ const format=(item:unknown)=>formatPointValue(item,t('collectorWorkspace.noData'
 </script>
 <style scoped lang="less">
 .cw-value-anchor { display:inline-flex; align-items:center; gap:6px; min-width:0; width:fit-content; max-width:100%; border-radius:4px; cursor:pointer; }
+.cw-window-reading { flex-direction: column; align-items: flex-start; gap: 0; }
 .cw-value-anchor:is(:hover,:focus-within,.is-open) { background:color-mix(in srgb,var(--primary-color) 6%,var(--bg-color-container)); box-shadow:0 0 0 3px color-mix(in srgb,var(--primary-color) 6%,var(--bg-color-container)); }
 .cw-value-display { display:flex; align-items:center; gap:6px; min-width:0; flex:1; }
 .cw-value-content { display:contents; }
@@ -205,6 +245,8 @@ const format=(item:unknown)=>formatPointValue(item,t('collectorWorkspace.noData'
 .cw-value-inspector .cw-value-empty { color:var(--text-color-secondary); font-family:inherit; font-size:12px; font-weight:400; line-height:20px; }
 .cw-value-inspector footer>small,.cw-value-note { color:var(--text-color-secondary); font-size:11px; }
 .cw-value-inspector footer { margin-top:10px; }.cw-value-note { display:block; margin:6px 0 0; }
-.cw-current-value>small { color:var(--text-color-secondary); font-size:11px; }
+.cw-current-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:4px 12px; margin:4px 0; max-height:156px; overflow:auto; overflow-wrap:anywhere; font-size:13px; }
+.cw-current-fields dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
+.cw-current-fields dt,.cw-current-fields small,.cw-current-value>small { color:var(--text-color-secondary); font-size:11px; }
 .cw-value-history-action { display:flex; margin:6px 0 0 auto; height:24px; padding:0 4px; color:var(--text-color-secondary); font-size:11px; }
 </style>

@@ -111,13 +111,17 @@ export interface CollectorObservation {
   nodes:Array<{ serverId:string; collector?:RuntimeSnapshot|null; channel?:RuntimeSnapshot|null; points:Array<{id:string;runtime:RuntimeSnapshot;lastData?:PointValueData}> }>
 }
 export interface PointRow extends CollectorObject {
+  /** 目录只返回输入类型标识，详情 metadata.dataType 描述数据源，dataType 描述处理结果。 */
+  inputType?: string
+  dataType?: PointDataType
   latest?: PointValueData
   inheritBreaker?: boolean
   circuitBreaker?: Record<string, unknown>
   priority?: number
 }
 export interface PointDataType {
-  id?: string; type?: string; unit?: string
+  id?: string; type?: string; unit?: string | MetricUnit
+  properties?: Array<{ id: string; name?: string; valueType: PointDataType }>
   elements?: Array<{ value: unknown; text?: string }>
   elementType?: PointDataType
   trueText?: string; falseText?: string

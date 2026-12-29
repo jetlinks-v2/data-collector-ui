@@ -113,6 +113,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
+import { pointUnit } from '../../../../utils/pointValueView'
 import type { PointRow } from '../../../../types/workspace'
 import type { PointSelection } from '../../../../utils/workspaceList'
 import { objectDisplayState, stateValue } from '../../../../types/workspace'
@@ -239,6 +240,6 @@ const reading = (point: PointRow) => {
     ? t(state === 'disabled' ? 'collectorWorkspace.disabled' : 'collectorRuntime.states.'+state)
     : state === 'collectionError' ? t('collectorRuntime.states.collectionError') : t('collectorWorkspace.noData')
 }
-const unit = (point: PointRow) => point.latest ? point.unit || point.metadata?.dataType?.unit || '' : ''
+const unit = (point: PointRow) => point.latest ? point.unit || pointUnit(point.metadata?.dataType?.unit) || '' : ''
 const timestamp = (point: PointRow) => point.latest?.timestamp ? dayjs(point.latest.timestamp).format('HH:mm:ss') : ''
 </script>

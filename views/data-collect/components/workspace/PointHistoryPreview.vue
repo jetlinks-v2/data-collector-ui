@@ -6,6 +6,7 @@
       <div v-else-if="state.samples.value.length" class="cw-history-preview-chart"><JEcharts :option="option" :data-option="state.chartData.value" /></div>
       <a-empty v-else :image-style="{ height: '32px' }"><template #description><span class="cw-history-empty">{{ $t('collectorHistory.empty') }}</span></template></a-empty>
     </a-spin>
+    <small v-if="state.signal.value && state.samples.value.length">{{ $t('collectorWaveView.gaps') }}</small>
     <small v-if="state.source.value === 'live'">{{ $t(state.recording.value ? 'collectorHistory.recording' : 'collectorHistory.paused') }}</small>
   </section>
 </template>
@@ -13,7 +14,7 @@
 import { computed } from 'vue'
 import type { usePointHistory } from '../../hook/usePointHistory'
 const props = defineProps<{ state: ReturnType<typeof usePointHistory> }>()
-const option = computed(() => ({ ...props.state.chartOption.value, grid: { left: 32, right: 8, top: props.state.isArray.value ? 28 : 12, bottom: 10, containLabel: true }, dataZoom: [] }))
+const option = computed(() => ({ ...props.state.chartOption.value, grid: { left: 32, right: 8, top: props.state.chartOption.value.legend.show ? 32 : 12, bottom: 10, containLabel: true }, dataZoom: [] }))
 </script>
 <style scoped>
 .cw-history-preview { display:flex; flex-direction:column; gap:6px; margin:8px 0; padding-top:8px; border-top:1px solid var(--line); }

@@ -1,7 +1,7 @@
 <template>
   <section class="cw-processing" :aria-label="$t('collectorWorkspace.processing')">
     <div class="cw-between cw-processing-heading"><h2><AIcon type="SlidersOutlined" />{{ $t('collectorWorkspace.processing') }}</h2>
-      <a-dropdown :trigger="['click']">
+      <a-dropdown v-if="addGroups.length" :trigger="['click']">
         <a-button type="text" size="small" class="cw-processing-add"><AIcon type="PlusOutlined" />{{ $t('collectorWorkspace.add') }}</a-button>
         <template #overlay><a-menu class="cw-processing-menu">
           <a-menu-item-group v-for="group in addGroups" :key="group.key" :title="group.title">
@@ -12,6 +12,13 @@
         </a-menu></template>
       </a-dropdown>
     </div>
+    <PointSignalSettings
+      v-if="waveInput"
+      v-model:outputs="waveOutputs"
+      v-model:storage="storageValues"
+      :unit="pointUnit(capabilities?.dataType?.unit)"
+      :error="waveError"
+    />
     <div class="cw-processing-stages">
     <div v-for="group in visibleGroups" :key="group.key" class="cw-processing-stage">
       <div class="cw-processing-stage-title"><span>{{ group.title }}</span><a-tooltip :title="group.description"><span tabindex="0" :aria-label="group.description"><AIcon type="InfoCircleOutlined" /></span></a-tooltip></div>
@@ -67,17 +74,19 @@
       </ProcessingRuleLine>
     </div>
     </div>
-    <p v-if="!visibleGroups.length" class="cw-muted cw-rule-empty">{{ $t('collectorWorkspace.noProcessing') }}</p>
+    <p v-if="!waveInput && !visibleGroups.length" class="cw-muted cw-rule-empty">{{ $t('collectorWorkspace.noProcessing') }}</p>
   </section>
-  <PointHistoryStorage v-model:value="storageValues" :options="storageOptions" />
+  <PointHistoryStorage v-if="!waveInput" v-model:value="storageValues" :options="storageOptions" />
 </template>
 <script setup lang="ts">
 import { I18nT, useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import { moduleRegistry } from '@jetlinks-web-core/utils/module-registry'
+import { pointUnit } from '../../../../utils/pointValueView'
 import type { CollectorObject, PointCapabilities } from '../../../../types/workspace'
 import { useProcessingRules } from '../../hook/useProcessingRules'
 import PointHistoryStorage from './PointHistoryStorage.vue'
+import PointSignalSettings from './PointSignalSettings.vue'
 import { useProcessorDocumentation } from '../../hook/useProcessorDocumentation'
 import ProcessingRuleLine from './ProcessingRuleLine.vue'
 import ProcessingFormula from './ProcessingFormula.vue'
@@ -95,6 +104,9 @@ const signalMenuOpen=ref(false),cleaningMenuOpen=ref(false)
 const signalDocumentation=useProcessorDocumentation(()=>'signal',()=>props.model.managedConfiguration?.processor?.configuration?.algorithm,()=>signalMenuOpen.value || cleaningMenuOpen.value || !!props.model.managedConfiguration?.processor?.enabled || !!(props.model.managedConfiguration?.outlier?.enabled && props.model.managedConfiguration?.outlier?.provider === 'signal'))
 const {
   managed,
+  waveInput,
+  waveOutputs,
+  waveError,
   groups,
   visibleGroups,
   enabled,

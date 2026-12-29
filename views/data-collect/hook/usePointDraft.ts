@@ -14,10 +14,13 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
     const result = cloneDeep(value)
     // 展示地址由协议解析，保存后以目录回查结果为准，避免下次改名时带回旧地址。
     delete result.address
+    delete result.unit
     delete result.latest
     delete result.runtime
     delete result.monitoring
     delete result.metadata
+    delete result.inputType
+    delete result.dataType
     result.accessModes = accessValues(result)
     result.features = (result.features || []).map(stateValue)
     result.configuration ||= {}; result.managedConfiguration ||= {}
@@ -88,7 +91,7 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
   async function persist(draft: Draft, payload: CollectorObject, creating: boolean, validate: () => Promise<unknown>) {
     try {
       const [validation] = await Promise.allSettled([validate(), draft.pending])
-      if (!creating && !isEqual(payload, draft.model)) return
+      if (!isEqual(payload, draft.model)) return
       if (validation.status === 'rejected') throw validation.reason
       if (!creating && isEqual(payload, draft.baseline)) return
       const response = creating
@@ -96,7 +99,8 @@ export function usePointDraft(point: Ref<PointRow | undefined>, collector: Ref<C
         : await updatePoint(payload.id, payload)
       if (!response.success) throw new Error(response.message || t('collectorWorkspace.saveFailed'))
       // 只确认这次发送的快照，保留请求期间用户在表单里的新输入。
-      const sourceChanged = !creating && !isEqual(payload.configuration, draft.baseline.configuration)
+      const sourceChanged = !creating && (!isEqual(payload.configuration, draft.baseline.configuration)
+        || !isEqual(payload.managedConfiguration?.signal?.outputs, draft.baseline.managedConfiguration?.signal?.outputs))
       draft.baseline = payload
       draft.error = ''
       const entity = { ...payload, ...(response.result && typeof response.result === 'object' ? response.result : {}) }
