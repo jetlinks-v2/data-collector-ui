@@ -328,6 +328,7 @@
     "yes": "是",
     "no": "否",
     "configured": "設定",
+    "scheduledEvery": "定時 {time}",
     "actual": "實際",
     "previousInterval": "上次",
     "slowerBy": "慢 {time}",
@@ -348,8 +349,8 @@
     "quantityHint": "近 {time} 成功資料量與設定資料量比較；不代表準時完成，過濾不影響此值",
     "quantityComparison": "採集量 {value}%",
     "readAgo": "{time}前讀到",
-    "awaitingFirst": "等待首次讀取",
-    "awaitingMore": "等待下次讀取",
+    "awaitingFirst": "暫無定時讀取紀錄",
+    "awaitingMore": "等待下次定時讀取",
     "scheduledAgeHint": "距最近一次成功定時讀取；試讀與裝置回報不會更新",
     "longGapHint": "超過兩個設定週期未成功讀到新資料，建議檢查採集；不代表請求逾時",
     "longGapDetails": "定時點位曾讀取成功，但已超過兩個設定週期未再次成功讀取。停用、暫停、首次等候讀取和主動上報不計入，清洗過濾不影響判斷。可檢查裝置連線、讀取錯誤與採集積壓；此提示不代表請求逾時。",
@@ -676,5 +677,7 @@
     "loadFailed": "節點清單載入失敗",
     "runningOn": "執行節點",
     "targetNode": "目標節點"
-  }
+  },
+  "collectorGatewayWorkbench.collectorRate": "採集並行數",
+  "collectorGatewayWorkbench.concurrencyHint": "每秒收到的採集訊息數，長條圖顯示最近 12 次取樣。"
 }

@@ -316,6 +316,7 @@
     "yes": "예",
     "no": "아니요",
     "configured": "설정",
+    "scheduledEvery": "주기 {time}",
     "actual": "실제",
     "previousInterval": "이전",
     "slowerBy": "{time} 느림",
@@ -336,8 +337,8 @@
     "quantityHint": "{time} 동안의 수집량과 설정 기준 수집량을 비교합니다. 정시 완료율이 아니며 필터링의 영향을 받지 않습니다",
     "quantityComparison": "수집량 {value}%",
     "readAgo": "{time} 전에 읽음",
-    "awaitingFirst": "첫 읽기 대기",
-    "awaitingMore": "다음 읽기 대기",
+    "awaitingFirst": "정기 읽기 기록 없음",
+    "awaitingMore": "다음 정기 읽기 대기 중",
     "scheduledAgeHint": "최근 성공한 정기 읽기 이후의 시간입니다. 수동 읽기와 보고로 갱신되지 않습니다",
     "longGapHint": "설정 주기의 두 배가 넘도록 새 데이터를 읽지 못했습니다. 수집 상태를 확인하세요. 요청 시간 초과를 의미하지 않습니다",
     "longGapDetails": "정기 수집에서 읽기에 성공한 뒤 설정 주기의 두 배가 넘도록 다시 읽기에 성공하지 못했습니다. 비활성, 일시 중지, 첫 읽기 대기 및 푸시 데이터는 제외되며 필터링은 판단에 영향을 주지 않습니다. 장치 연결, 읽기 오류 및 대기 중인 수집 작업을 확인하세요. 요청 시간 초과를 의미하지 않습니다.",
@@ -605,5 +606,7 @@
     "loadFailed": "노드를 불러오지 못했습니다",
     "runningOn": "실행 노드",
     "targetNode": "할당된 노드"
-  }
+  },
+  "collectorGatewayWorkbench.collectorRate": "동시 수집 수",
+  "collectorGatewayWorkbench.concurrencyHint": "초당 수신한 수집 메시지 수입니다. 막대그래프는 최근 12회 측정값을 표시합니다."
 }

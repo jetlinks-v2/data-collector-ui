@@ -169,10 +169,22 @@ test('navigation keeps attention beside quiet key metrics, including zero, total
   const Metrics=load('views/data-collect/components/workspace/RuntimeCardMetrics.vue').default
   const object=vue.ref({id:'c',name:'Collector',runtime:{available:true,state:'running',runtimeState:'running'},monitoring:{collectionRate:12.5,outputRate:0,pointSummary:{states:{collectionError:42}}}}),kind=vue.ref('collector')
   const Icon={props:['type'],setup:props=>()=>vue.h('span',{'data-icon':props.type})}
-  const page=mount({setup:()=>()=>vue.h(Metrics,{object:object.value,kind:kind.value,variant:'navigation'})},{'a-popover':passthrough,AIcon:Icon})
+  const PermissionButton={props:['popConfirm'],setup:(props,{slots})=>()=>vue.h('button',{onClick:()=>props.popConfirm.onConfirm()},slots.default?.())}
+  let changes=0,selections=0
+  const stateAction={label:'禁用',confirm:{title:'确认禁用?',content:'Collector',onConfirm:()=>changes++}}
+  const page=mount({setup:()=>()=>vue.h('div',{onClick:()=>selections++},[
+    vue.h(Metrics,{object:object.value,kind:kind.value,variant:'navigation',stateAction})
+  ])},{'a-popover':passthrough,'j-permission-button':PermissionButton,AIcon:Icon})
   try {
-    let status=page.container.querySelector('.cw-nav-status')
-    assert.equal(status.tagName,'BUTTON','the status row owns the named, keyboard accessible monitoring entry')
+    const status=page.container.querySelector('.cw-nav-status')
+    const action=status.querySelector('button')
+    assert.ok(action.getAttribute('aria-label').includes('禁用'))
+    mouse(action,'click')
+    assert.equal(changes,1)
+    assert.equal(selections,0,'the state button leaves the selected object unchanged')
+    mouse(status.querySelector('.cw-nav-metric'),'click')
+    assert.equal(changes,1,'metric clicks never toggle the object')
+    assert.equal(selections,1)
     assert.equal(page.container.querySelector('.cw-nav-monitor'),null,'navigation has one monitoring entry')
     assert.equal(status.querySelector('.cw-dot'),null)
     const values=()=>[...status.querySelectorAll('.cw-nav-metric b')].map(node=>node.textContent)

@@ -20,6 +20,7 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
     { collectorId: 'b', id: 'both', accessModes: ['read', 'write'] },
   ]
   const streams = [], reads = [], messages = []
+  const concurrency = new Subject()
   const result = value => ({ success: true, result: value })
   const api = {
     listWorkspaceCollectors: () => result([{ id: 'a' }, { id: 'b' }]),
@@ -36,6 +37,13 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
   const imports = {
     vue: { ...vue, onActivated() {}, onDeactivated() {} },
     'vue-i18n': { useI18n: () => ({ t: key => key }) },
+    '@jetlinks-web/core': { wsClient: {
+      getWebSocket(_id, topic, params) {
+        assert.equal(topic, '/dashboard/collector/pointData/quantity/realTime')
+        assert.deepEqual(params, {})
+        return concurrency
+      },
+    } },
     '@jetlinks-web-core/utils/comm': { onlyMessage: key => messages.push(key) },
     '@jetlinks-web-core/components/CorePagination': {},
     '../../../api/data-collect/workspace': api,
@@ -55,6 +63,12 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
     await new Promise(resolve => setImmediate(resolve))
     assert.deepEqual(streams.filter(s => s.query.observation).map(({query}) =>
       [query.observation.id, query.observation.pointIds]), [['a', ['write-only']], ['b', ['both']]])
+    assert.deepEqual(state.concurrencyHistory.value, [])
+    for (let value = 1; value <= 12; value++) concurrency.next({ payload: { value } })
+    concurrency.next({ payload: { value: '136' } })
+    concurrency.next({ payload: { value: 0 } })
+    concurrency.next({ payload: { value: null } })
+    assert.deepEqual(state.concurrencyHistory.value, [4, 5, 6, 7, 8, 9, 10, 11, 12, 136, 0, undefined])
     await state.openWrite(rows[0])
     assert.equal(state.writeTarget.value.provider, 'OPC_UA')
     assert.equal(state.writeTarget.value.latest, undefined)
@@ -76,5 +90,7 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
     await pending
     assert.equal(state.writeTarget.value, undefined)
     assert.ok(streams.every(({stream}) => !stream.observed))
+    assert.equal(concurrency.observed, false)
+    assert.deepEqual(state.concurrencyHistory.value, [])
   } finally { scope.stop() }
 })

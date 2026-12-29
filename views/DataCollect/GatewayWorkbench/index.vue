@@ -7,7 +7,7 @@
       :channels="channels"
       :favorites="favorites"
       :loading="loading"
-      :running-history="runningHistory"
+      :concurrency-history="concurrencyHistory"
       :rate-stats="rateStats"
       :pending-write="pendingWrite"
       @toggle-favorite="toggleFavorite"
@@ -33,7 +33,8 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onActivated, onDeactivated, onScopeDispose, ref, shallowRef } from 'vue'
-import { filter, map, zip, type Observable } from 'rxjs'
+import { filter, map, zip, type Observable, type Subscription } from 'rxjs'
+import { wsClient } from '@jetlinks-web/core'
 import { chunk } from 'lodash-es'
 import dayjs from 'dayjs'
 import { useI18n } from 'vue-i18n'
@@ -46,7 +47,7 @@ import { formatPointValue } from '../../../utils/pointValue'
 import { pointAttentionMetrics } from '../../../utils/workspaceList'
 import type { StoredPointData } from '../../../types/pointHistory'
 import { applyObservedValues, observedPoints } from '../../../utils/workspaceObservation'
-import { executingRuntimes, monitoredObjects } from '../../../utils/runtimeMonitoring'
+import { monitoredObjects } from '../../../utils/runtimeMonitoring'
 import { loadPointFavorites, pointFavoritesScope, savePointFavorites } from '../../../utils/pointFavorites'
 import { usePointTrial } from '../../data-collect/hook/usePointTrial'
 import PointOverview from './PointOverview.vue'
@@ -61,7 +62,8 @@ const channels = ref<CollectorObject[]>([])
 const allPoints = ref<PointRow[]>([])
 const pointsById = computed(() => new Map(allPoints.value.map(point => [point.id, point])))
 const pointTrial = usePointTrial(samples => applyObservedValues(pointsById.value, samples))
-const runningHistory = ref<Array<number | undefined>>([])
+const concurrencyHistory = ref<Array<number | undefined>>([])
+let concurrencyObservation: Subscription | undefined
 const favorites = ref<Set<string>>(new Set())
 let observation: { unsubscribe: () => void } | undefined
 let monitoringObservation: { unsubscribe: () => void } | undefined
@@ -151,12 +153,29 @@ function startPointObservations(target: PointRow[]) {
 function stopMonitoring() {
   monitoringObservation?.unsubscribe()
   monitoringObservation = undefined
-  runningHistory.value = []
+  concurrencyObservation?.unsubscribe()
+  concurrencyObservation = undefined
+  concurrencyHistory.value = []
   monitoringPrevious = undefined
 }
 
 function startMonitoring() {
   stopMonitoring()
+  // 与标准工作台共用采集消息量指标，按服务端的采样周期更新趋势。
+  concurrencyObservation = wsClient.getWebSocket(
+    'collector-overview-concurrency', '/dashboard/collector/pointData/quantity/realTime', {},
+  ).subscribe({
+    next: (message: { payload?: { value?: unknown } }) => {
+      const raw = message.payload?.value
+      const value = typeof raw === 'string' && raw.trim() ? Number(raw) : raw
+      const sample = typeof value === 'number' && Number.isFinite(value) ? value : undefined
+      concurrencyHistory.value = [...concurrencyHistory.value.slice(-11), sample]
+    },
+    error: () => {
+      concurrencyHistory.value = []
+      onlyMessage($t('collectorGatewayWorkbench.loadFailed'), 'error')
+    },
+  })
   if (!collectors.value.length) return
   const ids = collectors.value.map(item => item.id)
   const batches: Observable<CollectorMonitoringSnapshot>[] = []
@@ -168,24 +187,15 @@ function startMonitoring() {
       }],
     }).pipe(map(frame => frame.monitoring), filter(Boolean)))
   }
-  // 每批各取一帧形成同一轮，避免同一采集器重复计入并发和速率。
+  // 每批各取一帧形成同一轮，避免同一采集器重复计入速率。
   monitoringObservation = zip(batches).subscribe({
     next: frames => {
       const timestamp = Math.max(...frames.map(frame => frame.timestamp))
       const round = { timestamp, snapshots: frames.flatMap(frame => frame.collectors) }
-      const updated = monitoredObjects(collectors.value, round, monitoringPrevious || undefined)
-      collectors.value = updated
-      // running 只统计执行中的周期任务。按活跃实例汇总，缺失指标的轮次保留空位。
-      const running = updated.flatMap(item => executingRuntimes(item.monitoring?.nodes || []))
-        .map(node => node.metrics?.values.running)
-      const total = running.length && running.every(metric => metric?.available && metric.value != null)
-        ? running.reduce((sum, metric) => sum + Number(metric!.value), 0)
-        : undefined
-      runningHistory.value = [...runningHistory.value.slice(-11), total]
+      collectors.value = monitoredObjects(collectors.value, round, monitoringPrevious)
       monitoringPrevious = round
     },
     error: () => {
-      runningHistory.value = []
       collectors.value = collectors.value.map(item => ({ ...item, monitoring: undefined }))
       onlyMessage($t('collectorGatewayWorkbench.loadFailed'), 'error')
     },
@@ -349,5 +359,5 @@ onActivated(() => {
 .history-reason { font-size: 12px; color: var(--text-color-secondary); }
 .history-reason.outlier { color: var(--jet-theme-warning); }
 .history-pagination { margin-top: 16px; }
-.collector-gateway-workbench { min-height: 100%; color: var(--text-color, #172640); font-variant-numeric: tabular-nums; }
+.collector-gateway-workbench { display: flex; flex: 1 0 auto; flex-direction: column; min-width: 0; color: var(--text-color, #172640); font-variant-numeric: tabular-nums; }
 </style>

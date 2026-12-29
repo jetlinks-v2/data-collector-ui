@@ -2,7 +2,27 @@
   <FullPage flex transparent-background :padding="0" class="cw-page">
   <div ref="root" class="collection-workspace" :class="{ 'cw-collapsed': navigation?.collapsed, 'cw-setup': !!setupProvider }" :style="{ '--cw-controls-height': `${controlsHeight}px` }">
     <ResponsiveSplitter ref="navigation" v-model:collapsed="folded" class="cw-layout" :default-size="navigationContent?.preferredWidth || 272" :min="232" :max="432" :end-min="592" collapse-on-drag :panel-title="$t('collectorWorkspace.navigation')">
-      <template #start="{ compact }"><div class="cw-navigation-pane" :class="{ 'is-compact': compact }"><ObjectNavigation ref="navigationContent" :collectors="collectors" :channels="channels" :selected="collector?.id" :selected-channel="selectedChannelId" :total="totalPoints" :loading="initializing || loading && !collectors.length" :drawer="compact" :controls="navigation?.startId" @select="select" @select-channel="value => select(undefined, value)" @collapse="folded = true" /></div></template>
+      <template #start="{ compact }">
+        <div class="cw-navigation-pane" :class="{ 'is-compact': compact }">
+          <ObjectNavigation
+            ref="navigationContent"
+            :providers="providers"
+            :collectors="collectors"
+            :channels="channels"
+            :selected="collector?.id"
+            :selected-channel="selectedChannelId"
+            :total="totalPoints"
+            :loading="initializing || loading && !collectors.length"
+            :drawer="compact"
+            :controls="navigation?.startId"
+            :state-change-disabled="objectState.busy.value || batchBusy || saving || batchEditor.open.value || objectEditor?.saving || configurationEditor?.saving"
+            @change-state="changeNavigationState"
+            @select="select"
+            @select-channel="value => select(undefined, value)"
+            @collapse="folded = true"
+          />
+        </div>
+      </template>
       <template #end="{ collapsed, toggle, startId }"><main ref="main" class="cw-main">
         <div v-if="!setupProvider" class="cw-main-controls"><div ref="controlsContent" class="cw-controls-content">
         <header v-if="!setupProvider" class="cw-head">
@@ -42,39 +62,63 @@
               <button ref="moreTrigger" type="button" class="cw-icon-button" :aria-label="$t('collectorWorkspace.more')" :title="$t('collectorWorkspace.more')" :aria-expanded="moreOpen" @keydown.tab="focusMore" @keydown.down="focusMore" @keydown.esc.stop="closeMore"><AIcon type="MoreOutlined" /></button>
               <template #content><div ref="moreActions" class="cw-overflow-actions" role="group" :aria-label="$t('collectorWorkspace.more')" @click="moreOpen = false" @keydown.tab="focusMore" @keydown.esc.stop="closeMore">
                 <div v-if="headingObject" class="cw-overflow-context" @click.stop>
-            <a-popconfirm v-if="headingObject && objectState.available.value && !batchEditor.open.value" :title="$t('Channel.index.290640-14', [objectState.label.value])" :description="collector ? headingObject.name : `${headingObject.name} · ${$t('collectorEditing.sharedCount', {count:data.scopedCollectors.value.length})}`" :disabled="objectState.busy.value || batchBusy || saving" @confirm="objectState.toggle">
-              <j-permission-button hasPermission="data-collect:update" type="text" size="small" :aria-label="objectState.label.value" :title="objectState.label.value" :loading="objectState.busy.value" :disabled="batchBusy || saving"><AIcon v-if="!objectState.busy.value" :type="objectState.state.value === 'enabled' ? 'StopOutlined' : 'PlayCircleOutlined'" /><span class="cw-action-label">{{ objectState.label.value }}</span></j-permission-button>
-            </a-popconfirm>
-            <j-permission-button
-              v-if="objectDeleteAction"
-              hasPermission="data-collect:delete"
-              type="text"
-              size="small"
-              danger
-              :disabled="objectDeleteAction.disabled || objectState.busy.value || batchBusy || saving || objectEditor?.saving"
-              :tooltip="objectDeleteAction.tooltip"
-              :pop-confirm-before="closeMore"
-              :pop-confirm="{ ...objectDeleteAction.popConfirm, content: headingObject.name }"
-            >
-              <AIcon :type="objectDeleteAction.icon" />
-              <span class="cw-action-label">{{ objectDeleteAction.text }}</span>
-            </j-permission-button>
+                  <a-popconfirm v-if="headingObject && objectState.available.value && !batchEditor.open.value" :title="$t('Channel.index.290640-14', [objectState.label.value])" :description="collector ? headingObject.name : `${headingObject.name} · ${$t('collectorEditing.sharedCount', {count:data.scopedCollectors.value.length})}`" :disabled="objectState.busy.value || batchBusy || saving" @confirm="objectState.toggle">
+                    <j-permission-button hasPermission="data-collect:update" type="text" :aria-label="objectState.label.value" :title="objectState.label.value" :loading="objectState.busy.value" :disabled="batchBusy || saving">
+                      <SelectOption :icon="objectState.busy.value ? undefined : objectState.state.value === 'enabled' ? 'StopOutlined' : 'PlayCircleOutlined'" :label="objectState.label.value" />
+                    </j-permission-button>
+                  </a-popconfirm>
+                  <j-permission-button
+                    v-if="objectDeleteAction"
+                    hasPermission="data-collect:delete"
+                    type="text"
+                    danger
+                    :disabled="objectDeleteAction.disabled || objectState.busy.value || batchBusy || saving || objectEditor?.saving"
+                    :tooltip="objectDeleteAction.tooltip"
+                    :pop-confirm-before="closeMore"
+                    :pop-confirm="{ ...objectDeleteAction.popConfirm, content: headingObject.name }"
+                  >
+                    <SelectOption :icon="objectDeleteAction.icon" :label="objectDeleteAction.text" />
+                  </j-permission-button>
                 </div>
                 <a-divider v-if="headingObject" />
                 <template v-if="pointScope && collectors.length && !choosingProvider">
-                  <j-permission-button type="text" hasPermission="data-collect:view" :loading="listReading" :disabled="batchBusy || saving || !!data.pointTrial.singles.size" @click="data.trial()"><span class="collector-config-option"><AIcon v-if="!listReading" type="PlayCircleOutlined" /><span class="collector-config-option-copy">{{ $t('collectorWorkspace.read') }}<small>{{ $t('collectorWorkspace.readVisibleHint') }}</small></span></span></j-permission-button>
-                  <template v-if="pointTools?.canBrowse"><j-permission-button type="text" hasPermission="data-collect:add" :disabled="batchBusy || saving" @click="pointTools?.browse()"><span class="collector-config-option"><AIcon type="ApartmentOutlined" /><span class="collector-config-option-copy">{{ $t('collectorWorkspace.browsePoints') }}<small>{{ $t('collectorWorkspace.browsePointsHint') }}</small></span></span></j-permission-button></template>
-                  <j-permission-button type="text" hasPermission="data-collect:add" :disabled="batchBusy || saving" @click="pointAction('import')"><span class="collector-config-option"><AIcon type="ImportOutlined" /><span class="collector-config-option-copy">{{ $t('Point.index.400149-2') }}<small>{{ $t('collectorWorkspace.importPointsHint') }}</small></span></span></j-permission-button>
+                  <j-permission-button type="text" hasPermission="data-collect:view" :loading="listReading" :disabled="batchBusy || saving || !!data.pointTrial.singles.size" @click="data.trial()">
+                    <SelectOption :icon="listReading ? undefined : 'PlayCircleOutlined'" :label="$t('collectorWorkspace.read')" :description="$t('collectorWorkspace.readVisibleHint')" />
+                  </j-permission-button>
+                  <template v-if="pointTools?.canBrowse">
+                    <j-permission-button type="text" hasPermission="data-collect:add" :disabled="batchBusy || saving" @click="pointTools?.browse()">
+                      <SelectOption icon="ApartmentOutlined" :label="$t('collectorWorkspace.browsePoints')" :description="$t('collectorWorkspace.browsePointsHint')" />
+                    </j-permission-button>
+                  </template>
+                  <j-permission-button type="text" hasPermission="data-collect:add" :disabled="batchBusy || saving" @click="pointAction('import')">
+                    <SelectOption icon="ImportOutlined" :label="$t('Point.index.400149-2')" :description="$t('collectorWorkspace.importPointsHint')" />
+                  </j-permission-button>
                   <a-divider />
                 </template>
                 <template v-if="!collector">
-                  <template v-if="pointScope && collectors.length && !choosingProvider"><j-permission-button type="text" hasPermission="data-collect:add" :disabled="batchBusy || saving" @click="startCollection"><AIcon type="PlusOutlined" />{{ $t('collectorWorkspace.newCollection') }}</j-permission-button></template>
-                  <j-permission-button type="text" hasPermission="data-collect:add" @click="collectImport?.openImport('importCollector', channel)"><span class="collector-config-option"><AIcon type="ImportOutlined" /><span class="collector-config-option-copy">{{ $t('PointWorkspace.importCollector') }}<small>{{ $t('collectorWorkspace.importCollectorsHint') }}</small></span></span></j-permission-button>
-                  <template v-if="!channel"><j-permission-button type="text" hasPermission="data-collect:add" @click="collectImport?.openImport('importChannel')"><span class="collector-config-option"><AIcon type="ImportOutlined" /><span class="collector-config-option-copy">{{ $t('PointWorkspace.importChannel') }}</span></span></j-permission-button></template>
+                  <template v-if="pointScope && collectors.length && !choosingProvider">
+                    <j-permission-button type="text" hasPermission="data-collect:add" :disabled="batchBusy || saving" @click="startCollection">
+                      <SelectOption icon="PlusOutlined" :label="$t('collectorWorkspace.newCollection')" />
+                    </j-permission-button>
+                  </template>
+                  <j-permission-button type="text" hasPermission="data-collect:add" @click="collectImport?.openImport('importCollector', channel)">
+                    <SelectOption icon="ImportOutlined" :label="$t('PointWorkspace.importCollector')" :description="$t('collectorWorkspace.importCollectorsHint')" />
+                  </j-permission-button>
+                  <template v-if="!channel">
+                    <j-permission-button type="text" hasPermission="data-collect:add" @click="collectImport?.openImport('importChannel')">
+                      <SelectOption icon="ImportOutlined" :label="$t('PointWorkspace.importChannel')" />
+                    </j-permission-button>
+                  </template>
                   <a-divider />
                 </template>
-                <template v-if="!choosingProvider"><j-permission-button hasPermission="data-collect:view" type="text" :disabled="batchBusy || saving" @click="moreTrigger?.focus(); pointLookup.open.value = true"><span class="collector-config-option"><AIcon type="SearchOutlined" /><span class="collector-config-option-copy">{{ $t('collectorPointLookup.title') }}<small>{{ $t('collectorPointLookup.hint') }}</small></span></span></j-permission-button></template>
-                <a-button type="text" @click="advanced = true"><span class="collector-config-option"><AIcon type="ControlOutlined" /><span class="collector-config-option-copy">{{ $t('collectorWorkspace.advanced') }}<small>{{ $t('collectorOptions.advancedHint') }}</small></span></span></a-button>
+                <template v-if="!choosingProvider">
+                  <j-permission-button hasPermission="data-collect:view" type="text" :disabled="batchBusy || saving" @click="moreTrigger?.focus(); pointLookup.open.value = true">
+                    <SelectOption icon="SearchOutlined" :label="$t('collectorPointLookup.title')" :description="$t('collectorPointLookup.hint')" />
+                  </j-permission-button>
+                </template>
+                <a-button type="text" @click="advanced = true">
+                  <SelectOption icon="ControlOutlined" :label="$t('collectorWorkspace.advanced')" :description="$t('collectorOptions.advancedHint')" />
+                </a-button>
               </div></template>
             </a-popover>
           </div>
@@ -260,7 +304,7 @@ import { computed, defineAsyncComponent, nextTick, onActivated, onScopeDispose, 
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useElementSize } from '@vueuse/core'
-import { PanelCollapseButton, ResponsiveSplitter } from '@jetlinks-web-core/components'
+import { PanelCollapseButton, ResponsiveSplitter, SelectOption } from '@jetlinks-web-core/components'
 import { useCollectionWorkspace } from './hook/useCollectionWorkspace'
 import { loadPointFavorites, pointFavoritesScope, savePointFavorites } from '../../utils/pointFavorites'
 import { usePointBatchEditor } from './hook/usePointBatchEditor'
@@ -314,9 +358,10 @@ const pointCollection=ref<InstanceType<typeof PointCollection>>()
 const pointLookup=useWorkspacePointLookup(data,select,pointCollection)
 const headingObject=computed(()=>collector.value || (selectedChannelId.value ? channel.value : undefined))
 const editorCollector = computed(() => data.pointOwner(data.selectedPointId.value))
-const ownerName = (point: PointRow) => {
+const ownerName = (point: PointRow, compact = false) => {
   const owner = data.pointOwner(point.id)
-  return owner ? [owner.name, owner.channelName].filter(Boolean).join(' · ') : point.collectorId
+  if (!owner) return point.collectorId
+  return compact ? owner.name : [owner.name, owner.channelName].filter(Boolean).join(' · ')
 }
 const returnTitle = computed(() => returnChannel.value
   ? `${t('collectorNavigation.backCollectors')} · ${returnChannel.value.name}`
@@ -327,6 +372,17 @@ const totalPoints = computed(() => {
     sum + (item.pointNumber ?? ((item.pointStateCount?.running || 0) + (item.pointStateCount?.stopped || 0))), 0)
 })
 const objectState=useObjectState(data)
+async function changeNavigationState(kind: 'collector' | 'channel', id: string, next: 'enabled' | 'disabled') {
+  const items = kind === 'collector' ? collectors.value : channels.value
+  const target = items.find(item => item.id === id)
+  if (objectState.busy.value || stateValue(target?.state) !== (next === 'enabled' ? 'disabled' : 'enabled')) return
+  try {
+    await objectState.setState(kind, id, next)
+    onlyMessage(t('DataCollect.index.400150-28'), 'success')
+  } catch (cause) {
+    onlyMessage(cause instanceof Error ? cause.message : String(cause), 'error')
+  }
+}
 function openSettings(kind:'channel'|'collector',event:MouseEvent) {
   const object=kind === 'collector' ? collector.value : channel.value,anchor=kind === 'channel' && collector.value ? channelAnchor.value : headingAnchor.value
   if(!object || !anchor)return

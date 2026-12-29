@@ -21,14 +21,34 @@
         <template #renderItem="{ points: rowPoints, rowIndex }">
           <div v-if="cards" class="cw-point-grid cw-virtual-card-row" :style="{ gridTemplateColumns: 'repeat(' + columnCount + ', minmax(0, 1fr))',height:rowHeight + 'px' }">
             <article v-for="point in rowPoints" :key="point.id" class="cw-point" :data-point-id="point.id" :class="{ selected: point.id === selected && !selection.selecting, 'cw-point-editing': editorOpen && point.id === selected, 'cw-checked': selection.selecting && selection.keys.includes(point.id) }" @click="selection.selecting && $emit('select', point.id)">
-              <div class="cw-point-heading"><span v-if="selection.selecting && !point.id.startsWith('_new:')" class="cw-point-check" @click.stop><a-checkbox :checked="selection.keys.includes(point.id)" :disabled="selection.busy" :aria-label="$t('collectorList.selectPoint', { name: point.name })" @change="$emit('check', point.id)" /></span><button class="cw-point-select" :disabled="selection.selecting && point.id.startsWith('_new:')" :aria-expanded="!selection.selecting ? point.id === selected : undefined" :aria-pressed="selection.selecting ? selection.keys.includes(point.id) : undefined" :aria-current="!selection.selecting && point.id === selected ? 'true' : undefined" @click.stop="$emit('select', point.id)">
-                <PointIdentity :point="point.id.startsWith('_new:') ? pointDraft(point.id) || point : point">
-                  <template v-if="ownerName" #identifier>
-                    <span :title="ownerName(point)">{{ ownerName(point) }}</span>
-                    <span v-if="point.pointKey" :title="point.pointKey">{{ point.pointKey }}</span>
-                  </template>
-                </PointIdentity><span v-if="hasDraft(point.id) || point.id.startsWith('_new:')" class="cw-draft-pending">{{ $t('collectorPointDraft.unsaved') }}</span><AIcon v-if="!selection.selecting" :type="point.id === selected ? editorReady ? 'UpOutlined' : 'LoadingOutlined' : 'SettingOutlined'" />
-              </button><slot name="favorite" :point="point" /><span class="cw-point-status"><RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span></div>
+              <div class="cw-point-heading">
+                <span v-if="selection.selecting && !point.id.startsWith('_new:')" class="cw-point-check" @click.stop>
+                  <a-checkbox :checked="selection.keys.includes(point.id)" :disabled="selection.busy" :aria-label="$t('collectorList.selectPoint', { name: point.name })" @change="$emit('check', point.id)" />
+                </span>
+                <button
+                  class="cw-point-select"
+                  :disabled="selection.selecting && point.id.startsWith('_new:')"
+                  :aria-expanded="!selection.selecting ? point.id === selected : undefined"
+                  :aria-pressed="selection.selecting ? selection.keys.includes(point.id) : undefined"
+                  :aria-current="!selection.selecting && point.id === selected ? 'true' : undefined"
+                  @click.stop="$emit('select', point.id)"
+                >
+                  <PointIdentity :point="point.id.startsWith('_new:') ? pointDraft(point.id) || point : point">
+                    <template v-if="ownerName" #identifier>
+                      <span class="cw-point-owner" :title="ownerName(point)">{{ ownerName(point, true) }}</span>
+                      <span v-if="point.pointKey && point.pointKey !== point.address" class="cw-point-key" :title="point.pointKey">{{ point.pointKey }}</span>
+                    </template>
+                  </PointIdentity>
+                  <span v-if="hasDraft(point.id) || point.id.startsWith('_new:')" class="cw-draft-pending">{{ $t('collectorPointDraft.unsaved') }}</span>
+                  <AIcon v-if="!selection.selecting && point.id === selected" :type="editorReady ? 'UpOutlined' : 'LoadingOutlined'" />
+                </button>
+                <slot name="favorite" :point="point" />
+                <span class="cw-point-status">
+                  <RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)">
+                    <template #diagnostic><slot name="diagnostic" /></template>
+                  </RuntimeCardMetrics>
+                </span>
+              </div>
               <div class="cw-point-reading">
                 <PointValueDisplay
                   preview-bytes="inline"
@@ -36,31 +56,26 @@
                   :empty-text="reading(point)"
                   :unit="unit(point)"
                 />
-                <RuntimeCardMetrics
-                  :object="point"
-                  kind="point"
-                  variant="values"
-                />
+                <RuntimeCardMetrics :object="point" kind="point" variant="values" />
               </div>
-              <div
-                v-if="point.runtime?.available"
-                class="cw-point-footer"
-              >
-                <RuntimeDataFlow
-                  :object="point"
-                  point
-                  compact
-                />
+              <div class="cw-point-footer">
+                <RuntimeDataFlow v-if="point.runtime?.available" :object="point" point compact />
               </div>
               <div class="cw-point-footer cw-point-actions">
-                <slot
-                  name="commands"
-                  :point="point"
-                />
-                <time
-                  v-if="timestamp(point)"
-                  :title="$t('collectorWorkspace.updated')"
+                <slot name="commands" :point="point" />
+                <a-button
+                  v-if="!selection.selecting"
+                  type="text"
+                  size="small"
+                  class="cw-point-configure"
+                  :title="$t('collectorWorkspace.pointEditor')"
+                  :aria-label="`${$t('collectorWorkspace.pointEditor')} · ${point.name}`"
+                  :aria-expanded="point.id === selected"
+                  @click.stop="$emit('select', point.id)"
                 >
+                  <AIcon type="SettingOutlined" />
+                </a-button>
+                <time v-if="point.latest?.timestamp" :title="`${$t('collectorWorkspace.updated')} · ${dayjs(point.latest.timestamp).format('YYYY-MM-DD HH:mm:ss')}`">
                   {{ timestamp(point) }}
                 </time>
               </div>
@@ -122,7 +137,7 @@ import RuntimeDataFlow from './RuntimeDataFlow.vue'
 import PointValueDisplay from './PointValueDisplay.vue'
 import { usePointEditorOverlay } from '../../hook/usePointEditorOverlay'
 import { useEditorDismiss } from '../../hook/useEditorDismiss'
-const props = defineProps<{ points: PointRow[]; ownerName?: (point: PointRow) => string | undefined; hasDraft: (id: string) => boolean; pointDraft: (id: string) => PointRow | undefined; selected?: string; editor:{ready?:string;error?:string}; inline: boolean; view: 'cards' | 'table'; selection: PointSelection }>()
+const props = defineProps<{ points: PointRow[]; ownerName?: (point: PointRow, compact?: boolean) => string | undefined; hasDraft: (id: string) => boolean; pointDraft: (id: string) => PointRow | undefined; selected?: string; editor:{ready?:string;error?:string}; inline: boolean; view: 'cards' | 'table'; selection: PointSelection }>()
 const emit = defineEmits<{ select: [id: string]; diagnosticVisibility: [point: PointRow, visible: boolean]; check: [id: string]; checks: [ids: string[]]; visible: [ids:string[]]; editorTarget: [target:HTMLElement | undefined]; closeEditor: [restoreFocus?: boolean] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>(), content=ref<HTMLElement>(), header=ref<HTMLElement>()
