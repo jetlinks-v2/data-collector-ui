@@ -15,13 +15,14 @@ export function pointRawBytes(hex:unknown):number[]|undefined{
 export function byteBits(value:number){return Array.from({length:8},(_,index)=>({bit:7-index,on:Boolean(value & (1 << (7-index)))}))}
 
 /** 仅将扁平对象拆成可读的字段，复合结构仍展示完整 JSON。 */
-export function pointValueFields(value: unknown, type?: PointDataType) {
+export function pointValueFields(value: unknown, type?: PointDataType, fallbackUnit?: (id: string) => string | undefined) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return
   const entries = Object.entries(value)
   if (!entries.length || entries.some(([, item]) => item != null && typeof item === 'object')) return
   const properties = new Map(type?.properties?.map(field => [field.id, field]))
   return entries.map(([id, item]) => {
     const property = properties.get(id)
-    return { id, name: property?.name || id, unit: pointUnit(property?.valueType?.unit), value: item as unknown }
+    const unit = property ? pointUnit(property.valueType?.unit) : fallbackUnit?.(id)
+    return { id, name: property?.name || id, unit, value: item as unknown }
   })
 }

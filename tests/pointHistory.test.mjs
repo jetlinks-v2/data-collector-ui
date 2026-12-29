@@ -102,6 +102,27 @@ test('stored structured values decode only under trusted metadata and retain sca
   assert.equal(storedPointSamples(rows('[broken'),{id:'array'},JSON.parse)[0].value,'[broken')
 })
 
+test('crest factor has a separate axis and a missing ratio leaves a gap alongside real zero results', () => {
+  const type = { type: 'object', properties: [
+    { id: 'acRms', valueType: { type: 'double', unit: 'g' } },
+    { id: 'crestFactor', valueType: { type: 'double' } }
+  ] }
+  const rows = storedPointSamples([
+    { timestamp: 1000, value: { acRms: 5, crestFactor: 1.4 } },
+    { timestamp: 2000, value: { acRms: 0 } },
+    { timestamp: 3000, value: { acRms: 2, crestFactor: 1 } }
+  ], type, JSON.parse)
+  const values = pointHistoryChart(rows, type, [], '—', { signal: true, group: 0 })
+  const ratio = pointHistoryChart(rows, type, [], '—', { signal: true, group: 1 })
+  assert.equal(values.option.yAxis.name, 'g')
+  assert.equal(ratio.option.yAxis.name, '')
+  assert.deepEqual(values.data.series[0].data.map(item => item.value[1]), [5, 0, 2])
+  assert.deepEqual(ratio.data.series[0].data.map(item => item.value[1]), [1.4, null, 1])
+  assert.equal(ratio.option.series[0].connectNulls, false)
+  const onlyRatio = pointHistoryChart([rows[0], rows[2]], { type: 'object', properties: [type.properties[1]] }, [], '—', { signal: true })
+  assert.deepEqual(onlyRatio.data.series[0].data.map(item => item.value[1]), [1.4, null, 1])
+})
+
 test('object trends use declared numeric fields, group by unit and keep the exact source value', () => {
   const type = { type: 'object', properties: [
     { id: 'a', name: 'First', valueType: { type: 'double', unit: { id: 'millivolt', symbol: 'mV' } } },

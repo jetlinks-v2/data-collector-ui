@@ -643,6 +643,60 @@ test('the actual workspace heading keeps the same plugin tools and adapter while
   }finally{page.close()}
 })
 
+test('window feature checkboxes share the validated feature list and preview field units', async () => {
+  const load = loader()
+  const Settings = load('views/data-collect/components/workspace/PointSignalSettings.vue').default
+  const { signalFeatureIds, validSignalOutputs } = load('utils/signalFeatures.ts')
+  const outputs = vue.ref([])
+  const page = mount({ setup: () => () => vue.h(Settings, {
+    outputs: outputs.value, storage: [], unit: 'm/s²', 'onUpdate:outputs': next => { outputs.value = next }
+  }) }, { 'a-checkbox': require('ant-design-vue/lib/checkbox').default })
+  try {
+    const inputs = [...page.container.querySelectorAll('.cw-wave-options input[type=checkbox]')]
+    assert.equal(inputs.length, 8)
+    for (const input of [...inputs].reverse()) {
+      input.click()
+      await settle()
+      assert.equal(validSignalOutputs(outputs.value), true)
+    }
+    assert.deepEqual(outputs.value, signalFeatureIds)
+    const fields = [...page.container.querySelectorAll('.cw-wave-field')]
+    assert.equal(fields.length, 8)
+    for (const field of fields) {
+      const id = field.querySelector('code').textContent
+      assert.equal(field.textContent.includes('m/s²'), id !== 'crestFactor')
+    }
+    assert.ok(page.container.textContent.includes(words.collectorWaveEdit.zeroWindow))
+    inputs[signalFeatureIds.indexOf('crestFactor')].click()
+    await settle()
+    assert.equal(page.container.textContent.includes(words.collectorWaveEdit.zeroWindow), false)
+  } finally { page.close() }
+})
+
+test('signal directory values show units per field without interpreting ordinary object keys as signal features', async () => {
+  const load = loader({
+    './PointHistoryPreview.vue': { __esModule: true, default: passthrough },
+    '../../../api/data-collect/workspace': { observePointValues: () => ({ subscribe: () => ({ unsubscribe() {} }) }) }
+  })
+  const Value = load('views/data-collect/components/workspace/PointValueDisplay.vue').default
+  const point = vue.ref({ id: 'sample', name: 'Measurement', inputType: 'signal', latest: { parsedData: { mean: 3, crestFactor: 1.25 } } })
+  const page = mount({ setup: () => () => vue.h(Value, { point: point.value, unit: 'g', emptyText: 'empty' }) }, { 'a-popover': passthrough })
+  try {
+    const reading = () => page.container.querySelector('.cw-reading').textContent.trim()
+    assert.equal(reading(), 'mean 3 g · crestFactor 1.25')
+    point.value.latest.parsedData = { mean: 0 }
+    await settle()
+    assert.equal(reading(), 'mean 0 g')
+    point.value.latest.parsedData = { crestFactor: 1.5 }
+    await settle()
+    assert.equal(reading(), 'crestFactor 1.5')
+    point.value.inputType = 'object'
+    point.value.dataType = { type: 'object', properties: [{ id: 'crestFactor', name: 'Reading', valueType: { type: 'double', unit: 'V' } }] }
+    await settle()
+    assert.equal(reading(), 'Reading 1.5 V')
+  } finally { page.close() }
+})
+
 test('hover displays the trend before clicking, and expanding preserves the active history session',async()=>{
   const opened=vue.ref(false),preview=vue.ref(false),point=vue.shallowRef(),shown=[]
   let owner

@@ -253,6 +253,22 @@ test('opening history during creation waits for the selected result definition b
   } finally { f.close() }
 })
 
+test('the signal history title uses the output unit and never assigns the input unit to a ratio', async () => {
+  for (const [id, unit] of [['crestFactor', undefined], ['mean', 'g']]) {
+    const f = fixture(), h = f.history
+    try {
+      const opening = h.show({ ...point('window'), inputType: 'signal', unit: 'g' })
+      f.details[0].resolve({ success: true, result: [{
+        ...point('window'), metadata: { dataType: { type: 'signal', unit: 'g' } },
+        dataType: { type: 'object', properties: [{ id, valueType: { type: 'double', unit } }] }
+      }] })
+      await opening
+      await settle()
+      assert.equal(h.summary.value, unit ? 'window · object · g' : 'window · object')
+    } finally { f.close() }
+  }
+})
+
 test('a failed conversion never reuses the submitted point as a result definition', async () => {
   const f = fixture(), h = f.history, { data } = f
   try {

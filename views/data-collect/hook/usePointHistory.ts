@@ -41,7 +41,8 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   const signal = computed(() => isSignalPoint(point.value))
   const dataType = computed<PointDataType | undefined>(() => point.value?.dataType || (signal.value ? { type: 'object' } : decodedType.value || point.value?.metadata?.dataType))
   const groupIndex = ref(0)
-  const groupOptions = computed(() => pointHistoryGroups(dataType.value).map((fields, value) => ({
+  const fieldGroups = computed(() => pointHistoryGroups(dataType.value))
+  const groupOptions = computed(() => fieldGroups.value.map((fields, value) => ({
     value, label: [pointUnit(fields[0].valueType.unit), fields.map(field => field.name || field.id).join(', ')].filter(Boolean).join(' · '),
   })))
   const stored = computed(() => details.value ? hasPointHistoryStorage(details.value) : undefined)
@@ -97,7 +98,13 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   const tableRows = computed(() => samples.value.slice().reverse().map((row, index) => ({ ...row, rowIndex: index + 2 })))
   const chartActive = computed(() => open.value && !preview.value && view.value === 'chart' && kind.value !== 'table' && source.value === 'stored')
   const recording = computed(() => open.value && !data.historyPaused.value && !data.paused.value && !data.valueError.value)
-  const summary = computed(() => [point.value?.pointKey || point.value?.id, dataType.value?.type || dataType.value?.id, pointUnit(dataType.value?.unit) || (groupOptions.value.length > 1 ? undefined : point.value?.unit)].filter(Boolean).join(' · '))
+  const summary = computed(() => {
+    // 信号点的目录单位描述输入。结果可能包含无量纲字段，标题只取唯一输出组的单位。
+    const unit = signal.value
+      ? fieldGroups.value.length === 1 ? pointUnit(fieldGroups.value[0][0].valueType.unit) : undefined
+      : pointUnit(dataType.value?.unit) || (groupOptions.value.length > 1 ? undefined : point.value?.unit)
+    return [point.value?.pointKey || point.value?.id, dataType.value?.type || dataType.value?.id, unit].filter(Boolean).join(' · ')
+  })
   const sourceOptions = computed(() => [{ value: 'live', label: t('collectorHistory.live') }, { value: 'stored', label: t('collectorHistory.stored') }])
   const periodOptions = computed(() => ['1m','5m','15m','1h','24h','custom'].map(value => ({ value, label: t(`collectorHistory.period.${value}`) })))
   const aggregateOptions = computed(() => ['raw','avg','min','max'].map(value => ({ value, label: t(`collectorHistory.aggregate.${value}`) })))

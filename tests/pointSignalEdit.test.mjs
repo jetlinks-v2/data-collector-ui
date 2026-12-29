@@ -100,6 +100,32 @@ test('native signal requires features and persists only the draft, with one or b
   for (const key of ['metadata', 'inputType', 'dataType', 'unit']) assert.equal(key in saves[0], false)
 })
 
+test('all window features support individual and combined selection with localized calculation guidance', async t => {
+  const { rules, editor, saves } = environment(t, {
+    id: '_new:features', metadata: { dataType: { type: 'signal', unit: 'g' } }
+  })
+  await settle()
+  const outputs = ['rms', 'peak', 'mean', 'min', 'max', 'peakToPeak', 'acRms', 'crestFactor']
+  for (const id of outputs) {
+    rules.waveOutputs.value = [id]
+    await rules.validate()
+  }
+  for (const invalid of [['crestFactor', 'crestFactor'], ['mean', 'unknown'], ['acRMS'], []]) {
+    rules.waveOutputs.value = invalid
+    await assert.rejects(rules.validate(), /collectorWaveEdit.required/)
+  }
+  rules.waveOutputs.value = outputs
+  editor.apply()
+  await settle()
+  assert.deepEqual(saves[0].managedConfiguration.signal.outputs, outputs)
+  for (const locale of ['zh', 'zh-TW', 'en', 'ja', 'ko']) {
+    const messages = JSON.parse(readFileSync(new URL(`../locales/lang/${locale}.json`, import.meta.url), 'utf8')).collectorWaveEdit
+    for (const key of [...outputs, 'calculation', 'rmsCalculation', 'crestCalculation', 'zeroWindow']) {
+      assert.ok(messages[key]?.trim(), `${locale} lacks ${key}`)
+    }
+  }
+})
+
 test('automatic updates wait for current metadata, confirmation and selected features in both directions', async t => {
   const { requests, saves, change, update, model, plugin, rules } = environment(t, {
     configuration: { shape: 'array' }, metadata: { dataType: { type: 'array' } },

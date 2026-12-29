@@ -27,7 +27,7 @@
           <dl v-if="fields" class="cw-current-fields">
             <template v-for="field in fields" :key="field.id">
               <dt>{{ field.name }}<small v-if="field.name !== field.id"> ({{ field.id }})</small></dt>
-              <dd>{{ format(field.value) }}<small v-if="field.value != null && (field.unit || readingUnit)"> {{ field.unit || readingUnit }}</small></dd>
+              <dd>{{ format(field.value) }}<small v-if="field.value != null && field.unit"> {{ field.unit }}</small></dd>
             </template>
           </dl>
           <pre v-else-if="!Array.isArray(value)" class="cw-current-value" :class="{ 'cw-value-empty': value == null }">{{ format(value) }}<small v-if="value != null && readingUnit"> {{ readingUnit }}</small></pre>
@@ -108,6 +108,7 @@ import dayjs from 'dayjs'
 import type { PointRow } from '../../../../types/workspace'
 import { formatPointValue } from '../../../../utils/pointValue'
 import { isSignalPoint } from '../../../../utils/signalObservation'
+import { signalFeatureUnit } from '../../../../utils/signalFeatures'
 import { pointRawBytes, pointValueFields, pointUnit } from '../../../../utils/pointValueView'
 import PointValueStrip from './PointValueStrip.vue'
 import PointValueGrid from './PointValueGrid.vue'
@@ -149,23 +150,21 @@ const value=computed(()=>props.point.latest && ('parsedData' in props.point.late
 const fields = computed(() => {
   const detailType = open.value && history?.point.value?.id === props.point.id ? history.dataType?.value : undefined
   const point = props.point
-  return pointValueFields(value.value, detailType || point.dataType || (!isSignalPoint(point) ? point.metadata?.dataType : undefined))
+  const type = detailType || point.dataType || (!signal.value ? point.metadata?.dataType : undefined)
+  return pointValueFields(value.value, type, signal.value ? id => signalFeatureUnit(id, props.unit) : undefined)
 })
 const reading = computed(() => {
   if (value.value == null) return props.emptyText
   if (!fields.value) return format(value.value)
   const parts = fields.value.slice(0, 3).map(field => {
     const showName = !!props.point.dataType
-    const unit = showName && field.value != null && field.unit ? ` ${field.unit}` : ''
+    const unit = (showName || signal.value) && field.value != null && field.unit ? ` ${field.unit}` : ''
     return `${showName ? field.name : field.id} ${format(field.value)}${unit}`
   })
   if (fields.value.length > parts.length) parts.push(`+${fields.value.length - parts.length}`)
   return parts.join(' · ')
 })
-const readingUnit = computed(() => {
-  if (!fields.value) return pointUnit(props.point.dataType?.unit) || props.unit
-  return signal.value && !props.point.dataType?.properties?.length ? props.unit : ''
-})
+const readingUnit = computed(() => fields.value ? '' : pointUnit(props.point.dataType?.unit) || props.unit)
 const windowEnd = computed(() => {
   const timestamp = props.point.latest?.timestamp
   return signal.value && value.value != null && timestamp != null && Number.isFinite(Number(timestamp))

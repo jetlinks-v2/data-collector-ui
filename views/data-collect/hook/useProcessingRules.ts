@@ -9,6 +9,7 @@ import { pointCleaning, pointMappings, validPointCleaning, validPointMapping } f
 import { processingDraft } from '../../../utils/processingDraft'
 import { pointStorageFeatures as storageFeatures } from '../../../utils/pointStorage'
 import { isSignalType } from '../../../utils/signalObservation'
+import { validSignalOutputs } from '../../../utils/signalFeatures'
 import { createAlarmConfiguration, useProcessingAlarm } from './useProcessingAlarm'
 import { signalAlgorithms,cleaningSignalAlgorithms,signalDefaults,validSignal,validDecimal,supportsSignalInput,type SignalAlgorithm } from '../../../utils/signalProcessing'
 
@@ -47,9 +48,7 @@ export function useProcessingRules(
     if (modes.length !== 1 || (typeof modes[0] === 'string' ? modes[0] : modes[0].value) !== 'subscribe') {
       return t('collectorWaveEdit.subscribeOnly')
     }
-    const outputs = waveOutputs.value
-    return outputs.length && new Set(outputs).size === outputs.length && outputs.every(id => id === 'rms' || id === 'peak')
-      ? '' : t('collectorWaveEdit.required')
+    return validSignalOutputs(waveOutputs.value) ? '' : t('collectorWaveEdit.required')
   })
   const decodedType = ref<string>()
   let typeRevision = 0
