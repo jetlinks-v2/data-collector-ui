@@ -25,6 +25,7 @@ function load(path) {
   return module.exports
 }
 const { useProcessingRules } = load(fileURLToPath(new URL('../views/data-collect/hook/useProcessingRules.ts', import.meta.url)))
+const { invalidPointCleaningField, maxAgeMillisFromInput } = load(fileURLToPath(new URL('../utils/pointProcessing.ts', import.meta.url)))
 const point = () => reactive({ id:'point', name:'point', provider:'modbus-tcp', configuration:{} })
 
 test('stage presentation separates cleaning, conversion, filtering, output conditions and actions without changing drafts',t=>{
@@ -499,6 +500,107 @@ test('清洗参数随算法切换，非法标记、过期时间和连续次数�
   assert.equal(outlier.provider, 'range')
   await rules.validate()
 })
+
+test('range replacement actions keep decimal text, initialize only their own fields and validate bounds', async t => {
+  const model = point(), rules = createRules(t, () => model, () => ({ dataType:{ id:'double' } }))
+  rules.add('outlier')
+  rules.cleaningAction.value = 'rangeFixed'
+  assert.deepEqual(model.managedConfiguration.outlier, {
+    enabled:true,
+    provider:'point-cleaning',
+    configuration:{ action:'rangeFixed', min:'', max:'', value:'' },
+  })
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidMin/)
+  Object.assign(model.managedConfiguration.outlier.configuration, {
+    min:'9007199254740993', max:'9007199254740994', value:'9007199254740993',
+  })
+  await assert.doesNotReject(rules.validate())
+  model.managedConfiguration.outlier.configuration.value = '9007199254740995'
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidReplacementValue/)
+  model.managedConfiguration.outlier.configuration.value = '0'
+  model.managedConfiguration.outlier.configuration.min = '-0.2'
+  model.managedConfiguration.outlier.configuration.max = '1.3'
+  await assert.doesNotReject(rules.validate())
+  model.managedConfiguration.outlier.configuration.max = ' 1.3'
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidMax/)
+
+  rules.cleaningAction.value = 'rangePrevious'
+  assert.deepEqual(model.managedConfiguration.outlier.configuration, { action:'rangePrevious', min:'', max:'', maxAgeMillis:30000 })
+  Object.assign(model.managedConfiguration.outlier.configuration, { min:'0', max:'100', maxAgeMillis:9007199254740991 })
+  await assert.doesNotReject(rules.validate())
+  model.managedConfiguration.outlier.configuration.maxAgeMillis = 0
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidMaxAge/)
+  model.managedConfiguration.outlier.configuration.maxAgeMillis = 1.5
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidMaxAge/)
+  model.managedConfiguration.outlier.configuration.maxAgeMillis = 9007199254740992
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidMaxAge/)
+})
+
+test('range action rules keep decimal strings, distinguish field errors and only accept safe age numbers', async t => {
+  const model = point(), rules = createRules(t, () => model, () => ({ dataType:{ id:'double' } }))
+  rules.add('outlier')
+
+  rules.cleaningAction.value = 'rangePrevious'
+  const config = model.managedConfiguration.outlier.configuration
+  assert.deepEqual(config, { action:'rangePrevious', min:'', max:'', maxAgeMillis:30000 })
+  assert.equal(invalidPointCleaningField(config, true), 'min')
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidMin/)
+  config.min = '0'
+  assert.equal(invalidPointCleaningField(config, true), 'max')
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidMax/)
+  config.max = '-1'
+  assert.equal(invalidPointCleaningField(config, true), 'range')
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidRange/)
+  config.max = '100'
+  assert.equal(invalidPointCleaningField(config, true), undefined)
+
+  // 规则层：非法原文不会被转成数字，字段错误指向有效期；合规数字文本才转安全整数。
+  for (const input of ['', '0', '1.5', '-1', '9007199254740992', '1000 ']) {
+    assert.equal(maxAgeMillisFromInput(input), undefined)
+    config.maxAgeMillis = input
+    assert.equal(config.maxAgeMillis, input)
+    assert.equal(invalidPointCleaningField(config, true), 'maxAgeMillis')
+    await assert.rejects(rules.validate(), /pointProcessing\.invalidMaxAge/)
+  }
+  for (const [input, expected] of [['1', 1], ['1000', 1000], ['9007199254740991', 9007199254740991]]) {
+    assert.equal(maxAgeMillisFromInput(input), expected)
+    config.maxAgeMillis = expected
+    assert.equal(invalidPointCleaningField(config, true), undefined)
+    await assert.doesNotReject(rules.validate())
+  }
+  config.maxAgeMillis = '1000'
+  assert.equal(invalidPointCleaningField(config, true), 'maxAgeMillis')
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidMaxAge/)
+  config.maxAgeMillis = 1000
+
+  rules.cleaningAction.value = 'rangeFixed'
+  assert.deepEqual(model.managedConfiguration.outlier.configuration,
+    { action:'rangeFixed', min:'', max:'', value:'' })
+  assert.equal(invalidPointCleaningField(model.managedConfiguration.outlier.configuration, true), 'min')
+  Object.assign(model.managedConfiguration.outlier.configuration,
+    { min:'9007199254740993e0', max:'9007199254740994', value:'' })
+  assert.equal(invalidPointCleaningField(model.managedConfiguration.outlier.configuration, true), 'value')
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidReplacementValue/)
+  model.managedConfiguration.outlier.configuration.value = '9007199254740995'
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidReplacementValue/)
+  model.managedConfiguration.outlier.configuration.value = '9007199254740993e0'
+  assert.equal(model.managedConfiguration.outlier.configuration.min, '9007199254740993e0')
+  assert.equal(model.managedConfiguration.outlier.configuration.value, '9007199254740993e0')
+  await assert.doesNotReject(rules.validate())
+  Object.assign(model.managedConfiguration.outlier.configuration, { min:'0', max:'0', value:'0' })
+  await assert.doesNotReject(rules.validate())
+  Object.assign(model.managedConfiguration.outlier.configuration, { min:'1.25', max:'1.5', value:'1.5' })
+  await assert.doesNotReject(rules.validate())
+  Object.assign(model.managedConfiguration.outlier.configuration, { min:'1.5', max:'1.25', value:'1.3' })
+  assert.equal(invalidPointCleaningField(model.managedConfiguration.outlier.configuration, true), 'range')
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidRange/)
+  Object.assign(model.managedConfiguration.outlier.configuration, { min:'-1.5', max:'0.25', value:'0' })
+  await assert.doesNotReject(rules.validate())
+  model.managedConfiguration.outlier.configuration.min = ' 1.3'
+  await assert.rejects(rules.validate(), /pointProcessing\.invalidMin/)
+})
+// 真实输入事件、失焦与保存请求由 tests/pointBatchCellEditorDom.test.mjs 的新增用例覆盖（已编写，未执行）；
+// 真实浏览器页面、保存后重开与数据库结果待负责人验收。
 
 test('映射校验范围、枚举唯一性、位号和读写权限，重新打开保留原配置', async t => {
   const model = point(), rules = createRules(t, () => model)

@@ -33,6 +33,22 @@
         <a-input-number size="small" :min="1" :precision="0" :value="config.maxAgeMillis" :aria-label="$t('pointProcessing.maxAge')" @update:value="set('maxAgeMillis', $event)" /> ms
       </span>
     </template>
+    <template v-else-if="config.action === 'rangeFixed' || config.action === 'rangePrevious'">
+      <span class="cw-processing-phrase">
+        <a-input size="small" :value="config.min" :aria-label="$t('collectorProcessing.min')" @update:value="set('min', $event)" />
+        ～
+        <a-input size="small" :value="config.max" :aria-label="$t('collectorProcessing.max')" @update:value="set('max', $event)" />
+      </span>
+      <span class="cw-processing-phrase cw-muted">{{ $t('pointProcessing.beforeConversion') }}</span>
+      <span v-if="config.action === 'rangeFixed'" class="cw-processing-phrase">
+        →
+        <a-input size="small" :value="config.value" :aria-label="$t('pointProcessing.replacementValue')" @update:value="set('value', $event)" />
+      </span>
+      <span v-else class="cw-processing-phrase">
+        {{ $t('pointProcessing.maxAge') }}
+        <a-input size="small" :value="maxAgeText" :aria-label="$t('pointProcessing.maxAge')" @update:value="setMaxAge($event)" /> ms
+      </span>
+    </template>
     <span v-else-if="config.action === 'zero'" class="cw-processing-phrase">
       |x| ≤
       <a-input-number string-mode :min="0" :controls="false" size="small" :value="config.limit" :aria-label="$t('pointProcessing.zero')" @update:value="set('limit', $event)" />
@@ -80,10 +96,14 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ConfigSelect from '../../../../components/ConfigSelect.vue'
 import type { PluginConfiguration } from '../../../../types/workspace'
+import { maxAgeMillisFromInput } from '../../../../utils/pointProcessing'
 
 const props = defineProps<{ provider: string; configuration: PluginConfiguration }>()
 const emit = defineEmits<{ 'update:configuration': [value: PluginConfiguration] }>()
 const config = computed(() => props.configuration)
+const maxAgeText = computed(() => typeof config.value.maxAgeMillis === 'string'
+  ? config.value.maxAgeMillis
+  : typeof config.value.maxAgeMillis === 'number' ? String(config.value.maxAgeMillis) : '')
 const { t } = useI18n()
 const bounds = ['low', 'high', 'targetLow', 'targetHigh']
 const states = ['good','uncertain','bad','unknown'].map(value => ({ value, label:value }))
@@ -93,6 +113,10 @@ const directions = computed(() => ['rising','falling','both'].map((value, index)
 
 function set(key: string, value: unknown) {
   emit('update:configuration', { ...config.value, [key]:value })
+}
+
+function setMaxAge(value: string) {
+  set('maxAgeMillis', maxAgeMillisFromInput(value) ?? value)
 }
 
 function edit(index: number, field: string, value: string) {
@@ -109,7 +133,7 @@ function remove(index: number) {
 </script>
 
 <style scoped>
-.cw-processing-phrase :deep(.ant-input-number) { width:78px; max-width:100%; }
+.cw-processing-phrase :deep(.ant-input-number), .cw-processing-phrase :deep(.ant-input) { width:78px; max-width:100%; }
 .point-tags { flex:1; min-width:100px; max-width:100%; }
 .point-entries { display:grid; gap:4px; width:100%; min-width:0; justify-items:start; }
 .point-entry { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto; align-items:center; gap:4px; width:100%; }

@@ -702,3 +702,139 @@ test('scalar and array values preview on hover or focus, pin on click and keep p
     }finally{page.close()}
   }
 })
+
+test('清洗新动作输入经真实 PointProcessingFields 与失焦保存链才更新，越权与新建不自动保存', async () => {
+  const stub = { __esModule:true, default:passthrough }
+  const point = vue.ref({
+    id:'existing', name:'Meter', pointKey:'meter', provider:'test', address:'30001', configuration:{}, accessModes:['read'],
+    managedConfiguration:{ outlier:{ enabled:true, provider:'point-cleaning',
+      configuration:{ action:'rangePrevious', min:'0', max:'100', maxAgeMillis:30000 } } }
+  })
+  let allowed = true, model, draft, pending, rules
+  const saves = [], creates = []
+  const shared = loader()
+  const collector = vue.ref({id:'collector', configuration:{}})
+  const load = loader({
+    '@jetlinks-web-core/store':{useAuthStore:()=>({hasPermission:permission=>allowed && permission === 'data-collect:update'})},
+    '@jetlinks-web-core/components/Expression':{
+      useExpressionFunctions:()=>({functions:vue.ref([]),error:vue.ref(false)}),
+      ...shared('../../jetlinks-web-core/src/components/Expression/editor.ts'),
+      ...shared('../../jetlinks-web-core/src/components/Expression/arithmetic.ts'),
+      MathExpressionEditor:{inheritAttrs:false,setup:(_, {slots})=>()=>slots['view-tools']({finish:()=>true})},
+      MathExpressionView:passthrough, ArithmeticSteps:passthrough
+    },
+    './EditorIconPicker.vue':stub, './RuntimeCardMetrics.vue':stub, './PointValueDisplay.vue':stub,
+    './WorkspaceIcon.vue':stub, './PointDecoding.vue':stub, '../../../../components/RenderComponents':stub,
+    '../../../../api/data-collect/collector':{_validateField:async()=>({success:true})},
+    '@jetlinks-web/utils':{onlyMessage(){}},
+    '../../../api/data-collect/collector':{
+      updatePoint:async(id,payload)=>{ saves.push({id,payload}); return {success:true,result:1} },
+      savePoint:async(payload)=>{ creates.push(payload); return {success:true,result:{id:'created'}} },
+      getPointDataType:async()=>({success:true,result:{dataType:{id:'double'}}}),
+      getCollectorError:async()=>({success:true,result:[]}),
+      getCollectorExpressionFunctions:async()=>[],
+    },
+    '../../hook/usePointPlugin':{usePointPlugin:()=>({loading:vue.ref(false),metadataLoading:vue.ref(false),error:vue.ref(''),source:vue.ref(),capabilities:vue.ref({autoCodec:true,accessModes:[{value:'read'}]})})},
+    './ProcessingRules.vue':{__esModule:true,default:{setup(_, {expose}) {
+      rules = load('views/data-collect/hook/useProcessingRules.ts').useProcessingRules(()=>model, ()=>({dataType:{id:'double'}}))
+      expose({validate:rules.validate, error:rules.error})
+      const Fields = load('views/data-collect/components/workspace/PointProcessingFields.vue').default
+      // 与 ProcessingRules.vue 第 37～41 行一致：provider 加 v-model:configuration。
+      return ()=>vue.h(Fields,{
+        provider:model.managedConfiguration.outlier.provider,
+        configuration:model.managedConfiguration.outlier.configuration,
+        'onUpdate:configuration':value=>{ model.managedConfiguration.outlier.configuration = value },
+      })
+    }}}
+  })
+  const Editor = load('views/data-collect/components/workspace/PointEditor.vue').default
+  const {usePointDraft} = load('views/data-collect/hook/usePointDraft.ts')
+  const page = mount({setup(){
+    draft = usePointDraft(point, collector, async()=>{})
+    model = draft.model.value
+    return ()=>vue.h(Editor,{
+      model, resolved:point.value, collector:collector.value, dirty:draft.dirty.value, saving:draft.saving.value,
+      error:draft.error.value, onApply:validate=>{pending=draft.apply(validate)}
+    })
+  }},{'a-input':require('ant-design-vue/lib/input').default,'a-popover':passthrough,'a-spin':passthrough,
+    'a-input-number':passthrough,'a-textarea':TextArea,'a-button':require('ant-design-vue/lib/button').default,
+    'a-alert':passthrough,'a-skeleton':passthrough,'j-permission-button':passthrough})
+  const label = key => key.split('.').reduce((value,name)=>value?.[name],words) || key
+  const field = name => {
+    const target = label(name)
+    const node = [...page.container.querySelectorAll('.cw-processing-phrase input')].find(item=>item.getAttribute('aria-label') === target)
+    assert.ok(node, `未找到无障碍名称为 ${target} 的输入控件`)
+    return node
+  }
+  const type = async (input, value) => {
+    input.focus()
+    input.value = value
+    input.dispatchEvent(new dom.window.Event('input',{bubbles:true}))
+    await settle()
+  }
+  const blur = async input => {
+    input.blur()
+    await settle()
+    if (pending) await pending
+    await settle()
+  }
+  try {
+    await settle()
+    assert.equal(field('pointProcessing.maxAge').value,'30000')
+    for (const raw of ['','0','1.5','-1','9007199254740992']) {
+      const age = field('pointProcessing.maxAge')
+      assert.equal(saves.length, 0)
+      assert.equal(creates.length, 0)
+      await type(age, raw)
+      assert.equal(saves.length, 0, '输入非法有效期时不更新')
+      assert.equal(creates.length, 0, '输入非法有效期时不创建')
+      assert.equal(age.value, raw, '草稿保留原文')
+      assert.equal(model.managedConfiguration.outlier.configuration.maxAgeMillis, raw)
+      assert.equal(rules.error.value, label('pointProcessing.invalidMaxAge'))
+      await blur(age)
+      assert.equal(saves.length, 0, '非法有效期失焦后不更新')
+      assert.equal(creates.length, 0, '非法有效期失焦后不创建')
+      assert.equal(field('pointProcessing.maxAge').value, raw, '失焦后草稿保留原文')
+      assert.equal(model.managedConfiguration.outlier.configuration.maxAgeMillis, raw)
+      assert.equal(rules.error.value, label('pointProcessing.invalidMaxAge'))
+    }
+    const age = field('pointProcessing.maxAge')
+    await type(age, '1000')
+    assert.equal(rules.error.value, '')
+    assert.equal(saves.length, 0, '修正后失焦前不更新')
+    assert.equal(creates.length, 0)
+    await blur(age)
+    assert.equal(saves.length, 1, '失焦后仅一次更新')
+    assert.equal(creates.length, 0)
+    assert.equal(saves[0].id, 'existing')
+    const maxAgeMillis = saves[0].payload.managedConfiguration.outlier.configuration.maxAgeMillis
+    assert.equal(maxAgeMillis, 1000)
+    assert.equal(typeof maxAgeMillis, 'number')
+    const max = field('collectorProcessing.max')
+    await type(max, '9007199254740994')
+    await blur(max)
+    const min = field('collectorProcessing.min')
+    await type(min, '9007199254740993e0')
+    await blur(min)
+    const latest = saves.at(-1).payload.managedConfiguration.outlier.configuration
+    assert.equal(latest.max,'9007199254740994')
+    assert.equal(latest.min,'9007199254740993e0')
+    assert.equal(typeof latest.max,'string')
+    assert.equal(typeof latest.min,'string')
+    const deniedBefore = saves.length
+    allowed = false
+    const deniedMin = field('collectorProcessing.min')
+    await type(deniedMin, '1')
+    await blur(deniedMin)
+    assert.equal(saves.length, deniedBefore, '无更新权限失焦不自动更新')
+    allowed = true
+    model.id = '_new:1'
+    await settle()
+    const newBefore = saves.length
+    const newMin = field('collectorProcessing.min')
+    await type(newMin, '2')
+    await blur(newMin)
+    assert.equal(saves.length, newBefore, '新建点位失焦不自动更新')
+    assert.equal(creates.length, 0, '新建点位仅点击应用才创建')
+  } finally {page.close()}
+})

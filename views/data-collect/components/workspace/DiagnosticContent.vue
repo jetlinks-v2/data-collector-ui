@@ -60,6 +60,13 @@ const runtimeObject = computed(() => ({id:props.state.snapshot?.id || '',name:''
 const failure = computed(() => props.state.snapshot?.currentFailure || props.state.snapshot?.lastFailure)
 const translated = (group: string, value: string) => te(`collectorRuntime.${group}.${value}`) ? t(`collectorRuntime.${group}.${value}`) : reason(value)
 const actionIcons = { ok: 'CheckCircleOutlined', warn: 'ClockCircleOutlined', bad: 'CloseCircleOutlined', gray: 'MinusCircleOutlined' }
+const cleaningReasons: Record<string, string> = {
+  rangeFixed: 'pointProcessing.rangeFixedReason',
+  rangePrevious: 'pointProcessing.rangePreviousReason',
+  rangeNoPrevious: 'pointProcessing.rangeNoPreviousReason',
+  rangeExpired: 'pointProcessing.rangeExpiredReason',
+  rangeInvalid: 'pointProcessing.rangeInvalidReason',
+}
 const time = (value: number) => dayjs(value).format('HH:mm:ss')
 const recordingView = ref<'latest'|'failed'>()
 const choices = computed(() => recordingChoices(props.state.recording?.executions || []))
@@ -80,7 +87,11 @@ function timingHint(row: ReturnType<typeof recordingTimeline>['rows'][number]) {
 watch(()=>props.state.recording?.sessionId,()=>{recordingView.value=undefined})
 function actionSummary(action: RecordedAction) {
   const data = action.attributes || {}, parts: string[] = []
-  if (data.decision) parts.push(translated('decisions', String(data.decision)))
+  const cleaningReason = action.action === 'outlier' && typeof data.reason === 'string'
+    && Object.hasOwn(cleaningReasons, data.reason)
+    ? t(cleaningReasons[data.reason]) : undefined
+  if (cleaningReason) parts.push(cleaningReason)
+  else if (data.decision) parts.push(translated('decisions', String(data.decision)))
   if (data.input != null && data.output != null) parts.push(`${data.input} → ${data.output}`)
   else if (data.output != null) parts.push(`→ ${data.output}`)
   if (data.code != null && Number(data.code) !== 0) parts.push(`0x${(Number(data.code) >>> 0).toString(16).toUpperCase()}`)

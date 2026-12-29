@@ -5,7 +5,7 @@ import type { CollectorObject, PointCapabilities } from '../../../types/workspac
 import { getPointDataType } from '../../../api/data-collect/collector'
 import { useProcessingFormula } from './useProcessingFormula'
 import { currentValue, expression } from '../../../utils/processingExpression'
-import { pointCleaning, pointMappings, validPointCleaning, validPointMapping } from '../../../utils/pointProcessing'
+import { invalidPointCleaningField, pointCleaning, pointMappings, validPointCleaning, validPointMapping } from '../../../utils/pointProcessing'
 import { processingDraft } from '../../../utils/processingDraft'
 import { pointStorageFeatures as storageFeatures } from '../../../utils/pointStorage'
 import { createAlarmConfiguration, useProcessingAlarm } from './useProcessingAlarm'
@@ -276,7 +276,18 @@ export function useProcessingRules(
   const errors = computed<Partial<Record<ProcessingRuleKey,string>>>(() => {
     const result: Partial<Record<ProcessingRuleKey,string>> = {}, { outlier, converter, deadband, handler } = managed.value
     if (outlier?.enabled && outlier.provider === 'point-cleaning' && !validPointCleaning(outlier.configuration, numeric.value)) {
-      result.outlier = t('collectorSignal.invalid')
+      const invalidField = invalidPointCleaningField(outlier.configuration, numeric.value)
+      result.outlier = invalidField === 'min'
+        ? t('pointProcessing.invalidMin')
+        : invalidField === 'max'
+        ? t('pointProcessing.invalidMax')
+        : invalidField === 'range'
+        ? t('pointProcessing.invalidRange')
+        : invalidField === 'value'
+        ? t('pointProcessing.invalidReplacementValue')
+        : invalidField === 'maxAgeMillis'
+        ? t('pointProcessing.invalidMaxAge')
+        : t('collectorSignal.invalid')
     }
     if (converter?.enabled && converter.provider === 'point-mapping') {
       if (writable.value) result.converter = t('pointProcessing.readOnly')
