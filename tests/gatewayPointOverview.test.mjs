@@ -2,16 +2,22 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { transformSync } from 'esbuild'
+import { buildSync } from 'esbuild'
+import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import * as vue from 'vue'
-import { Subject } from 'rxjs'
-import * as workspace from '../types/workspace.ts'
-
+import { Subject, of } from 'rxjs'
 const require = createRequire(import.meta.url)
-const source = readFileSync(new URL('../views/DataCollect/GatewayWorkbench/index.vue', import.meta.url), 'utf8')
-const { content } = compileScript(parse(source).descriptor, { id: 'gateway' })
-const { code } = transformSync(content, { loader: 'ts', format: 'cjs' })
+const file = fileURLToPath(new URL('../views/DataCollect/GatewayWorkbench/index.vue', import.meta.url))
+const { content } = compileScript(parse(readFileSync(file, 'utf8')).descriptor, { id: 'gateway' })
+// 工作台与数采页共用的状态计算走真实实现，仅替换网络和界面依赖。
+const code = buildSync({
+  stdin: { contents: content, loader: 'ts', resolveDir: dirname(file) },
+  bundle: true, write: false, format: 'cjs', packages: 'external',
+  tsconfigRaw: {},
+  external: ['../../../api/*', '../../../utils/pointFavorites', '../../data-collect/hook/usePointTrial', '*.vue'],
+}).outputFiles[0].text
 
 test('边端概览订阅全部采集器，写入使用已核实的点位详情，只对可读点位回读', async () => {
   const rows = [
@@ -21,11 +27,23 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
   const streams = [], reads = [], messages = []
   const concurrency = new Subject()
   const result = value => ({ success: true, result: value })
+  const pages = []
+  const failed = new Set(['1','54'])
+  const frame = ids => ({ timestamp: 1, nodes: [{ serverId: 'n', points: ids.map(id => ({
+    id, runtime: {id, available:true, serverId:'n', runtimeState:'running',
+      currentFailure:failed.has(id) ? {reason:'offline'} : null, metrics:{values:{lastDataTime:{available:true,value:1}}}},
+  })) }] })
+  const catalog = Array.from({ length: 55 }, (_, i) => ({ collectorId: i < 30 ? 'a' : 'b', id: String(i), name: 'Point '+i }))
   const api = {
     queryCollectorDevice: () => result({ data: [{ id: 'a' }, { id: 'b' }], total: 2 }),
-    queryPointStatistics: () => result({ point: { total: 55, abnormal: 1 } }),
-    queryPoint: query => query.pageSize === 12 ? result({ data: [{ id: 'off' }], total: 1 })
-      : result({ data: rows, total: rows.length }),
+    queryPointStatistics: () => result({ point: { total: 55, abnormal: 0 } }),
+    observeWorkspace: (id, ids, interval, metrics, collectorMetrics, raw, data, objects) => {
+      assert.deepEqual([interval, collectorMetrics, raw, data, objects], [0, [], false, false, false])
+      assert.ok(metrics.includes('lastDataTime') && metrics.includes('scheduledAgeNanos'))
+      assert.ok(ids.length <= 200)
+      return of(frame(ids))
+    },
+    queryPoint: () => result({ data: rows, total: rows.length }),
     observeCollectionWorkspace: query => {
       const stream = new Subject()
       streams.push({ query, stream })
@@ -37,7 +55,13 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
   const imports = {
     vue: { ...vue, onActivated() {}, onDeactivated() {} },
     'vue-i18n': { useI18n: () => ({ t: key => key }) },
-    '@jetlinks-web/core': { wsClient: {
+    '@jetlinks-web/core': { request:{ post:(path,q)=>{
+      assert.equal(path,'/data-collect/point/_query')
+      pages.push(q.pageIndex)
+      assert.ok(q.paging && q.pageSize === 200)
+      assert.ok(!q.includes.includes('configuration'))
+      return result({data:catalog.slice(q.pageIndex*q.pageSize,(q.pageIndex+1)*q.pageSize), total:catalog.length})
+    } }, wsClient: {
       getWebSocket(_id, topic, params) {
         assert.equal(topic, '/dashboard/collector/pointData/quantity/realTime')
         assert.deepEqual(params, {})
@@ -48,9 +72,6 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
     '@jetlinks-web-core/components/CorePagination': {},
     '../../../api/data-collect/workspace': api,
     '../../../api/data-collect/collector': api,
-    '../../../types/workspace': workspace,
-    '../../../utils/workspaceList': { pointAttentionMetrics: ['lastDataTime'] },
-    '../../../utils/pointValue': {}, '../../../utils/workspaceObservation': {}, '../../../utils/runtimeMonitoring': {},
     '../../../utils/pointFavorites': { pointFavoritesScope: id => id, loadPointFavorites: () => new Set(), savePointFavorites() {} },
     '../../data-collect/hook/usePointTrial': { usePointTrial: () => ({ reset() {}, readPoint: (...args) => { reads.push(args) } }) },
     './PointOverview.vue': {},
@@ -81,9 +102,9 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
     await state.openWrite(rows[0])
     assert.equal(state.writeTarget.value, undefined)
     assert.deepEqual(messages, ['collectorWorkspace.loadFailed'])
-    assert.deepEqual(state.summary.value, { total: 55, abnormal: 1 })
-    assert.deepEqual(state.issues.value.map(row => row.id), ['off'])
-    const catalog = Array.from({ length: 55 }, (_, i) => ({ collectorId: 'a', id: String(i) }))
+    assert.equal(state.total.value, 55)
+    assert.equal(state.attentionReady.value,true)
+    assert.deepEqual(state.issues.value.map(row => row.id), ['1','54'], '目录异常为零时仍能识别两个采集器的故障点位')
     const queries = []
     api.queryPoint = q => {
       queries.push(q)
@@ -125,7 +146,16 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
     await tick()
     assert.deepEqual(queries.at(-1).terms[0].terms, search)
     assert.deepEqual(state.points.value.map(p => p.id), ['54'])
-    assert.equal(state.summary.value.total, 55)
+    assert.equal(state.total.value, 55)
+    assert.deepEqual(state.issues.value.map(row=>row.id), ['1','54'], '切换仅看关注后，右侧仍展示同一组点位')
+    const live = streams.at(-1)
+    live.stream.next({observation:frame(['54'])})
+    assert.equal(state.attention.size,2,'同一故障只计一次')
+    failed.clear()
+    state.refreshAttention()
+    assert.deepEqual(state.issues.value.map(row=>row.id), ['54'], '窗口外点位恢复由有限快照更新，可视页继续使用实时帧')
+    live.stream.next({observation:frame(['54'])})
+    assert.equal(state.attention.size,0)
     const queryPage = api.queryPoint
     api.queryPoint = () => ({ success: false, message: 'page error' })
     state.filterPoints([], false)
@@ -144,11 +174,26 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
     finish(result({data: [rows[0]], total: 1}))
     await tick()
     assert.deepEqual(state.points.value, [])
+    catalog.push(...Array.from({length:366},(_,i)=>({id:String(55+i),name:'Point '+(55+i),collectorId:'b'})))
+    for(let i=408;i<=420;i++)failed.add(String(i))
+    pages.length=0
+    await state.reload()
+    await tick()
+    assert.deepEqual(pages,[0,1,2])
+    assert.equal(state.total.value,421)
+    assert.equal(state.attention.size,13,'全局计数覆盖目录末页，独立于预览数量')
+    assert.equal(state.issues.value.length,12)
+    assert.ok(state.attention.has('420'))
+    const pendingStates=new Subject()
+    api.observeWorkspace=()=>pendingStates
+    state.refreshAttention()
+    assert.ok(pendingStates.observed)
     let resolve, signal
     api.loadWorkspacePoint = (_, __, cancel) => new Promise(done => { resolve = done; signal = cancel })
     const pending = state.openWrite(rows[0])
     scope.stop()
     assert.equal(signal.aborted, true)
+    assert.equal(pendingStates.observed,false)
     resolve(result([rows[0]]))
     await pending
     assert.equal(state.writeTarget.value, undefined)

@@ -2,9 +2,9 @@
   <FullPage flex :padding="0" class="collector-gateway-workbench">
     <PointOverview
       :points="points"
-      :summary="summary"
+      :total="total"
+      :attention-count="attentionReady ? attention.size : undefined"
       :issues="issues"
-      :observed-rows="observedRows"
       :loading-more="loadingMore"
       :page-error="pageError"
       @filter="filterPoints"
@@ -39,20 +39,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onActivated, onDeactivated, onScopeDispose, ref, shallowRef } from 'vue'
-import { filter, map, zip, type Observable, type Subscription } from 'rxjs'
-import { wsClient } from '@jetlinks-web/core'
+import { computed, defineAsyncComponent, onActivated, onDeactivated, onScopeDispose, ref, shallowReactive, shallowRef } from 'vue'
+import { filter, from, map, mergeMap, zip, type Observable, type Subscription } from 'rxjs'
+import { request, wsClient } from '@jetlinks-web/core'
 import { chunk } from 'lodash-es'
 import dayjs from 'dayjs'
 import { useI18n } from 'vue-i18n'
 import CorePagination from '@jetlinks-web-core/components/CorePagination'
 import { onlyMessage } from '@jetlinks-web-core/utils/comm'
 import type { ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
-import { loadWorkspacePoint, observeCollectionWorkspace } from '../../../api/data-collect/workspace'
+import { loadWorkspacePoint, observeCollectionWorkspace, observeWorkspace } from '../../../api/data-collect/workspace'
 import { queryPoint, queryCollectorDevice, queryPointStatistics, queryPointHistory } from '../../../api/data-collect/collector'
 import { accessValues, type CollectorObject, type CollectorMonitoringSnapshot, type CollectorObservation, type PointRow, type RuntimeSnapshot } from '../../../types/workspace'
 import { formatPointValue } from '../../../utils/pointValue'
-import { pointAttentionMetrics } from '../../../utils/workspaceList'
+import { pointAttentionMetrics, pointNeedsAttention } from '../../../utils/workspaceList'
 import type { StoredPointData } from '../../../types/pointHistory'
 import { applyObservedValues, observedPoints } from '../../../utils/workspaceObservation'
 import { monitoredObjects } from '../../../utils/runtimeMonitoring'
@@ -68,8 +68,20 @@ let revision = 0
 const collectors = ref<CollectorObject[]>([])
 const pageSize = 30
 const points = ref<PointRow[]>([])
-const summary = ref<{ total: number; abnormal: number }>()
-const issues = ref<PointRow[]>([])
+const total = ref<number>()
+const attention = shallowReactive(new Map<string, PointRow>())
+const attentionReady = ref(false)
+const issues = computed(() => {
+  const preview: PointRow[] = []
+  for (const point of attention.values()) {
+    preview.push(point)
+    if (preview.length === 12) break
+  }
+  return preview
+})
+let attentionBatches: Array<{ collectorId: string; rows: PointRow[] }> = []
+let attentionQuery: Subscription | undefined
+let lastAttentionTime = 0
 const loadingMore = ref(false)
 const pageError = ref(false)
 const pointsById = computed(() => new Map(points.value.map(point => [point.id, point])))
@@ -79,6 +91,7 @@ let concurrencyObservation: Subscription | undefined
 const favorites = ref<Set<string>>(new Set())
 const observations = new Map<number, Subscription[]>()
 const observedRows = shallowRef<PointRow[]>([])
+const liveIds = computed(() => new Set(observedRows.value.filter(row => row.runtime).map(row => row.id)))
 let monitoringObservation: { unsubscribe: () => void } | undefined
 let monitoringPrevious: { timestamp: number; snapshots: RuntimeSnapshot[] } | undefined
 let favoriteScope = ''
@@ -122,6 +135,7 @@ function applyObservation(rows: PointRow[], index: Map<string, PointRow>, frame:
     row.runtime = point.runtime
     row.monitoring = point.monitoring
     row.latest = point.latest
+    updateAttention(point)
   }
 }
 
@@ -156,15 +170,18 @@ function observeRange(start: number, end: number) {
   }
 }
 
-function observePage(target: PointRow[]) {
-  const groups = new Map<string, PointRow[]>()
+function groupPoints(target: PointRow[], groups = new Map<string, PointRow[]>()) {
   for (const point of target) {
     if (!point.collectorId || point.id.startsWith('_new:')) continue
     const group = groups.get(point.collectorId) || []
     group.push(point)
     groups.set(point.collectorId, group)
   }
-  return [...groups].map(([collectorId, rows]) => {
+  return groups
+}
+
+function observePage(target: PointRow[]) {
+  return [...groupPoints(target)].map(([collectorId, rows]) => {
     const index = new Map(rows.map(point => [point.id, point]))
     return observeCollectionWorkspace({
       monitoring: [],
@@ -178,7 +195,10 @@ function observePage(target: PointRow[]) {
         if (observation) applyObservation(rows, index, observation)
       },
       error: () => {
-        for (const point of rows) point.runtime = { id: point.id, serverId: '', available: false }
+        for (const point of rows) {
+          point.runtime = { id: point.id, serverId: '', available: false }
+          updateAttention(point)
+        }
         onlyMessage($t('collectorGatewayWorkbench.loadFailed'), 'error')
       },
     })
@@ -186,6 +206,9 @@ function observePage(target: PointRow[]) {
 }
 
 function stopMonitoring() {
+  attentionQuery?.unsubscribe()
+  attentionQuery = undefined
+  attentionBatches = []
   monitoringObservation?.unsubscribe()
   monitoringObservation = undefined
   concurrencyObservation?.unsubscribe()
@@ -195,7 +218,6 @@ function stopMonitoring() {
 }
 
 function startMonitoring() {
-  stopMonitoring()
   // 与标准工作台共用采集消息量指标，按服务端的采样周期更新趋势。
   concurrencyObservation = wsClient.getWebSocket(
     'collector-overview-concurrency', '/dashboard/collector/pointData/quantity/realTime', {},
@@ -229,6 +251,7 @@ function startMonitoring() {
       const round = { timestamp, snapshots: frames.flatMap(frame => frame.collectors) }
       collectors.value = monitoredObjects(collectors.value, round, monitoringPrevious)
       monitoringPrevious = round
+      if (attentionReady.value && !document.hidden && Date.now() - lastAttentionTime >= 5000) refreshAttention()
     },
     error: () => {
       collectors.value = collectors.value.map(item => ({ ...item, monitoring: undefined }))
@@ -307,23 +330,61 @@ async function loadNextPage() {
   }
 }
 
-// 目录统计与停用、异常条目沿用同一查询范围。实时异常从点位和采集器观测独立更新。
+// 关注列表独立于搜索和收藏。只保留需要关注的点位，滚出视口后由下一轮状态快照接管。
+function updateAttention(point: PointRow) {
+  if (pointNeedsAttention(point)) attention.set(point.id, point)
+  else attention.delete(point.id)
+}
+
+// 与数采页使用相同的有限状态查询。可视页已有实时数据，其余点位每批只查判定关注所需的指标。
+function refreshAttention() {
+  if (attentionQuery && !attentionQuery.closed) return
+  attentionQuery = from(attentionBatches).pipe(
+    map(({ collectorId, rows }) => ({ collectorId, rows: rows.filter(row => !liveIds.value.has(row.id)) })),
+    filter(batch => batch.rows.length > 0),
+    mergeMap(({ collectorId, rows }) => observeWorkspace(collectorId, rows.map(row => row.id), 0,
+      pointAttentionMetrics, [], false, false, false).pipe(map(frame => observedPoints(rows, frame))), 2),
+  ).subscribe({
+    next: rows => {
+      // 查询期间滚入可视区的点位以实时帧为准。
+      for (const point of rows) {
+        if (!liveIds.value.has(point.id)) updateAttention(point)
+      }
+    },
+    complete: () => {
+      lastAttentionTime = Date.now()
+      attentionReady.value = true
+    },
+    error: () => {
+      attentionReady.value = false
+      onlyMessage($t('collectorGatewayWorkbench.loadFailed'), 'error')
+    },
+  })
+}
+
 async function loadSummary(current: number) {
   const response = await queryPointStatistics({})
   if (current !== revision) return
   if (!response.success) throw new Error(response.message || $t('collectorGatewayWorkbench.loadFailed'))
-  summary.value = response.result.point
-  if (!summary.value?.abnormal) return
-  const result = await queryPoint({
-    paging: true, pageIndex: 0, pageSize: 12, sorts,
-    terms: [{ terms: [
-      { column: 'runningState', termType: 'not', value: 'running' },
-      { column: 'state', termType: 'not', value: 'enabled', type: 'or' },
-    ] }],
-  })
-  if (current !== revision) return
-  if (!result.success) throw new Error(result.message || $t('collectorGatewayWorkbench.loadFailed'))
-  issues.value = result.result.data
+  let count: number = response.result.point.total
+  total.value = count
+  const groups = new Map<string, PointRow[]>()
+  // 按权限分页投影目录，避免为全局筛选加载协议配置、原始字节及最新值。
+  const size = 200
+  for (let pageIndex = 0; pageIndex * size < count; pageIndex++) {
+    const result = await request.post<{ data: PointRow[]; total: number }>('/data-collect/point/_query', {
+      paging: true, pageIndex, pageSize: size, sorts: [{ name: 'id', order: 'asc' }],
+      includes: ['id', 'collectorId', 'name', 'pointKey', 'state', 'runningState'],
+    })
+    if (current !== revision) return
+    if (!result.success) throw new Error(result.message || $t('collectorGatewayWorkbench.loadFailed'))
+    count = result.result.total
+    groupPoints(result.result.data, groups)
+  }
+  total.value = count
+  attentionBatches = [...groups].flatMap(([collectorId, points]) =>
+    chunk(points, size).map(rows => ({ collectorId, rows })))
+  refreshAttention()
 }
 
 async function loadCollectors(current: number) {
@@ -346,17 +407,22 @@ async function reload() {
   const current = ++revision
   stopMonitoring()
   collectors.value = []
-  summary.value = undefined
-  issues.value = []
+  total.value = undefined
+  attention.clear()
+  attentionReady.value = false
   favoriteScope = pointFavoritesScope('edge-runtime')
   favorites.value = loadPointFavorites(favoriteScope)
   if (!favorites.value.size) onlyFavorites = false
   resetPages()
+  const reportError = (error: unknown) => {
+    if (current === revision) onlyMessage(error instanceof Error ? error.message : $t('collectorGatewayWorkbench.loadFailed'), 'error')
+  }
+  void loadSummary(current).catch(reportError)
   loading.value = true
   try {
-    await Promise.all([loadCollectors(current), loadSummary(current)])
+    await loadCollectors(current)
   } catch (error) {
-    if (current === revision) onlyMessage(error instanceof Error ? error.message : $t('collectorGatewayWorkbench.loadFailed'), 'error')
+    reportError(error)
   } finally {
     if (current === revision) loading.value = false
   }

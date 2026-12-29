@@ -77,7 +77,7 @@ test('history details virtualize rows, expand structured values and request more
   } finally {page.close()}
 })
 
-test('网关工作台按滚动位置请求下一页，最新值、定时读取和目录异常各自展示',async()=>{
+test('网关工作台按滚动位置请求下一页，顶部和右侧统一展示需要关注的点位',async()=>{
   const jumps=[]
   const stub={__esModule:true,default:passthrough}
   const load=loader({
@@ -88,66 +88,63 @@ test('网关工作台按滚动位置请求下一页，最新值、定时读取�
     '../../data-collect/components/workspace/PointIo.vue':stub,
     '@vueuse/core':{...require('@vueuse/core'),useElementSize:()=>({width:vue.ref(680),height:vue.ref(388)})},
   })
+  const {pointNeedsAttention}=load('utils/workspaceList.ts')
   const Overview=load('views/DataCollect/GatewayWorkbench/PointOverview.vue').default
   const Scroll=load('../../jetlinks-web-core/src/components/VirtualScroll/index.vue').default
   const points=vue.ref(Array.from({length:30},(_,i)=>({
     id:String(i),name:'Point '+i,collectorId:'c',state:'enabled',runtime:{available:true,runtimeState:'running'},
-    latest:{timestamp:10000,parsedData:0},monitoring:{cadence:{count:0,expectedMillis:1000}},
+    latest:{timestamp:10000,parsedData:0},monitoring:{cadence:{count:1,expectedMillis:1000}},
   })))
   const more=vue.ref(false),ranges=[]
-  const directory=vue.ref([]),observed=vue.ref(true)
-  const summary=vue.ref({states:{running:55},longGap:0})
-  const collectors=vue.computed(()=>[{id:'c',name:'Collector',monitoring:{pointSummary:summary.value}}])
+  const other=vue.ref([])
+  const issues=vue.computed(()=>[...points.value,...other.value].filter(pointNeedsAttention))
+  const collectors=[{id:'c',name:'Modbus/TCP'},{id:'d',name:'Modbus/TCP'}]
   let requests=0
   const page=mount({setup:()=>()=>vue.h(Overview,{
-    points:points.value,summary:{total:55,abnormal:directory.value.length},issues:directory.value,
-    observedRows:observed.value ? points.value : [],collectors:collectors.value,pointTrial:{singles:new Map()},favorites:new Set(),concurrencyHistory:[0],rateStats:{},
+    points:points.value,total:40,attentionCount:issues.value.length,issues:issues.value,collectors,pointTrial:{singles:new Map()},favorites:new Set(),concurrencyHistory:[0],rateStats:{},
     pendingWrite:'',loading:false,loadingMore:more.value,pageError:false,
     onRange:(start,end)=>ranges.push([start,end]),onMore:()=>requests++,
   })},{VirtualScroll:Scroll,'a-spin':passthrough,'a-segmented':passthrough})
   try {
     await settle()
-    assert.equal(page.container.querySelector('.total strong').textContent,'55')
+    assert.equal(page.container.querySelector('.total strong').textContent,'40')
     const incidents=()=>[...page.container.querySelectorAll('.incident')]
+    const counts=()=>[...page.container.querySelectorAll('.counts b')].map(node=>node.textContent)
     assert.equal(page.container.querySelector('.issues'),null)
     points.value[0].runtime.currentFailure={stage:'read'}
-    summary.value.states={running:54,collectionError:1}
+    other.value=[{...points.value[0],id:'111',name:'111',collectorId:'d',runtime:{...points.value[0].runtime}}]
     await settle()
-    assert.equal(incidents().length,1,'目录正常时仍展示采集故障，同一异常与采集器汇总去重')
+    assert.deepEqual(counts(),['38','2'])
+    assert.equal(page.container.querySelector('.issue-head h3').textContent,'需要关注')
+    assert.equal(page.container.querySelector('.issues .badge').textContent,'2')
+    assert.deepEqual(incidents().map(row=>row.querySelector('.identity b').textContent),['Point 0','111'])
     assert.equal(incidents()[0].querySelector('.warning').textContent,'采集异常')
-    mouse(incidents()[0],'click')
-    assert.deepEqual(jumps.pop(),['data-collect',{scopeType:'collector',scopeId:'c',pointId:'0'}])
-    directory.value=[{id:'0',collectorId:'c',name:'Point 0',runningState:'failed'}]
-    await settle()
-    assert.equal(incidents().length,1,'目录和实时故障按点位去重')
-    directory.value=[]
-    observed.value=false
-    await settle()
-    assert.equal(incidents().length,1)
-    assert.ok(incidents()[0].textContent.includes('采集异常 1'),'离开订阅页后仍可从全局监控定位故障')
-    mouse(incidents()[0],'click')
-    assert.deepEqual(jumps.pop(),['data-collect',{scopeType:'collector',scopeId:'c',pointFilter:'attention'}])
-    summary.value.states={running:55}
-    await settle()
-    assert.equal(page.container.querySelector('.issues'),null,'已取消订阅的旧点位快照不会留下告警')
-    observed.value=true
+    mouse(incidents()[1],'click')
+    assert.deepEqual(jumps.pop(),['data-collect',{scopeType:'collector',scopeId:'d',pointId:'111'}])
+    mouse(page.container.querySelector('.issue-head [type="link"]'),'click')
+    assert.deepEqual(jumps.pop(),['data-collect',{pointFilter:'attention'}])
+    other.value=[]
     delete points.value[0].runtime.currentFailure
     points.value[0].runtime.protectionState='open'
     await settle()
     assert.equal(incidents()[0].querySelector('.warning').textContent,'已熔断')
     delete points.value[0].runtime.protectionState
+    points.value[0].monitoring.cadence.count=0
     await settle()
-    assert.equal(page.container.querySelector('.issues'),null,'恢复后清除告警，已有数值时不误报首读')
-    directory.value=[{id:'off',name:'Off',state:'disabled'}]
+    assert.equal(incidents()[0].querySelector('.warning').textContent,'暂无定时读取记录')
+    points.value[0].monitoring.cadence.count=1
+    await settle()
+    assert.equal(page.container.querySelector('.issues'),null)
+    assert.deepEqual(counts(),['40','0'])
+    other.value=[{id:'off',name:'Off',collectorId:'d',state:'disabled'}]
     await settle()
     assert.equal(page.container.querySelector('.issues .badge').textContent,'1')
     assert.equal(page.container.querySelector('.point-card.stale'),null)
     assert.ok(ranges.length && ranges[0][1]<30)
-    summary.value.longGap=1
     points.value[0].monitoring.cadence={count:3,expectedMillis:1000,ageNanos:3e9}
     await settle()
     assert.equal(page.container.querySelectorAll('.point-card.stale').length,1)
-    assert.equal(incidents().length,2,'延迟点位与目录停用并存，间断汇总不重复')
+    assert.equal(incidents().length,2,'延迟点位与目录停用并存')
     assert.equal(incidents()[0].querySelector('.identity b').textContent,'Point 0')
     const viewport=page.container.querySelector('.point-scroll')
     Object.defineProperties(viewport,{clientHeight:{value:388},scrollHeight:{value:1940}})
