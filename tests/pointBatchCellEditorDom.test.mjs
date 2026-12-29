@@ -77,6 +77,54 @@ test('history details virtualize rows, expand structured values and request more
   } finally {page.close()}
 })
 
+test('网关工作台按滚动位置请求下一页，最新值、定时读取和目录异常各自展示',async()=>{
+  const stub={__esModule:true,default:passthrough}
+  const load=loader({
+    '@jetlinks-web-core/components/ConditionFilter':stub,
+    '@jetlinks-web-core/store/menu':{useMenuStore:()=>({})},
+    '@jetlinks-web-core/utils/comm':{},
+    '../../data-collect/components/workspace/PointValueDisplay.vue':stub,
+    '../../data-collect/components/workspace/PointIo.vue':stub,
+    '@vueuse/core':{...require('@vueuse/core'),useElementSize:()=>({width:vue.ref(680),height:vue.ref(388)})},
+  })
+  const Overview=load('views/DataCollect/GatewayWorkbench/PointOverview.vue').default
+  const Scroll=load('../../jetlinks-web-core/src/components/VirtualScroll/index.vue').default
+  const points=vue.ref(Array.from({length:30},(_,i)=>({
+    id:String(i),name:'Point '+i,state:'enabled',runtime:{available:true,runtimeState:'running'},
+    latest:{timestamp:10000,parsedData:0},monitoring:{cadence:{count:0,expectedMillis:1000}},
+  })))
+  const more=vue.ref(false),ranges=[]
+  let requests=0
+  const page=mount({setup:()=>()=>vue.h(Overview,{
+    points:points.value,summary:{total:55,abnormal:1},issues:[{id:'off',name:'Off',state:'disabled'}],
+    collectors:[],pointTrial:{singles:new Map()},favorites:new Set(),concurrencyHistory:[0],rateStats:{},
+    pendingWrite:'',loading:false,loadingMore:more.value,pageError:false,
+    onRange:(start,end)=>ranges.push([start,end]),onMore:()=>requests++,
+  })},{VirtualScroll:Scroll,'a-spin':passthrough,'a-segmented':passthrough})
+  try {
+    await settle()
+    assert.equal(page.container.querySelector('.total strong').textContent,'55')
+    assert.equal(page.container.querySelector('.issues .badge').textContent,'1')
+    assert.equal(page.container.querySelector('.point-card.stale'),null)
+    assert.ok(ranges.length && ranges[0][1]<30)
+    points.value[0].monitoring.cadence={count:3,expectedMillis:1000,ageNanos:3e9}
+    await settle()
+    assert.equal(page.container.querySelectorAll('.point-card.stale').length,1)
+    const viewport=page.container.querySelector('.point-scroll')
+    Object.defineProperties(viewport,{clientHeight:{value:388},scrollHeight:{value:1940}})
+    viewport.scrollTop=400
+    viewport.dispatchEvent(new dom.window.Event('scroll'))
+    assert.equal(requests,0)
+    viewport.scrollTop=1500
+    viewport.dispatchEvent(new dom.window.Event('scroll'))
+    assert.equal(requests,1)
+    more.value=true
+    await settle()
+    viewport.dispatchEvent(new dom.window.Event('scroll'))
+    assert.equal(requests,1)
+  } finally {page.close()}
+})
+
 test('workspace lists use the platform condition filter and keep raw values for local matching',async()=>{
   let filter
   const ConditionFilter={props:['modelValue','fields','disabled','placeholder'],emits:['update:modelValue','change'],setup(props,{emit}){
@@ -171,9 +219,10 @@ test('navigation keeps attention beside quiet key metrics, including zero, total
   const Icon={props:['type'],setup:props=>()=>vue.h('span',{'data-icon':props.type})}
   const PermissionButton={props:['popConfirm'],setup:(props,{slots})=>()=>vue.h('button',{onClick:()=>props.popConfirm.onConfirm()},slots.default?.())}
   let changes=0,selections=0
+  const editable=vue.ref(true)
   const stateAction={label:'禁用',confirm:{title:'确认禁用?',content:'Collector',onConfirm:()=>changes++}}
   const page=mount({setup:()=>()=>vue.h('div',{onClick:()=>selections++},[
-    vue.h(Metrics,{object:object.value,kind:kind.value,variant:'navigation',stateAction})
+    vue.h(Metrics,{object:object.value,kind:kind.value,variant:'navigation',stateAction:editable.value ? stateAction : undefined})
   ])},{'a-popover':passthrough,'j-permission-button':PermissionButton,AIcon:Icon})
   try {
     const status=page.container.querySelector('.cw-nav-status')
@@ -187,6 +236,12 @@ test('navigation keeps attention beside quiet key metrics, including zero, total
     assert.equal(selections,1)
     assert.equal(page.container.querySelector('.cw-nav-monitor'),null,'navigation has one monitoring entry')
     assert.equal(status.querySelector('.cw-dot'),null)
+    assert.equal(action.querySelector('.cw-nav-attention'), null)
+    editable.value=false
+    await settle()
+    assert.equal(status.querySelector('button'), null)
+    assert.equal(status.getAttribute('tabindex'), '0')
+    assert.equal(status.querySelector('.cw-nav-attention').textContent, '42')
     const values=()=>[...status.querySelectorAll('.cw-nav-metric b')].map(node=>node.textContent)
     assert.equal(status.querySelectorAll('[data-icon="CloseCircleOutlined"]').length,1)
     assert.equal(status.querySelector('.cw-nav-attention').textContent,'42')
@@ -371,18 +426,23 @@ test('grid summaries distinguish default, missing and inapplicable settings whil
   const Grid=load('views/data-collect/components/workspace/PointBatchGrid.vue').default,page=mount({setup:()=>()=>vue.h(Grid,{state})})
   try {
     const cells=[...page.container.querySelectorAll('tbody .cw-batch-cell')]
-    assert.ok(cells.some(cell=>cell.textContent===words.collectorOptions.subscribe));assert.equal(cells.some(cell=>cell.textContent==='subscribe'),false)
-    assert.equal(page.container.querySelector('.cw-batch-default')?.textContent,'默认')
+    // Vue 在文字与可选图标之间保留空格，校验实际可见的整段文案。
+    const labels=cells.map(cell=>cell.textContent.trimEnd())
+    assert.ok(labels.includes(words.collectorOptions.subscribe))
+    assert.equal(labels.includes('subscribe'),false)
+    assert.equal(page.container.querySelector('.cw-batch-default')?.textContent.trimEnd(),'默认')
     assert.equal(page.container.querySelector('.cw-batch-default')?.title,words.collectorBatch.defaultLayoutHint)
     assert.equal(point.managedConfiguration.byteLayout,undefined)
     delete rows.value[0].point.managedConfiguration.codec;await settle()
-    assert.ok([...page.container.querySelectorAll('.cw-batch-cell')].some(cell=>cell.textContent===words.collectorBatch.pluginType))
+    const missing=page.container.querySelector('.cw-batch-choice')
+    assert.equal(missing.textContent.trimEnd(),words.collectorBatch.chooseCodec)
+    assert.equal(missing.disabled,false)
     state.adapter.value={isAutoCodec:()=>true};grid.editable=key=>!['codec','byteLayout'].includes(key);await settle()
     const native=[...page.container.querySelectorAll('.cw-batch-cell')]
-    assert.ok(native.some(cell=>cell.textContent===words.collectorBatch.automaticType && cell.disabled && cell.title===words.collectorBatch.typeReadOnly))
-    assert.ok(native.some(cell=>cell.textContent===words.collectorBatch.notApplicable && cell.disabled && cell.title===words.collectorBatch.typeReadOnly))
+    assert.ok(native.some(cell=>cell.textContent.trimEnd()===words.collectorBatch.automaticType && cell.disabled && cell.title===words.collectorBatch.typeReadOnly))
+    assert.ok(native.some(cell=>cell.textContent.trimEnd()===words.collectorBatch.notApplicable && cell.disabled && cell.title===words.collectorBatch.typeReadOnly))
     rows.value[0].inputs={byteLayout:'invalid raw layout'};rows.value[0].fieldErrors={byteLayout:'invalid layout'};await settle()
-    const invalid=[...page.container.querySelectorAll('.cw-batch-cell')].find(cell=>cell.textContent==='invalid raw layout')
+    const invalid=[...page.container.querySelectorAll('.cw-batch-cell')].find(cell=>cell.textContent.trimEnd()==='invalid raw layout')
     assert.equal(invalid?.title,'error: invalid layout')
     assert.equal(point.managedConfiguration.byteLayout,undefined)
   }finally{page.close()}

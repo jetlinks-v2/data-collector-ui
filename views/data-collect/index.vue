@@ -15,8 +15,7 @@
             :loading="initializing || loading && !collectors.length"
             :drawer="compact"
             :controls="navigation?.startId"
-            :state-change-disabled="objectState.busy.value || batchBusy || saving || batchEditor.open.value || objectEditor?.saving || configurationEditor?.saving"
-            @change-state="changeNavigationState"
+            :change-state="navigationStateDisabled ? undefined : changeNavigationState"
             @select="select"
             @select-channel="value => select(undefined, value)"
             @collapse="folded = true"
@@ -305,6 +304,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useElementSize } from '@vueuse/core'
 import { PanelCollapseButton, ResponsiveSplitter, SelectOption } from '@jetlinks-web-core/components'
+import { useAuthStore } from '@jetlinks-web-core/store'
 import { useCollectionWorkspace } from './hook/useCollectionWorkspace'
 import { loadPointFavorites, pointFavoritesScope, savePointFavorites } from '../../utils/pointFavorites'
 import { usePointBatchEditor } from './hook/usePointBatchEditor'
@@ -372,10 +372,14 @@ const totalPoints = computed(() => {
     sum + (item.pointNumber ?? ((item.pointStateCount?.running || 0) + (item.pointStateCount?.stopped || 0))), 0)
 })
 const objectState=useObjectState(data)
+const auth = useAuthStore()
+const navigationStateDisabled = computed(() => !auth.hasPermission('data-collect:update') ||
+  objectState.busy.value || batchBusy.value || saving.value || batchEditor.open.value ||
+  objectEditor.value?.saving || configurationEditor.value?.saving)
 async function changeNavigationState(kind: 'collector' | 'channel', id: string, next: 'enabled' | 'disabled') {
   const items = kind === 'collector' ? collectors.value : channels.value
   const target = items.find(item => item.id === id)
-  if (objectState.busy.value || stateValue(target?.state) !== (next === 'enabled' ? 'disabled' : 'enabled')) return
+  if (navigationStateDisabled.value || stateValue(target?.state) !== (next === 'enabled' ? 'disabled' : 'enabled')) return
   try {
     await objectState.setState(kind, id, next)
     onlyMessage(t('DataCollect.index.400150-28'), 'success')

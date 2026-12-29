@@ -96,9 +96,11 @@ const waitingText = computed(() => t(cadence.value?.count ? 'collectorMonitoring
 const intervalFormat = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 3 }))
 function intervalText(millis: number) {
   if (!cadence.value || millis < 1) return milliseconds(millis)
-  return cadence.value.expectedMillis >= 1000
-    ? `${intervalFormat.value.format(millis / 1000)} s`
-    : `${number(millis)} ms`
+  const expected = cadence.value.expectedMillis
+  if (expected < 1000) return `${number(millis)} ms`
+  const [scale, unit] = expected >= 3600000 ? [3600000, 'h'] as const
+    : expected >= 60000 ? [60000, 'min'] as const : [1000, 's'] as const
+  return `${intervalFormat.value.format(millis / scale)} ${unit}`
 }
 const intervalHint = computed(() => {
   if (!cadence.value) return t('collectorMonitoring.averageArrivalHint', {

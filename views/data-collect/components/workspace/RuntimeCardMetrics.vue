@@ -20,35 +20,33 @@
       </div>
     </template>
     <div v-if="variant === 'navigation'" class="cw-nav-runtime" :class="tone" @keydown.esc.stop="open = false">
-      <div class="cw-nav-status" role="group" :aria-label="navigationLabel" @click="activate">
+      <div class="cw-nav-status" role="group" :tabindex="stateAction ? undefined : 0" :aria-label="navigationLabel" @click="activate">
         <a-skeleton-input v-if="!object.runtime && !stateAction" active size="small" class="cw-metric-skeleton cw-nav-skeleton" :aria-label="$t('collectorWorkspace.loading')" />
         <template v-else>
           <span class="cw-nav-state-group" @click.stop="open = false">
+            <span class="cw-nav-state-content">
+              <template v-if="indicators.length">
+                <span v-for="item in indicators.slice(0,2)" :key="item.id" class="cw-nav-attention" :class="item.tone" role="img" :aria-label="indicatorLabel(item)">
+                  <WorkspaceStatus v-if="item.id === 'state'" class="cw-nav-state" title="" :object="object" icon-only />
+                  <AIcon v-else :type="item.icon" aria-hidden="true" />
+                  <span v-if="item.count != null">{{ item.count }}</span>
+                </span>
+              </template>
+              <template v-else>
+                <WorkspaceStatus class="cw-nav-state" title="" :object="object" icon-only />
+                <span v-if="!navigationMetrics.length" class="cw-nav-state-text">{{ stateText }}</span>
+              </template>
+            </span>
             <j-permission-button
+              v-if="stateAction"
               type="text"
               size="small"
               hasPermission="data-collect:update"
-              :disabled="stateChangeDisabled || !stateAction"
-              :aria-label="stateAction ? [stateAction.label, object.name, object.id, stateText].join(' · ') : navigationLabel"
-              :title="stateAction?.label"
-              :pop-confirm="stateAction?.confirm"
-            >
-              <span class="cw-nav-state-content">
-                <template v-if="indicators.length">
-                  <span v-for="item in indicators.slice(0,2)" :key="item.id" class="cw-nav-attention" :class="item.tone" role="img" :aria-label="indicatorLabel(item)">
-                    <WorkspaceStatus v-if="item.id === 'state'" class="cw-nav-state" :object="object" icon-only />
-                    <AIcon v-else :type="item.icon" aria-hidden="true" />
-                    <span v-if="item.count != null">{{ item.count }}</span>
-                  </span>
-                </template>
-                <template v-else>
-                  <WorkspaceStatus class="cw-nav-state" :object="object" icon-only />
-                  <span v-if="!navigationMetrics.length" class="cw-nav-state-text">{{ stateText }}</span>
-                </template>
-              </span>
-            </j-permission-button>
+              :aria-label="[stateAction.label, object.name, object.id, stateText].join(' · ')"
+              :pop-confirm="stateAction.confirm"
+            />
           </span>
-          <span v-for="item in navigationMetrics" :key="item.key" class="cw-nav-metric" :title="`${$t(item.label)} · ${$t(item.hint)}`"><AIcon :type="item.icon" aria-hidden="true" /><b>{{ quantity(item).value }}</b><small v-if="quantity(item).unit">{{ quantity(item).unit }}</small></span>
+          <span v-for="item in navigationMetrics" :key="item.key" class="cw-nav-metric"><AIcon :type="item.icon" aria-hidden="true" /><b>{{ quantity(item).value }}</b><small v-if="quantity(item).unit">{{ quantity(item).unit }}</small></span>
         </template>
       </div>
     </div>
@@ -94,10 +92,9 @@ const props = defineProps<{
   kind: EntityKind
   variant?: 'summary' | 'navigation' | 'group' | 'status' | 'values'
   enterOnClick?: boolean
-  stateChangeDisabled?: boolean
   stateAction?: {
     label: string
-    confirm: { title: string; content: string; onConfirm: () => void }
+    confirm: { title: string; content: string; onConfirm: () => Promise<void> | undefined }
   }
 }>()
 const emit=defineEmits<{diagnosticVisibility:[visible:boolean]}>()

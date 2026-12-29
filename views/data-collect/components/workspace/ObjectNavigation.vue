@@ -52,7 +52,6 @@
             :kind="view === 'channel' ? 'channel' : 'collector'"
             variant="navigation"
             :state-action="stateAction(item)"
-            :state-change-disabled="stateChangeDisabled"
           />
         </div>
       </div>
@@ -72,8 +71,8 @@ import WorkspaceSearch from './WorkspaceSearch.vue'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import RuntimeCardMetrics from './RuntimeCardMetrics.vue'
 import WorkspaceSkeleton from './WorkspaceSkeleton.vue'
-const props = defineProps<{ stateChangeDisabled?: boolean; providers?: ProviderDescriptor[]; collectors: CollectorObject[]; channels: CollectorObject[]; selected?: string; selectedChannel?: string; total?: number; loading?: boolean; drawer?: boolean; controls?: string; spaces?: Array<{ id: string; name: string; collectorIds: string[] }> }>()
-const emit = defineEmits<{ changeState: [kind: 'collector' | 'channel', id: string, next: 'enabled' | 'disabled']; select: [value?: CollectorObject]; selectChannel: [value: CollectorObject]; collapse: [] }>()
+const props = defineProps<{ changeState?: (kind: 'channel' | 'collector', id: string, next: 'enabled' | 'disabled') => Promise<void>; providers?: ProviderDescriptor[]; collectors: CollectorObject[]; channels: CollectorObject[]; selected?: string; selectedChannel?: string; total?: number; loading?: boolean; drawer?: boolean; controls?: string; spaces?: Array<{ id: string; name: string; collectorIds: string[] }> }>()
+const emit = defineEmits<{ select: [value?: CollectorObject]; selectChannel: [value: CollectorObject]; collapse: [] }>()
 const { t } = useI18n(), view = ref<'collector' | 'space' | 'channel'>('collector'), collapsed = ref(new Set<string>())
 const searchLabel = computed(() => t(view.value === 'channel' ? 'collectorWorkspace.searchChannels' : 'collectorWorkspace.searchCollectors'))
 const conditions = shallowReactive<Record<typeof view.value, ConditionFilterTerm[]>>({ collector: [], channel: [], space: [] })
@@ -97,6 +96,7 @@ const channelCounts = computed(() => {
 })
 function itemCount(item: CollectorObject) { return view.value === 'channel' ? channelCounts.value.get(item.id) || 0 : item.pointNumber }
 function stateAction(item: CollectorObject) {
+  if (!props.changeState) return
   const state = stateValue(item.state)
   if (state !== 'enabled' && state !== 'disabled') return
   const kind = view.value === 'channel' ? 'channel' : 'collector'
@@ -109,7 +109,7 @@ function stateAction(item: CollectorObject) {
     confirm: {
       title: t('Channel.index.290640-14', [label]),
       content: content.join(' · '),
-      onConfirm: () => emit('changeState', kind, item.id, next),
+      onConfirm: () => props.changeState?.(kind, item.id, next),
     },
   }
 }

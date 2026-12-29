@@ -7,7 +7,6 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 import * as vue from 'vue'
 import { Subject } from 'rxjs'
 import * as workspace from '../types/workspace.ts'
-import * as list from '../utils/workspaceList.ts'
 
 const require = createRequire(import.meta.url)
 const source = readFileSync(new URL('../views/DataCollect/GatewayWorkbench/index.vue', import.meta.url), 'utf8')
@@ -23,9 +22,10 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
   const concurrency = new Subject()
   const result = value => ({ success: true, result: value })
   const api = {
-    listWorkspaceCollectors: () => result([{ id: 'a' }, { id: 'b' }]),
-    listWorkspaceChannels: () => result([]),
-    listWorkspacePoints: () => result(rows),
+    queryCollectorDevice: () => result({ data: [{ id: 'a' }, { id: 'b' }], total: 2 }),
+    queryPointStatistics: () => result({ point: { total: 55, abnormal: 1 } }),
+    queryPoint: query => query.pageSize === 12 ? result({ data: [{ id: 'off' }], total: 1 })
+      : result({ data: rows, total: rows.length }),
     observeCollectionWorkspace: query => {
       const stream = new Subject()
       streams.push({ query, stream })
@@ -47,11 +47,11 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
     '@jetlinks-web-core/utils/comm': { onlyMessage: key => messages.push(key) },
     '@jetlinks-web-core/components/CorePagination': {},
     '../../../api/data-collect/workspace': api,
-    '../../../api/data-collect/collector': {},
+    '../../../api/data-collect/collector': api,
     '../../../types/workspace': workspace,
-    '../../../utils/workspaceList': list,
+    '../../../utils/workspaceList': { pointAttentionMetrics: ['lastDataTime'] },
     '../../../utils/pointValue': {}, '../../../utils/workspaceObservation': {}, '../../../utils/runtimeMonitoring': {},
-    '../../../utils/pointFavorites': { pointFavoritesScope: id => id, loadPointFavorites: () => new Set() },
+    '../../../utils/pointFavorites': { pointFavoritesScope: id => id, loadPointFavorites: () => new Set(), savePointFavorites() {} },
     '../../data-collect/hook/usePointTrial': { usePointTrial: () => ({ reset() {}, readPoint: (...args) => { reads.push(args) } }) },
     './PointOverview.vue': {},
   }
@@ -81,6 +81,63 @@ test('边端概览订阅全部采集器，写入使用已核实的点位详情�
     await state.openWrite(rows[0])
     assert.equal(state.writeTarget.value, undefined)
     assert.deepEqual(messages, ['collectorWorkspace.loadFailed'])
+    assert.deepEqual(state.summary.value, { total: 55, abnormal: 1 })
+    assert.deepEqual(state.issues.value.map(row => row.id), ['off'])
+    const catalog = Array.from({ length: 55 }, (_, i) => ({ collectorId: 'a', id: String(i) }))
+    const queries = []
+    api.queryPoint = q => {
+      queries.push(q)
+      assert.equal(q.pageSize, 30)
+      assert.equal(q.paging, true)
+      const condition = q.terms.find(term => term.column === 'id')
+      const matched = condition ? catalog.filter(point => condition.value.includes(point.id) === (condition.termType === 'in')) : catalog
+      return result({ data: matched.slice(q.pageIndex * 30, (q.pageIndex + 1) * 30), total: matched.length })
+    }
+    const tick = () => new Promise(resolve => setImmediate(resolve))
+    state.filterPoints([], false)
+    await tick()
+    assert.equal(state.points.value.length, 30)
+    const first = streams.at(-1)
+    assert.equal(first.query.observation.pointIds.length, 30)
+    await Promise.all([state.loadNextPage(), state.loadNextPage()])
+    assert.equal(state.points.value.length, 55)
+    await state.loadNextPage()
+    assert.deepEqual(queries.map(q => q.pageIndex), [0, 1])
+    state.observeRange(26, 45)
+    assert.ok(first.stream.observed)
+    assert.equal(streams.at(-1).query.observation.pointIds.length, 25)
+    state.observeRange(30, 55)
+    assert.ok(!first.stream.observed)
+    state.toggleFavorite('54')
+    await tick()
+    assert.equal(state.points.value.length, 30)
+    assert.equal(state.points.value[0].id, '54')
+    await state.loadNextPage()
+    assert.equal(new Set(state.points.value.map(row => row.id)).size, 55)
+    const search = [{ column: 'name', termType: 'like', value: '%pump%' }]
+    state.filterPoints(search, true)
+    await tick()
+    assert.deepEqual(queries.at(-1).terms[0].terms, search)
+    assert.deepEqual(state.points.value.map(p => p.id), ['54'])
+    assert.equal(state.summary.value.total, 55)
+    const queryPage = api.queryPoint
+    api.queryPoint = () => ({ success: false, message: 'page error' })
+    state.filterPoints([], false)
+    await tick()
+    assert.ok(state.pageError.value)
+    assert.equal(messages.at(-1), 'page error')
+    api.queryPoint = queryPage
+    await state.loadNextPage()
+    assert.equal(state.pageError.value, false)
+    assert.equal(state.points.value.length, 30)
+    let finish
+    api.queryPoint = () => new Promise(resolve => { finish = resolve })
+    state.filterPoints([], false)
+    api.queryPoint = () => result({data: [], total: 0})
+    state.filterPoints(search, true)
+    finish(result({data: [rows[0]], total: 1}))
+    await tick()
+    assert.deepEqual(state.points.value, [])
     let resolve, signal
     api.loadWorkspacePoint = (_, __, cancel) => new Promise(done => { resolve = done; signal = cancel })
     const pending = state.openWrite(rows[0])

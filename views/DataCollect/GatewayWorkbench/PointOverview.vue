@@ -1,17 +1,17 @@
 <template>
   <section class="point-overview">
-    <a-spin :spinning="loading">
+    <a-spin :spinning="loading || (loadingMore && !points.length)">
       <section class="summary">
         <article class="surface total">
           <div class="metric">
             <span>{{ t('collectorGatewayWorkbench.totalPointsLabel') }}</span>
-            <strong>{{ points.length }}</strong>
+            <strong>{{ summary?.total ?? '—' }}</strong>
           </div>
           <div class="counts">
-            <div><span><i class="dot" />{{ t('collectorGatewayWorkbench.normalPoints') }}</span><b>{{ healthyCount }}</b></div>
-            <a-button type="text" :disabled="!issues.length" @click="openPoints('attention')">
-              <span><i class="dot" :class="{ stale: issues.length }" />{{ t('collectorGatewayWorkbench.attentionPoints') }}</span>
-              <b>{{ issues.length }}</b>
+            <div><span><i class="dot" />{{ t('collectorGatewayWorkbench.normalPoints') }}</span><b>{{ summary ? summary.total - summary.abnormal : '—' }}</b></div>
+            <a-button type="text" :disabled="!summary?.abnormal" @click="openPoints('attention')">
+              <span><i class="dot" :class="{ stale: summary?.abnormal }" />{{ t('collectorGatewayWorkbench.attentionPoints') }}</span>
+              <b>{{ summary?.abnormal ?? '—' }}</b>
             </a-button>
           </div>
         </article>
@@ -51,11 +51,12 @@
           </div>
           <div ref="pointArea" class="point-area" :style="{ '--columns': columns }">
             <VirtualScroll v-if="pointRows.length" ref="pointScroll" class="point-scroll"
-              :data="pointRows" :item-height="rowHeight">
+              :data="pointRows" :item-height="rowHeight"
+              @range-change="updateRange" @scroll.passive="onScroll">
               <template #renderItem="{ points: row }">
                 <div class="point-grid">
                   <article v-for="point in row" :key="point.id" class="surface point-card"
-                    :class="{ stale: needsAttention(point) }" @click="openPoint(point)">
+                    :class="{ stale: !!issueLabel(point) }" @click="openPoint(point)">
                     <div class="card-title">
                       <a-button type="text" class="point-link" :title="point.name">
                         {{ point.name }}
@@ -68,14 +69,14 @@
                       </a-button>
                     </div>
                     <div class="owner">
-                      <span v-if="needsAttention(point)" class="warning">{{ issueLabel(point) }}</span>
+                      <span v-if="!!issueLabel(point)" class="warning">{{ issueLabel(point) }}</span>
                       <span class="ellipsis" :title="owner(point)">{{ owner(point) }}</span>
                     </div>
                     <div class="sample">
-                      <PointValueDisplay :point="point" :unit="point.unit" empty-text="—" preview-bytes="inline" />
+                      <PointValueDisplay :point="point" :unit="point.unit || point.metadata?.dataType?.unit" empty-text="—" preview-bytes="inline" />
                     </div>
                     <div class="meta">
-                      <i class="dot" :class="{ pending: !point.runtime, stale: needsAttention(point) }" />
+                      <i class="dot" :class="{ pending: !point.runtime, stale: !!issueLabel(point) }" />
                       <time :title="sampleTime(point, true)">{{ sampleTime(point) }}</time>
                       <span>{{ period(point) }}</span>
                     </div>
@@ -87,27 +88,29 @@
                 </div>
               </template>
             </VirtualScroll>
-            <a-empty v-else-if="!loading" :description="t('collectorGatewayWorkbench.emptyPoint')" />
+            <a-button v-if="pageError" class="page-retry" @click="emit('more')">{{ t('PointTable.scroll.retry') }}</a-button>
+            <a-spin v-else-if="loadingMore && points.length" class="page-loading" size="small" />
+            <a-empty v-else-if="!loading && !loadingMore && !points.length" :description="t('collectorGatewayWorkbench.emptyPoint')" />
           </div>
         </section>
 
         <aside v-if="issues.length" class="surface issues">
           <header class="issue-head">
             <h3>{{ t('collectorGatewayWorkbench.issues') }}</h3>
-            <span class="badge">{{ issues.length }}</span>
+            <span class="badge">{{ summary?.abnormal ?? '—' }}</span>
             <a-button type="link" @click="openPoints('attention')">
               {{ t('collectorGatewayWorkbench.viewAll') }}<RightOutlined />
             </a-button>
           </header>
           <div class="incidents">
-            <a-button v-for="point in issues.slice(0, 12)" :key="point.id" type="text" class="incident"
-              :title="point.runtime?.currentFailure?.reason || point.name" @click="openPoint(point)">
+            <a-button v-for="point in issues" :key="point.id" type="text" class="incident"
+              :title="point.name" @click="openPoint(point)">
               <span class="incident-icon"><WarningOutlined /></span>
               <span class="identity">
                 <b class="ellipsis">{{ point.name }}</b>
                 <small class="ellipsis" :title="owner(point)">{{ owner(point) }}</small>
               </span>
-              <span class="warning">{{ issueAge(point) }}</span>
+              <span class="warning">{{ directoryState(point) }}</span>
               <RightOutlined />
             </a-button>
           </div>
@@ -126,11 +129,10 @@ import {
   DownloadOutlined, ExportOutlined, FilterOutlined, InfoCircleOutlined, WarningOutlined,
   RightOutlined, StarFilled, StarOutlined,
 } from '@ant-design/icons-vue'
-import ConditionFilter, { type ConditionFilterField, type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
+import ConditionFilter, { buildQueryFilter, type ConditionFilterField, type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
 import { useMenuStore } from '@jetlinks-web-core/store/menu'
 import { onlyMessage } from '@jetlinks-web-core/utils/comm'
-import { pointAddress, stateValue, type CollectorObject, type PointRow } from '../../../types/workspace'
-import { pointNeedsAttention as needsAttention, workspaceSearch } from '../../../utils/workspaceList'
+import { objectStateText, objectTone, pointAddress, stateValue, type CollectorObject, type PointRow } from '../../../types/workspace'
 import PointValueDisplay from '../../data-collect/components/workspace/PointValueDisplay.vue'
 import PointIo from '../../data-collect/components/workspace/PointIo.vue'
 import type { usePointTrial } from '../../data-collect/hook/usePointTrial'
@@ -139,21 +141,27 @@ const props = defineProps<{
   points: PointRow[]
   pointTrial: ReturnType<typeof usePointTrial>
   collectors: CollectorObject[]
-  channels: CollectorObject[]
+  summary?: { total: number; abnormal: number }
+  issues: PointRow[]
+  pageError: boolean
+  loadingMore: boolean
   favorites: Set<string>
   loading: boolean
   concurrencyHistory: Array<number | undefined>
   rateStats: { received?: number; filtered?: number; output?: number }
   pendingWrite: string
 }>()
-defineEmits<{
+const emit = defineEmits<{
+  filter: [terms: ConditionFilterTerm[], favorite: boolean]
+  more: []
+  range: [start: number, end: number]
   'toggle-favorite': [id: string]
   read: [point: PointRow]
   write: [point: PointRow]
   history: [point: PointRow]
 }>()
 
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const menu = useMenuStore()
 const rates = [
   { key: 'received', label: 'collectorGatewayWorkbench.receivedRate', icon: DownloadOutlined },
@@ -169,19 +177,24 @@ const searchTerms = ref<ConditionFilterTerm[]>([])
 const searchFields = computed<ConditionFilterField[]>(() => [
   { dataIndex: 'name', title: t('collectorGatewayWorkbench.points'), search: { type: 'string', termTypeOptions: ['like', 'eq'] } },
   { dataIndex: 'pointKey', title: t('collectorWorkspace.identifier'), search: { type: 'string', termTypeOptions: ['like', 'eq'] } },
-  { dataIndex: 'address', title: t('collectorGatewayWorkbench.collectorAddress'), search: { type: 'string', termTypeOptions: ['like'] } },
+  { dataIndex: 'collectorName', title: t('collectorGatewayWorkbench.collectorAddress'), search: {
+    type: 'string', termTypeOptions: ['like'],
+    handleTerms: term => ({
+      type: term.type,
+      terms: ['collectorName', 'channelName', 'pointKey'].map(column => ({ ...term, column, type: 'or' })),
+    }),
+  } },
 ])
 const scope = ref<'all' | 'favorite'>('all')
 const byCollector = computed(() => new Map(props.collectors.map(item => [item.id, item])))
-const byChannel = computed(() => new Map(props.channels.map(item => [item.id, item.name])))
-const favoriteCount = computed(() => props.points.filter(point => props.favorites.has(point.id)).length)
+const favoriteCount = computed(() => props.favorites.size)
 const scopeOptions = computed(() => [
   { label: t('collectorGatewayWorkbench.allPoints'), value: 'all' },
   { label: t('collectorGatewayWorkbench.onlyFavorites') + ' ' + favoriteCount.value, value: 'favorite', disabled: !favoriteCount.value },
 ])
 
 function collectorName(point: PointRow) {
-  return byCollector.value.get(point.collectorId || '')?.name || byChannel.value.get(point.channelId || '') || '—'
+  return byCollector.value.get(point.collectorId || '')?.name || point.channelName || '—'
 }
 function owner(point: PointRow) {
   return collectorName(point) + ' · ' + pointAddress(point)
@@ -189,22 +202,30 @@ function owner(point: PointRow) {
 function parentEnabled(point: PointRow) {
   return stateValue(byCollector.value.get(point.collectorId || '')?.state) === 'enabled'
 }
-function issueLabel(point: PointRow) {
-  if (['disabled', 'paused', 'stopped'].includes(stateValue(point.state))) return t('collectorGatewayWorkbench.disabled')
-  if (point.runtime?.currentFailure || point.runtime?.available === false) return t('collectorGatewayWorkbench.attentionPoints')
-  if (point.latest && point.monitoring?.cadence?.count !== 0) return t('collectorGatewayWorkbench.attentionPoints')
-  return t('collectorGatewayWorkbench.waiting')
+function directoryState(point: PointRow) {
+  if (stateValue(point.state) === 'disabled') return t('collectorGatewayWorkbench.disabled')
+  const state = stateValue(point.runningState)
+  const key = 'collectorRuntime.states.' + state
+  return te(key) ? t(key) : t('collectorRuntime.states.unknown')
 }
-function issueAge(point: PointRow) {
-  const timestamp = point.latest?.timestamp
-  const now = byCollector.value.get(point.collectorId || '')?.monitoring?.timestamp
+
+function issueLabel(point: PointRow) {
+  if (stateValue(point.state) === 'disabled') return t('collectorGatewayWorkbench.disabled')
+  if (!point.runtime) return ''
+  if (!point.runtime.available) return t('collectorWorkspace.unavailable')
+  if (objectTone(point) !== 'ok') {
+    return objectStateText(point, state => {
+      const key = 'collectorRuntime.states.' + state
+      return te(key) ? t(key) : t('collectorRuntime.states.unknown')
+    })
+  }
   const cadence = point.monitoring?.cadence
-  if (cadence?.count === 0) return t('collectorGatewayWorkbench.waiting')
-  if (!timestamp || !now) return issueLabel(point)
-  const age = cadence?.ageNanos == null ? now - timestamp : cadence.ageNanos / 1_000_000
-  const seconds = Math.max(0, Math.floor(age / 1000))
-  if (seconds < 60) return seconds + ' s'
-  return seconds < 3600 ? Math.floor(seconds / 60) + ' min' : Math.floor(seconds / 3600) + ' h'
+  if (cadence?.count && cadence.ageNanos != null && Math.floor(cadence.ageNanos / 2e6) > cadence.expectedMillis) {
+    return t('collectorGatewayWorkbench.delayed')
+  }
+  if (point.latest || point.monitoring?.nodes?.some(node => node.metrics?.values.lastDataTime?.available &&
+    node.metrics.values.lastDataTime.value != null)) return ''
+  return t('collectorGatewayWorkbench.waiting')
 }
 function sampleTime(point: PointRow, full = false) {
   if (!point.latest?.timestamp) return '—'
@@ -212,7 +233,7 @@ function sampleTime(point: PointRow, full = false) {
   return full ? time.toLocaleString() : time.toLocaleTimeString()
 }
 function period(point: PointRow) {
-  return point.interval ? t('collectorGatewayWorkbench.everySeconds', { count: point.interval / 1000 }) : t('collectorGatewayWorkbench.realtime')
+  return point.interval && point.interval > 0 ? t('collectorGatewayWorkbench.everySeconds', { count: point.interval / 1000 }) : t('collectorGatewayWorkbench.realtime')
 }
 function openPoints(pointFilter: 'all' | 'attention') {
   return menu.jumpPage('data-collect', { query: { pointFilter } })
@@ -224,22 +245,6 @@ function openPoint(point: PointRow) {
   })
 }
 
-const healthyCount = computed(() => props.points.filter(point => point.runtime && !needsAttention(point)).length)
-const issues = computed(() => props.points.filter(needsAttention))
-const matchPoint = computed(() => workspaceSearch(searchTerms.value))
-const filteredPoints = computed(() => {
-  const pinned: PointRow[] = []
-  const healthy: PointRow[] = []
-  const stale: PointRow[] = []
-  for (const point of props.points) {
-    if (matchPoint.value && !matchPoint.value(point, [owner(point), byChannel.value.get(point.channelId || '')].join(' '))) continue
-    if (props.favorites.has(point.id)) pinned.push(point)
-    else if (scope.value === 'all') (needsAttention(point) ? stale : healthy).push(point)
-  }
-  return pinned.concat(healthy, stale)
-})
-
-// 搜索、关注和异常统计使用完整目录，滚动时只渲染可视区域附近的行。
 const pointArea = ref<HTMLElement>()
 const pointScroll = ref<{ getScrollTop: () => number; scrollTo: (top: number) => void }>()
 const { width, height } = useElementSize(pointArea)
@@ -251,11 +256,27 @@ const rowHeight = computed(() => {
   const rows = Math.max(1, Math.floor(height.value / minRowHeight))
   return Math.max(minRowHeight, Math.min(maxRowHeight, Math.ceil(height.value / rows)))
 })
-const pointRows = computed(() => chunk(filteredPoints.value, columns.value).map(points => ({
+const pointRows = computed(() => chunk(props.points, columns.value).map(points => ({
   id: points[0].id, points,
 })))
+function updateRange({ start, end }: { start: number; end: number }) {
+  emit('range', start * columns.value, end * columns.value)
+}
+function onScroll(event: Event) {
+  const el = event.target as HTMLElement
+  if (!props.loadingMore && !props.pageError && el.scrollHeight - el.scrollTop - el.clientHeight < rowHeight.value / 2) emit('more')
+}
+// 首屏或放大后的视口可能覆盖整页，此时没有滚动事件。
+watch([height, rowHeight, () => pointRows.value.length, () => props.loadingMore], () => {
+  if (props.points.length && !props.loadingMore && !props.pageError && height.value >= pointRows.value.length * rowHeight.value) {
+    emit('more')
+  }
+}, { flush: 'post' })
 watch(favoriteCount, count => { if (!count) scope.value = 'all' })
-watch([searchTerms, scope], () => pointScroll.value?.scrollTo(0), { flush: 'post' })
+watch([searchTerms, scope], () => {
+  pointScroll.value?.scrollTo(0)
+  emit('filter', buildQueryFilter(searchTerms.value, searchFields.value).terms, scope.value === 'favorite')
+}, { deep: true })
 
 // 窗口或异常栏改变列数时，让原首行的第一个点位仍在视野内。
 watch([columns, rowHeight], ([count, size], [oldCount, oldSize]) => {
@@ -351,7 +372,7 @@ watch([columns, rowHeight], ([count, size], [oldCount, oldSize]) => {
   flex: 1 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(calc(180px + var(--gap)), 1fr);
+  grid-template-rows: auto minmax(calc(360px + 2 * var(--gap)), 1fr);
   gap: var(--gap);
   margin-top: clamp(18px, 2.4vh, 28px);
   .live { display: contents; }
@@ -378,7 +399,13 @@ watch([columns, rowHeight], ([count, size], [oldCount, oldSize]) => {
   position: absolute;
   inset: 0;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
+}
+.page-retry, .page-loading {
+  position: absolute;
+  bottom: 6px;
+  z-index: 1;
 }
 .point-grid {
   display: grid;

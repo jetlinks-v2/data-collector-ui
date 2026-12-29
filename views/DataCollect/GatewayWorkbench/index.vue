@@ -1,10 +1,16 @@
 <template>
-  <section class="collector-gateway-workbench">
+  <FullPage flex :padding="0" class="collector-gateway-workbench">
     <PointOverview
-      :points="allPoints"
+      :points="points"
+      :summary="summary"
+      :issues="issues"
+      :loading-more="loadingMore"
+      :page-error="pageError"
+      @filter="filterPoints"
+      @range="observeRange"
+      @more="loadNextPage"
       :point-trial="pointTrial"
       :collectors="collectors"
-      :channels="channels"
       :favorites="favorites"
       :loading="loading"
       :concurrency-history="concurrencyHistory"
@@ -28,7 +34,7 @@
         :total="historyTotal" :show-size-changer="false" :disabled="historyLoading" @change="loadHistoryPage" />
     </a-modal>
     <WritePoint v-if="writeTarget" :key="writeTarget.id" :data="writeTarget" @close="closeWrite" @save="writeCompleted" />
-  </section>
+  </FullPage>
 </template>
 
 <script setup lang="ts">
@@ -40,8 +46,9 @@ import dayjs from 'dayjs'
 import { useI18n } from 'vue-i18n'
 import CorePagination from '@jetlinks-web-core/components/CorePagination'
 import { onlyMessage } from '@jetlinks-web-core/utils/comm'
-import { listWorkspaceChannels, listWorkspaceCollectors, listWorkspacePoints, loadWorkspacePoint, observeCollectionWorkspace } from '../../../api/data-collect/workspace'
-import { queryPointHistory } from '../../../api/data-collect/collector'
+import type { ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
+import { loadWorkspacePoint, observeCollectionWorkspace } from '../../../api/data-collect/workspace'
+import { queryPoint, queryCollectorDevice, queryPointStatistics, queryPointHistory } from '../../../api/data-collect/collector'
 import { accessValues, type CollectorObject, type CollectorMonitoringSnapshot, type CollectorObservation, type PointRow, type RuntimeSnapshot } from '../../../types/workspace'
 import { formatPointValue } from '../../../utils/pointValue'
 import { pointAttentionMetrics } from '../../../utils/workspaceList'
@@ -58,14 +65,18 @@ const loading = ref(false)
 let active = true
 let revision = 0
 const collectors = ref<CollectorObject[]>([])
-const channels = ref<CollectorObject[]>([])
-const allPoints = ref<PointRow[]>([])
-const pointsById = computed(() => new Map(allPoints.value.map(point => [point.id, point])))
+const pageSize = 30
+const points = ref<PointRow[]>([])
+const summary = ref<{ total: number; abnormal: number }>()
+const issues = ref<PointRow[]>([])
+const loadingMore = ref(false)
+const pageError = ref(false)
+const pointsById = computed(() => new Map(points.value.map(point => [point.id, point])))
 const pointTrial = usePointTrial(samples => applyObservedValues(pointsById.value, samples))
 const concurrencyHistory = ref<Array<number | undefined>>([])
 let concurrencyObservation: Subscription | undefined
 const favorites = ref<Set<string>>(new Set())
-let observation: { unsubscribe: () => void } | undefined
+const observations = new Map<number, Subscription[]>()
 let monitoringObservation: { unsubscribe: () => void } | undefined
 let monitoringPrevious: { timestamp: number; snapshots: RuntimeSnapshot[] } | undefined
 let favoriteScope = ''
@@ -114,12 +125,28 @@ function applyObservation(rows: PointRow[], index: Map<string, PointRow>, frame:
 
 function stopPointObservations() {
   pointTrial.reset()
-  observation?.unsubscribe()
-  observation = undefined
+  for (const group of observations.values()) group.forEach(item => item.unsubscribe())
+  observations.clear()
 }
 
-function startPointObservations(target: PointRow[]) {
-  stopPointObservations()
+// 按虚拟行覆盖的页复用订阅，同页内滚动无需重订。移出窗口的页只保留卡片数据。
+function observeRange(start: number, end: number) {
+  if (!active) return
+  const first = Math.floor(start / pageSize)
+  const last = Math.ceil(Math.min(end, points.value.length) / pageSize)
+  for (const [page, group] of observations) {
+    if (page >= first && page < last) continue
+    group.forEach(item => item.unsubscribe())
+    observations.delete(page)
+  }
+  for (let page = first; page < last; page++) {
+    if (observations.has(page)) continue
+    const rows = points.value.slice(page * pageSize, (page + 1) * pageSize)
+    observations.set(page, observePage(rows))
+  }
+}
+
+function observePage(target: PointRow[]) {
   const groups = new Map<string, PointRow[]>()
   for (const point of target) {
     if (!point.collectorId || point.id.startsWith('_new:')) continue
@@ -127,8 +154,7 @@ function startPointObservations(target: PointRow[]) {
     group.push(point)
     groups.set(point.collectorId, group)
   }
-  // 每批最多 200 个点位。所有批次共用平台 WebSocket，避免长期占用历史和页面加载所需的 HTTP 连接。
-  const subscriptions = [...groups].flatMap(([collectorId, group]) => chunk(group, 200).map(rows => {
+  return [...groups].map(([collectorId, rows]) => {
     const index = new Map(rows.map(point => [point.id, point]))
     return observeCollectionWorkspace({
       monitoring: [],
@@ -146,8 +172,7 @@ function startPointObservations(target: PointRow[]) {
         onlyMessage($t('collectorGatewayWorkbench.loadFailed'), 'error')
       },
     })
-  }))
-  if (subscriptions.length) observation = { unsubscribe: () => subscriptions.forEach(item => item.unsubscribe()) }
+  })
 }
 
 function stopMonitoring() {
@@ -208,35 +233,122 @@ function toggleFavorite(id: string) {
   else next.add(id)
   favorites.value = next
   if (favoriteScope) savePointFavorites(favoriteScope, next)
+  // 取消最后一个关注时，由分段控件切回全部后统一重查。
+  if (next.size || !onlyFavorites) resetPages()
+}
+
+let searchTerms: ConditionFilterTerm[] = []
+let onlyFavorites = false
+let pageRevision = 0
+let cursor: { pinned: boolean; page: number; done: boolean; remaining: PointRow[] }
+const sorts = [{ name: 'name', order: 'asc' }, { name: 'id', order: 'asc' }]
+
+function filterPoints(terms: ConditionFilterTerm[], favorite: boolean) {
+  searchTerms = terms
+  onlyFavorites = favorite
+  if (active) resetPages()
+}
+
+function resetPages() {
+  pageRevision++
+  stopPointObservations()
+  points.value = []
+  cursor = { pinned: favorites.value.size > 0, page: 0, done: onlyFavorites && !favorites.value.size, remaining: [] }
+  loadingMore.value = false
+  pageError.value = false
+  void loadNextPage()
+}
+
+// 两组查询互斥。关注尾页不足 30 条时用普通点位补齐，保留同一次响应的余量。
+async function loadNextPage() {
+  if (!active || loadingMore.value || !cursor || (cursor.done && !cursor.remaining.length)) return
+  const requestRevision = pageRevision
+  const ids = [...favorites.value]
+  let { pinned, page, done, remaining } = cursor
+  loadingMore.value = true
+  pageError.value = false
+  try {
+    while (remaining.length < pageSize && !done) {
+      const terms: ConditionFilterTerm[] = searchTerms.length ? [{ terms: searchTerms }] : []
+      if (ids.length) terms.push({ column: 'id', termType: pinned ? 'in' : 'nin', value: ids, type: 'and' })
+      const response = await queryPoint({ paging: true, pageIndex: page, pageSize, sorts, terms })
+      if (requestRevision !== pageRevision) return
+      if (!response.success) throw new Error(response.message || $t('collectorGatewayWorkbench.loadFailed'))
+      const { data, total } = response.result
+      remaining = remaining.concat(data)
+      page++
+      if (data.length < pageSize || page * pageSize >= total) {
+        if (pinned && !onlyFavorites) {
+          pinned = false
+          page = 0
+        } else done = true
+      }
+    }
+    cursor = { pinned, page, done, remaining: remaining.slice(pageSize) }
+    points.value.push(...remaining.slice(0, pageSize))
+    if (points.value.length && !observations.size) observeRange(0, pageSize)
+  } catch (error) {
+    if (requestRevision === pageRevision) {
+      pageError.value = true
+      onlyMessage(error instanceof Error ? error.message : $t('collectorGatewayWorkbench.loadFailed'), 'error')
+    }
+  } finally {
+    if (requestRevision === pageRevision) loadingMore.value = false
+  }
+}
+
+// 统计和异常列表共用后端 count/statistics 的条件，不受卡片分页、搜索和关注范围影响。
+async function loadSummary(current: number) {
+  const response = await queryPointStatistics({})
+  if (current !== revision) return
+  if (!response.success) throw new Error(response.message || $t('collectorGatewayWorkbench.loadFailed'))
+  summary.value = response.result.point
+  if (!summary.value?.abnormal) return
+  const result = await queryPoint({
+    paging: true, pageIndex: 0, pageSize: 12, sorts,
+    terms: [{ terms: [
+      { column: 'runningState', termType: 'not', value: 'running' },
+      { column: 'state', termType: 'not', value: 'enabled', type: 'or' },
+    ] }],
+  })
+  if (current !== revision) return
+  if (!result.success) throw new Error(result.message || $t('collectorGatewayWorkbench.loadFailed'))
+  issues.value = result.result.data
+}
+
+async function loadCollectors(current: number) {
+  const rows: CollectorObject[] = []
+  for (let pageIndex = 0; ; pageIndex++) {
+    const response = await queryCollectorDevice({
+      paging: true, pageIndex, pageSize: 100, includes: ['id', 'name', 'state'], sorts: [{ name: 'id', order: 'asc' }],
+    })
+    if (current !== revision) return
+    if (!response.success) throw new Error(response.message || $t('collectorGatewayWorkbench.loadFailed'))
+    rows.push(...response.result.data)
+    if (response.result.data.length < 100 || rows.length >= response.result.total) break
+  }
+  collectors.value = rows
+  startMonitoring()
 }
 
 async function reload() {
   if (!active) return
-  const currentRevision = ++revision
-  loading.value = true
-  stopPointObservations()
+  const current = ++revision
   stopMonitoring()
+  collectors.value = []
+  summary.value = undefined
+  issues.value = []
+  favoriteScope = pointFavoritesScope('edge-runtime')
+  favorites.value = loadPointFavorites(favoriteScope)
+  if (!favorites.value.size) onlyFavorites = false
+  resetPages()
+  loading.value = true
   try {
-    const [collectorResponse, channelResponse, pointResponse] = await Promise.all([
-      listWorkspaceCollectors({ paging: false }),
-      listWorkspaceChannels({ paging: false }),
-      listWorkspacePoints({ paging: false }),
-    ])
-    if (revision !== currentRevision) return
-    if (!collectorResponse.success || !channelResponse.success || !pointResponse.success) {
-      throw new Error($t('collectorGatewayWorkbench.loadFailed'))
-    }
-    collectors.value = collectorResponse.result || []
-    channels.value = channelResponse.result || []
-    allPoints.value = pointResponse.result || []
-    favoriteScope = pointFavoritesScope('edge-runtime')
-    favorites.value = loadPointFavorites(favoriteScope)
-    startPointObservations(allPoints.value)
-    startMonitoring()
+    await Promise.all([loadCollectors(current), loadSummary(current)])
   } catch (error) {
-    if (revision === currentRevision) onlyMessage(error instanceof Error ? error.message : $t('collectorGatewayWorkbench.loadFailed'), 'error')
+    if (current === revision) onlyMessage(error instanceof Error ? error.message : $t('collectorGatewayWorkbench.loadFailed'), 'error')
   } finally {
-    if (revision === currentRevision) loading.value = false
+    if (current === revision) loading.value = false
   }
 }
 async function readPointValue(point: PointRow) {
@@ -339,6 +451,7 @@ void reload()
 function suspend() {
   active = false
   revision++
+  pageRevision++
   closeHistory()
   closeWrite()
   stopPointObservations()
@@ -359,5 +472,5 @@ onActivated(() => {
 .history-reason { font-size: 12px; color: var(--text-color-secondary); }
 .history-reason.outlier { color: var(--jet-theme-warning); }
 .history-pagination { margin-top: 16px; }
-.collector-gateway-workbench { display: flex; flex: 1 0 auto; flex-direction: column; min-width: 0; color: var(--text-color, #172640); font-variant-numeric: tabular-nums; }
+.collector-gateway-workbench { min-width: 0; color: var(--text-color, #172640); font-variant-numeric: tabular-nums; }
 </style>
