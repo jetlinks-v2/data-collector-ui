@@ -144,22 +144,29 @@ export function useWorkspaceData() {
   }
   let previousObservation:CollectorObservation|undefined
   let visibleIds:string[] = []
-  let firstRange = true, pointOwnerId: string | undefined, configurationRequest:AbortController|undefined
+  let firstRange = true, pointOwnerId: string | undefined
+  let configurationRequest: { id: string; controller: AbortController; done: Promise<void> } | undefined
   function cancelPointDetails() {
-    configurationRequest?.abort();configurationRequest=undefined
+    configurationRequest?.controller.abort();configurationRequest=undefined
     pointDetails.value=undefined;selectedLoading.value=false;selectedError.value=''
   }
-  async function loadPointDetails(refresh = false) {
+  function loadPointDetails(refresh = false) {
     const id=selectedPointId.value,current=pointOwner(id)
-    if (pointDetails.value?.id === id && !refresh) return
-    if (refresh) configurationRequest?.abort()
+    if (!refresh && configurationRequest && configurationRequest.id === id) return configurationRequest.done
+    if (!refresh && pointDetails.value?.id === id && !selectedError.value) return
+    if (refresh) configurationRequest?.controller.abort()
     else cancelPointDetails()
     if(!id || !current || id.startsWith('_new:'))return
-    const request=new AbortController()
-    configurationRequest=request;selectedLoading.value=true;selectedError.value=''
+    const controller = new AbortController()
+    selectedLoading.value=true;selectedError.value=''
+    const done = fetchPointDetails(current.id, id, controller)
+    configurationRequest = { id, controller, done }
+    return done
+  }
+  async function fetchPointDetails(collectorId: string, id: string, request: AbortController) {
     try {
-      const response=await loadWorkspacePoint(current.id,id,request.signal)
-      if(request.signal.aborted || pointOwner(id)?.id !== current.id || selectedPointId.value !== id)return
+      const response=await loadWorkspacePoint(collectorId,id,request.signal)
+      if(request.signal.aborted || pointOwner(id)?.id !== collectorId || selectedPointId.value !== id)return
       if(!response.success || !response.result?.[0])throw new Error(t('collectorWorkspace.loadFailed'))
       const detail = response.result[0]
       const row = pointsById.value.get(id)
@@ -170,9 +177,9 @@ export function useWorkspaceData() {
         subscribe()
       }
     } catch(cause) {
-      if(!request.signal.aborted && pointOwner(id)?.id === current.id)selectedError.value=describe(cause)
+      if(!request.signal.aborted && pointOwner(id)?.id === collectorId)selectedError.value=describe(cause)
     } finally {
-      if(configurationRequest === request){configurationRequest=undefined;selectedLoading.value=false}
+      if(configurationRequest?.controller === request){configurationRequest=undefined;selectedLoading.value=false}
     }
   }
   function describe(cause: unknown) {
@@ -521,6 +528,10 @@ export function useWorkspaceData() {
     unsavedPoints.value=unsavedPoints.value.filter(point=>point.id !== oldId)
     visibleIds=visibleIds.map(id=>id === oldId ? value.id : id)
     setOrder(pointOrder,pointOrder.value.map(id=>id === oldId ? value.id : id))
+    // 新建提交体没有转换后的输出定义。目录刷新和立即打开的历史共用这次详情查询。
+    if (oldId.startsWith('_new:') && selectedPointId.value === value.id && value.managedConfiguration?.signal?.outputs?.length) {
+      return loadPointDetails(true)
+    }
     if (!sourceChanged) return
     // 地址由协议插件解析。修改数据源后只取当前点位的目录信息，保留可视点位的观测订阅。
     const revision = pointGeneration

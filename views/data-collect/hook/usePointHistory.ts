@@ -123,6 +123,11 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
     open.value = true; detailsLoading.value = true; data.historyPointId.value = value.id
     const request = new AbortController(), current = revision; detailRequest = request
     try {
+      if (data.selectedPointId.value === value.id && (data.selectedLoading.value || data.selectedError.value)) {
+        await data.loadPointDetails()
+        if (current !== revision || request.signal.aborted) return
+        if (data.selectedPointId.value === value.id && data.selectedError.value) throw new Error(data.selectedError.value)
+      }
       const existing = data.selectedPoint.value
       if (existing?.id === value.id) details.value = existing
       else {

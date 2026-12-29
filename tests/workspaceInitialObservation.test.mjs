@@ -481,6 +481,34 @@ test('directory refresh cannot invalidate editing details or let a late response
   } finally {value.close()}
 })
 
+test('a newly saved signal shares one converted detail request with selection and the refreshed directory',async()=>{
+  const value = await reconnectingWorkspace(), {data,api} = value
+  try {
+    const request = deferred(), calls = []
+    const draft = {id:'_new:signal',collectorId:'collector',configuration:{},managedConfiguration:{signal:{outputs:['rms']}}}
+    const saved = {...draft,id:'signal'}
+    const output = {type:'object',properties:[{id:'rms',valueType:{type:'double'}}]}
+    api.loadWorkspacePoint = (owner,id,signal) => { calls.push({owner,id,signal});return request.promise }
+    api.listWorkspacePoints = async () => ({success:true,result:[{id:saved.id,collectorId:'collector',inputType:'signal'}]})
+    data.addPointDraft(draft)
+    await vue.nextTick()
+    const saving = data.applyPoint(draft.id,saved)
+    await vue.nextTick()
+    assert.equal(data.selectedLoading.value,true)
+    const opening = data.loadPointDetails()
+    assert.equal(calls.length,1)
+    assert.equal(calls[0].id,saved.id)
+    assert.equal(calls[0].signal.aborted,false)
+    request.resolve({success:true,result:[{...saved,metadata:{dataType:{type:'signal'}},dataType:output}]})
+    await Promise.all([opening,saving])
+    await data.loadPoints()
+    assert.equal(calls.length,1)
+    assert.deepEqual(data.selectedPoint.value.dataType,output)
+    assert.equal(data.selectedPoint.value.metadata.dataType.type,'signal')
+    assert.equal(data.pointsById.value.get(saved.id).dataType,undefined)
+  } finally { value.close() }
+})
+
 test('a newly saved draft replaces its temporary identity without duplicating or clearing other rows',async()=>{
   const value=await reconnectingWorkspace()
   try {

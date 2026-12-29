@@ -34,7 +34,7 @@ function fixture() {
     },module,module.exports)
     modules.set(path,module.exports);return module.exports
   }
-  const data={collector:vue.ref({id:'collector'}),selectedPoint:vue.ref(),points:vue.ref([]),historyRevision:vue.ref(0),historyPointId:vue.ref(''),historyPaused:vue.ref(false),paused:vue.ref(false),valueError:vue.ref(''),historyCache:load(resolve(root,'utils/pointHistoryCache.ts')).createPointHistoryCache()}
+  const data={collector:vue.ref({id:'collector'}),selectedPointId:vue.ref(''),selectedPoint:vue.ref(),points:vue.ref([]),historyRevision:vue.ref(0),historyPointId:vue.ref(''),historyPaused:vue.ref(false),paused:vue.ref(false),valueError:vue.ref(''),historyCache:load(resolve(root,'utils/pointHistoryCache.ts')).createPointHistoryCache()}
   const scope=vue.effectScope(),history=scope.run(()=>load(resolve(root,'views/data-collect/hook/usePointHistory.ts')).usePointHistory(data,point=>edited.push(point)))
   return {history,data,details,queries,aggregates,edited,deactivated,close(){unmount.forEach(callback=>callback());scope.stop()}}
 }
@@ -216,6 +216,61 @@ test('chart batches stop at the plotting budget while the virtual detail list ca
     h.view.value='table';await settle();h.loadMore();f.queries[10].resolve(batch(2000,200,5000));await settle()
     assert.equal(h.samples.value.length,2200);assert.equal(h.chartData.value.series[0].data.length,2000)
   } finally {f.close()}
+})
+
+test('opening history during creation waits for the selected result definition before plotting stored and live values', async () => {
+  const f = fixture(), h = f.history, {data} = f
+  try {
+    const request = deferred()
+    const saved = { ...point('wave'),features:['storageData'],managedConfiguration:{signal:{outputs:['rms']}} }
+    data.selectedPointId.value = saved.id
+    data.selectedPoint.value = saved
+    data.selectedLoading = vue.ref(true)
+    data.selectedError = vue.ref('')
+    data.loadPointDetails = () => request.promise
+    const opening = h.show(saved)
+    await settle()
+    assert.equal(h.detailsLoading.value,true)
+    assert.equal(f.queries.length,0)
+    data.selectedPoint.value = { ...saved, metadata:{dataType:{type:'signal'}},
+      dataType:{type:'object',properties:[{id:'rms',valueType:{type:'double',unit:'g'}}]} }
+    data.selectedLoading.value = false
+    request.resolve()
+    await opening
+    await settle()
+    assert.equal(f.details.length,0)
+    f.queries[0].resolve(result('{"rms":"3.54"}'))
+    await settle()
+    assert.equal(h.kind.value,'object-number')
+    assert.equal(h.chartData.value.series[0].data[0].value[1],3.54)
+    data.historyCache.start('collector','wave')
+    data.historyCache.append({collectorId:'collector',pointId:'wave',data:{timestamp:2000,parsedData:{rms:0}},origin:'node'})
+    data.historyRevision.value++
+    h.source.value='live'
+    await settle()
+    assert.equal(h.kind.value,'object-number')
+    assert.equal(h.chartData.value.series[0].data[0].value[1],0)
+  } finally { f.close() }
+})
+
+test('a failed conversion never reuses the submitted point as a result definition', async () => {
+  const f = fixture(), h = f.history, { data } = f
+  try {
+    const saved = { ...point('wave'),inputType:'signal',features:['storageData'] }
+    data.selectedPointId.value = saved.id
+    data.selectedPoint.value = saved
+    data.selectedLoading = vue.ref(false)
+    data.selectedError = vue.ref('first attempt failed')
+    data.loadPointDetails = async () => {
+      data.selectedPoint.value = undefined
+      data.selectedError.value = 'metadata unavailable'
+    }
+    await h.show(saved)
+    await settle()
+    assert.equal(h.detailsError.value,'metadata unavailable')
+    assert.equal(f.details.length,0)
+    assert.equal(f.queries.length,0)
+  } finally { f.close() }
 })
 
 test('object output metadata takes precedence over codec and input, and the chart checks page boundaries', async () => {
