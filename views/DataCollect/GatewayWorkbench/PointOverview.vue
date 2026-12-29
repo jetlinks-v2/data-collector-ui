@@ -7,9 +7,9 @@
             <span>{{ t('collectorGatewayWorkbench.totalPointsLabel') }}</span>
             <strong>{{ summary?.total ?? '—' }}</strong>
           </div>
-          <div class="counts">
+          <div class="counts" :title="t('collectorGatewayWorkbench.directoryHint')">
             <div><span><i class="dot" />{{ t('collectorGatewayWorkbench.normalPoints') }}</span><b>{{ summary ? summary.total - summary.abnormal : '—' }}</b></div>
-            <a-button type="text" :disabled="!summary?.abnormal" @click="openPoints('attention')">
+            <a-button type="text" @click="openPoints('attention')">
               <span><i class="dot" :class="{ stale: summary?.abnormal }" />{{ t('collectorGatewayWorkbench.attentionPoints') }}</span>
               <b>{{ summary?.abnormal ?? '—' }}</b>
             </a-button>
@@ -38,7 +38,7 @@
         </article>
       </section>
 
-      <div class="dashboard" :class="{ 'with-issues': issues.length }">
+      <div class="dashboard" :class="{ 'with-issues': incidents.length }">
         <section class="live">
           <div class="section-head">
             <h3>{{ t('collectorGatewayWorkbench.realtimePoints') }}</h3>
@@ -94,23 +94,23 @@
           </div>
         </section>
 
-        <aside v-if="issues.length" class="surface issues">
+        <aside v-if="incidents.length" class="surface issues">
           <header class="issue-head">
             <h3>{{ t('collectorGatewayWorkbench.issues') }}</h3>
-            <span class="badge">{{ summary?.abnormal ?? '—' }}</span>
+            <span v-if="!hasGroupedIssues" class="badge">{{ incidents.length }}{{ (summary?.abnormal ?? 0) > issues.length ? '+' : '' }}</span>
             <a-button type="link" @click="openPoints('attention')">
               {{ t('collectorGatewayWorkbench.viewAll') }}<RightOutlined />
             </a-button>
           </header>
           <div class="incidents">
-            <a-button v-for="point in issues" :key="point.id" type="text" class="incident"
-              :title="point.name" @click="openPoint(point)">
+            <a-button v-for="item in incidents" :key="item.key" type="text" class="incident"
+              :title="item.point?.runtime?.currentFailure?.reason || item.subtitle" @click="item.point ? openPoint(item.point) : openCollectorIssues(item.collectorId)">
               <span class="incident-icon"><WarningOutlined /></span>
               <span class="identity">
-                <b class="ellipsis">{{ point.name }}</b>
-                <small class="ellipsis" :title="owner(point)">{{ owner(point) }}</small>
+                <b class="ellipsis">{{ item.title }}</b>
+                <small class="ellipsis">{{ item.subtitle }}</small>
               </span>
-              <span class="warning">{{ directoryState(point) }}</span>
+              <span class="warning">{{ item.label }}</span>
               <RightOutlined />
             </a-button>
           </div>
@@ -132,7 +132,7 @@ import {
 import ConditionFilter, { buildQueryFilter, type ConditionFilterField, type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
 import { useMenuStore } from '@jetlinks-web-core/store/menu'
 import { onlyMessage } from '@jetlinks-web-core/utils/comm'
-import { objectStateText, objectTone, pointAddress, stateValue, type CollectorObject, type PointRow } from '../../../types/workspace'
+import { objectDisplayState, objectStateText, objectTone, pointAddress, stateTone, stateValue, type CollectorObject, type PointRow } from '../../../types/workspace'
 import PointValueDisplay from '../../data-collect/components/workspace/PointValueDisplay.vue'
 import PointIo from '../../data-collect/components/workspace/PointIo.vue'
 import type { usePointTrial } from '../../data-collect/hook/usePointTrial'
@@ -143,6 +143,7 @@ const props = defineProps<{
   collectors: CollectorObject[]
   summary?: { total: number; abnormal: number }
   issues: PointRow[]
+  observedRows: PointRow[]
   pageError: boolean
   loadingMore: boolean
   favorites: Set<string>
@@ -209,6 +210,11 @@ function directoryState(point: PointRow) {
   return te(key) ? t(key) : t('collectorRuntime.states.unknown')
 }
 
+function delayed(point: PointRow) {
+  const cadence = point.monitoring?.cadence
+  return !!cadence?.count && cadence.ageNanos != null && Math.floor(cadence.ageNanos / 2e6) > cadence.expectedMillis
+}
+
 function issueLabel(point: PointRow) {
   if (stateValue(point.state) === 'disabled') return t('collectorGatewayWorkbench.disabled')
   if (!point.runtime) return ''
@@ -219,13 +225,68 @@ function issueLabel(point: PointRow) {
       return te(key) ? t(key) : t('collectorRuntime.states.unknown')
     })
   }
-  const cadence = point.monitoring?.cadence
-  if (cadence?.count && cadence.ageNanos != null && Math.floor(cadence.ageNanos / 2e6) > cadence.expectedMillis) {
-    return t('collectorGatewayWorkbench.delayed')
-  }
+  if (delayed(point)) return t('collectorGatewayWorkbench.delayed')
   if (point.latest || point.monitoring?.nodes?.some(node => node.metrics?.values.lastDataTime?.available &&
     node.metrics.values.lastDataTime.value != null)) return ''
   return t('collectorGatewayWorkbench.waiting')
+}
+interface Incident {
+  key: string
+  title: string
+  subtitle: string
+  label: string
+  point?: PointRow
+  collectorId: string
+}
+
+// 点位实时故障优先。未订阅页只有采集器状态分布，按状态扣除已列出的点位，避免重复展示。
+const incidents = computed(() => {
+  const entries = new Map<string, Incident>()
+  const known = new Map<string, Record<string, number>>()
+  function addPoint(point: PointRow, label: string) {
+    entries.set(point.id, { key: 'point:' + point.id, title: point.name, subtitle: owner(point), label,
+      point, collectorId: point.collectorId || '' })
+  }
+  for (const point of props.observedRows) {
+    if (!point.runtime || !point.collectorId || stateValue(point.state) === 'disabled') continue
+    const label = issueLabel(point)
+    if (!label) continue
+    addPoint(point, label)
+    const counts: Record<string, number> = known.get(point.collectorId) || {}
+    const state = point.runtime.available ? stateValue(objectDisplayState(point)) : 'unavailable'
+    counts[state] = (counts[state] || 0) + 1
+    if (delayed(point)) counts.longGap = (counts.longGap || 0) + 1
+    known.set(point.collectorId, counts)
+  }
+  const groups: Incident[] = []
+  for (const collector of props.collectors) {
+    const summary = collector.monitoring?.pointSummary
+    if (!summary) continue
+    const counts = known.get(collector.id)
+    const labels: string[] = []
+    for (const [state, count] of Object.entries(summary.states)) {
+      if (state !== 'unavailable' && !['bad', 'warn'].includes(stateTone(state))) continue
+      const remaining = count - (counts?.[state] || 0)
+      if (remaining <= 0) continue
+      const key = state === 'unavailable' ? 'collectorMonitoring.empty.unavailable'
+        : 'collectorRuntime.states.' + (state === 'partError' ? 'partialError' : state === 'allError' ? 'failed' : state)
+      labels.push(t(key) + ' ' + remaining)
+    }
+    // 长间隔可与故障重叠，按独立指标展示，不相加为异常点位数。
+    const gaps = (summary.longGap || 0) - (counts?.longGap || 0)
+    if (gaps > 0) labels.push(t('collectorMonitoring.attentionShort.longGap', { count: gaps }))
+    if (labels.length) groups.push({ key: 'collector:' + collector.id, collectorId: collector.id,
+      title: collector.name, subtitle: labels.join(' · '), label: t('collectorWorkspace.collector') })
+  }
+  for (const point of props.issues) {
+    if (!entries.has(point.id)) addPoint(point, directoryState(point))
+  }
+  return [...entries.values(), ...groups]
+})
+const hasGroupedIssues = computed(() => incidents.value.some(item => !item.point))
+
+function openCollectorIssues(id: string) {
+  return menu.jumpPage('data-collect', { query: { scopeType: 'collector', scopeId: id, pointFilter: 'attention' } })
 }
 function sampleTime(point: PointRow, full = false) {
   if (!point.latest?.timestamp) return '—'
@@ -355,8 +416,7 @@ watch([columns, rowHeight], ([count, size], [oldCount, oldSize]) => {
   }
   span { gap: 7px; }
   b { font-size: 15px; color: #1a3558; }
-  .ant-btn:disabled .dot { background: #a6b6ca; }
-  .ant-btn:not(:disabled):hover { color: var(--accent); background: transparent; }
+  .ant-btn:hover { color: var(--accent); background: transparent; }
 }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #13b687; }
 .dot.pending { background: var(--sub); }

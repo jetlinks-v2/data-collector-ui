@@ -4,6 +4,7 @@
       :points="points"
       :summary="summary"
       :issues="issues"
+      :observed-rows="observedRows"
       :loading-more="loadingMore"
       :page-error="pageError"
       @filter="filterPoints"
@@ -77,6 +78,7 @@ const concurrencyHistory = ref<Array<number | undefined>>([])
 let concurrencyObservation: Subscription | undefined
 const favorites = ref<Set<string>>(new Set())
 const observations = new Map<number, Subscription[]>()
+const observedRows = shallowRef<PointRow[]>([])
 let monitoringObservation: { unsubscribe: () => void } | undefined
 let monitoringPrevious: { timestamp: number; snapshots: RuntimeSnapshot[] } | undefined
 let favoriteScope = ''
@@ -127,6 +129,7 @@ function stopPointObservations() {
   pointTrial.reset()
   for (const group of observations.values()) group.forEach(item => item.unsubscribe())
   observations.clear()
+  observedRows.value = []
 }
 
 // 按虚拟行覆盖的页复用订阅，同页内滚动无需重订。移出窗口的页只保留卡片数据。
@@ -134,6 +137,8 @@ function observeRange(start: number, end: number) {
   if (!active) return
   const first = Math.floor(start / pageSize)
   const last = Math.ceil(Math.min(end, points.value.length) / pageSize)
+  if (last - first === observations.size && observations.has(first) && observations.has(last - 1)) return
+  observedRows.value = points.value.slice(first * pageSize, last * pageSize)
   for (const [page, group] of observations) {
     if (page >= first && page < last) continue
     group.forEach(item => item.unsubscribe())
@@ -142,6 +147,11 @@ function observeRange(start: number, end: number) {
   for (let page = first; page < last; page++) {
     if (observations.has(page)) continue
     const rows = points.value.slice(page * pageSize, (page + 1) * pageSize)
+    // 返回旧页时保留最近值，等待新快照后再显示实时状态。
+    for (const row of rows) {
+      row.runtime = undefined
+      row.monitoring = undefined
+    }
     observations.set(page, observePage(rows))
   }
 }
@@ -297,7 +307,7 @@ async function loadNextPage() {
   }
 }
 
-// 统计和异常列表共用后端 count/statistics 的条件，不受卡片分页、搜索和关注范围影响。
+// 目录统计与停用、异常条目沿用同一查询范围。实时异常从点位和采集器观测独立更新。
 async function loadSummary(current: number) {
   const response = await queryPointStatistics({})
   if (current !== revision) return

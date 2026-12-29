@@ -2446,6 +2446,7 @@
   "collectorGatewayWorkbench.allPointList": "すべてのポイント",
   "collectorGatewayWorkbench.collectorAddress": "コレクター・チャネル・識別子",
   "collectorGatewayWorkbench.totalPointsLabel": "ポイント総数",
+  "collectorGatewayWorkbench.directoryHint": "登録状態の集計です。収集エラー、保護状態、更新遅延は異常ポイントに表示されます。",
   "collectorGatewayWorkbench.normalPoints": "実行中",
   "collectorGatewayWorkbench.attentionPoints": "異常または無効",
   "collectorGatewayWorkbench.favoritePoints": "お気に入りのポイント",

@@ -53,7 +53,8 @@ export function useWorkspaceRoute(
     } else if (collector && !origin.value) origin.value = readOrigin(collector)
     // 切换范围会清空筛选，工作台带来的条件在范围恢复后只应用一次。
     const { pointFilter } = route.query
-    if (resolved.scopeType === 'all' && (pointFilter === 'attention' || pointFilter === 'all')) {
+    if ((resolved.scopeType === 'all' && (pointFilter === 'attention' || pointFilter === 'all')) ||
+        (collector && pointFilter === 'attention')) {
       data.pointState.value = pointFilter === 'attention' ? 'attention' : ''
       data.pointSearch.value = []
     }

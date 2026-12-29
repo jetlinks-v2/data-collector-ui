@@ -210,3 +210,15 @@ test('查看全部异常退出单采集器范围并只应用一次筛选', async
     assert.equal(state.data.pointState.value, '')
   } finally { state.stop() }
 })
+
+test('从工作台采集器告警进入对应采集器的需要关注列表', async () => {
+  const state = await workspace('/collectors?scopeType=collector&scopeId=b&pointFilter=attention')
+  try {
+    state.ready()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(state.data.collector.value.id, 'b')
+    assert.equal(state.data.pointState.value, 'attention')
+    assert.equal(state.router.currentRoute.value.query.scopeId, 'b')
+    assert.equal(state.router.currentRoute.value.query.pointFilter, undefined)
+  } finally { state.stop() }
+})

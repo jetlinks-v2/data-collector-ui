@@ -2442,6 +2442,7 @@
   "collectorGatewayWorkbench.allPointList": "All points",
   "collectorGatewayWorkbench.collectorAddress": "Collector · Channel · Key",
   "collectorGatewayWorkbench.totalPointsLabel": "Total points",
+  "collectorGatewayWorkbench.directoryHint": "Directory status only. See point issues for live failures, protection and delays.",
   "collectorGatewayWorkbench.normalPoints": "Running",
   "collectorGatewayWorkbench.attentionPoints": "Abnormal or disabled",
   "collectorGatewayWorkbench.favoritePoints": "Favorite points",
