@@ -35,11 +35,12 @@ function environment() {
   const { useWorkspaceActions } = load('views/data-collect/hook/useWorkspaceActions', {
     'vue-i18n': translations, '@jetlinks-web/utils': { onlyMessage() {} }, '../../../api/data-collect/collector': api,
     '../../../utils/workspaceList': { batchTargets, pointBatchQuery, savedPointIds },
+    '../../../types/workspace': workspace, './useWorkspacePointPaging': {queryWorkspacePointTargets:async()=>[]},
   })
   const points = new Map(['a', 'b'].map(owner => [owner, { id: `${owner}:point`, collectorId: owner, name: `Point ${owner}`, provider: 'example', configuration: {}, state: 'disabled', accessModes: ['read'] }]))
   const collector = vue.ref({ id: 'a' }), point = vue.ref(points.get('a')), directory = vue.ref([points.get('a')])
   const data = {
-    loadPoints: async () => {},
+    loadPoints: async () => {}, ordinaryPoints:vue.ref(false), selectedChannelId:vue.ref(''), pointQuery:vue.ref(),
     collector,
     points: directory,
     filteredPoints: directory,

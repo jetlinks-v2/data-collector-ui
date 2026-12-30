@@ -1,6 +1,6 @@
 <template>
   <div ref="root" class="cw-point-workspace" :class="{ 'cw-selecting': selection.selecting, 'cw-inline': inline, 'cw-no-editor': !selected }">
-    <div ref="content" class="cw-points-content" :class="{ 'cw-table-selecting': !cards && selection.selecting }" :role="cards ? undefined : 'table'" :aria-rowcount="cards ? undefined : points.length + 1">
+    <div ref="content" class="cw-points-content" :class="{ 'cw-table-selecting': !cards && selection.selecting }" :role="cards ? undefined : 'table'" :aria-rowcount="cards ? undefined : tableRowCount">
       <div v-if="!cards" ref="header" class="cw-virtual-table-head">
         <div
           class="cw-virtual-table-row"
@@ -17,7 +17,7 @@
           <span role="columnheader">{{ $t('Collector.data.400141-40') }}</span>
         </div>
       </div>
-      <VirtualScroll v-if="points.length" ref="scroll" class="cw-point-scroll" :data="rows" :item-height="rowHeight" :end-padding="endPadding" :style="{ height: height + 'px' }" @horizontal-scroll="onHorizontalScroll">
+      <VirtualScroll v-if="points.length" ref="scroll" class="cw-point-scroll" :data="rows" :item-height="rowHeight" :end-padding="endPadding" :style="{ height: height + 'px' }" @horizontal-scroll="onHorizontalScroll" @reach-bottom="onReachBottom">
         <template #renderItem="{ points: rowPoints, rowIndex }">
           <div v-if="cards" class="cw-point-grid cw-virtual-card-row" :style="{ gridTemplateColumns: 'repeat(' + columnCount + ', minmax(0, 1fr))',height:rowHeight + 'px' }">
             <article v-for="point in rowPoints" :key="point.id" class="cw-point" :data-point-id="point.id" :class="{ selected: point.id === selected && !selection.selecting, 'cw-point-editing': editorOpen && point.id === selected, 'cw-checked': selection.selecting && selection.keys.includes(point.id) }" @click="selection.selecting && $emit('select', point.id)">
@@ -112,7 +112,14 @@
             </div>
           </div>
         </template>
+        <template #footer>
+          <div v-if="pageLoading || pageError" class="cw-point-page-feedback" role="status">
+            <template v-if="pageLoading"><AIcon type="LoadingOutlined" /> {{ $t('collectorWorkspace.loading') }}</template>
+            <template v-else>{{ pageError }} <a-button type="link" size="small" @click="$emit('retryPage')">{{ $t('collectorWorkspace.retry') }}</a-button></template>
+          </div>
+        </template>
       </VirtualScroll>
+      <div v-else-if="pageError" class="cw-point-page-feedback" role="alert">{{ pageError }} <a-button type="link" size="small" @click="$emit('retryPage')">{{ $t('collectorWorkspace.retry') }}</a-button></div>
       <slot v-else name="empty" />
     </div>
     <Teleport v-if="cards" to="body">
@@ -137,8 +144,8 @@ import RuntimeDataFlow from './RuntimeDataFlow.vue'
 import PointValueDisplay from './PointValueDisplay.vue'
 import { usePointEditorOverlay } from '../../hook/usePointEditorOverlay'
 import { useEditorDismiss } from '../../hook/useEditorDismiss'
-const props = defineProps<{ points: PointRow[]; ownerName?: (point: PointRow, compact?: boolean) => string | undefined; hasDraft: (id: string) => boolean; pointDraft: (id: string) => PointRow | undefined; selected?: string; editor:{ready?:string;error?:string}; inline: boolean; view: 'cards' | 'table'; selection: PointSelection }>()
-const emit = defineEmits<{ select: [id: string]; diagnosticVisibility: [point: PointRow, visible: boolean]; check: [id: string]; checks: [ids: string[]]; visible: [ids:string[]]; editorTarget: [target:HTMLElement | undefined]; closeEditor: [restoreFocus?: boolean] }>()
+const props = defineProps<{ points: PointRow[]; ownerName?: (point: PointRow, compact?: boolean) => string | undefined; hasDraft: (id: string) => boolean; pointDraft: (id: string) => PointRow | undefined; selected?: string; editor:{ready?:string;error?:string}; inline: boolean; view: 'cards' | 'table'; selection: PointSelection; pageTotal?: number; pageHasMore?: boolean; pageLoading?: boolean; pageError?: string; pageKey?: string }>()
+const emit = defineEmits<{ select: [id: string]; diagnosticVisibility: [point: PointRow, visible: boolean]; check: [id: string]; checks: [ids: string[]]; visible: [ids:string[]]; editorTarget: [target:HTMLElement | undefined]; closeEditor: [restoreFocus?: boolean]; reachBottom: []; retryPage: [] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>(), content=ref<HTMLElement>(), header=ref<HTMLElement>()
 const scroll=ref<{scrollTo:(top:number)=>void;getScrollTop:()=>number}>()
@@ -146,11 +153,15 @@ const cardMinWidth = 300
 const cardGap = 12
 const width=ref(cardMinWidth),height=ref(400)
 const cards=computed(()=>props.view === 'cards' || props.inline)
+const tableRowCount=computed(()=>1 + (props.pageTotal === undefined ? props.points.length : Math.max(props.points.length, props.pageTotal + props.points.filter(point=>point.id.startsWith('_new:')).length)))
 const editorReady=computed(()=>!!props.selected && (props.editor.ready === props.selected || !!props.editor.error))
 const { open:editorOpen, placement:editorPlacement, position:editorPosition, anchorStyle:editorAnchorStyle, target:editorTarget, popupContainer, update:updateEditor }=usePointEditorOverlay({root,selected:toRef(props,'selected'),width,cards,ready:editorReady})
 useEditorDismiss({ active: computed(() => !!props.selected), panel: editorTarget, anchor: () => Array.from(root.value?.querySelectorAll<HTMLElement>('[data-point-id]') || []).find(element => element.dataset.pointId === props.selected), dismiss: restoreFocus => emit('closeEditor', restoreFocus) })
 watch(editorTarget,target=>emit('editorTarget',target),{flush:'post'})
 const onHorizontalScroll=(left:number)=>{if(header.value)header.value.scrollLeft=left}
+function onReachBottom() {
+  if (props.pageHasMore && !props.pageLoading && !props.pageError) emit('reachBottom')
+}
 const columnCount = computed(() => cards.value && !props.inline
   ? Math.max(1, Math.floor((width.value + cardGap) / (cardMinWidth + cardGap))) : 1)
 const rowHeight = computed(() => cards.value ? (width.value < cardMinWidth ? 196 : 172) + cardGap : 64)
@@ -196,13 +207,19 @@ onMounted(()=>{
   measure();syncElements();window.addEventListener('resize',measure)
 })
 onUpdated(syncElements)
-watch(()=>props.points.map(point=>point.id).join(','),()=>{
+let pointRevision = 0
+watch([()=>props.points.map(point=>point.id),()=>props.pageKey],([ids,key],[previous,previousKey])=>{
+  const revision = ++pointRevision
+  const sameQuery = key === previousKey
+  if (sameQuery && ids.length === previous.length && ids.every((id,index)=>id === previous[index])) return
+  // 普通分页只追加已有顺序时保持原生滚动位置，不触发滚动事件。
+  if (sameQuery && key !== undefined && previous.length && ids.length > previous.length && previous.every((id,index)=>id === ids[index])) return
   // Keep the first visible identity in place when runtime sorting moves rows around it.
   const anchor=elements.get(visible.values().next().value as Element)
-  const index=props.points.findIndex(point=>point.id === anchor)
+  const index=key !== undefined && !sameQuery ? -1 : ids.findIndex(id=>id === anchor)
   const offset=(scroll.value?.getScrollTop() || 0)%rowHeight.value
   hasOpened.value=editorReady.value
-  void nextTick(()=>{scroll.value?.scrollTo(index<0 ? 0 : Math.floor(index/columnCount.value)*rowHeight.value+offset);syncElements()})
+  void nextTick(()=>{if(revision !== pointRevision)return;scroll.value?.scrollTo(index<0 ? 0 : Math.floor(index/columnCount.value)*rowHeight.value+offset);syncElements()})
 })
 watch([cards,()=>props.inline],()=>void nextTick(measure))
 // Changing viewport width keeps the selected point in view without rebuilding its editor.
@@ -257,3 +274,7 @@ const reading = (point: PointRow) => {
 const unit = (point: PointRow) => point.latest ? point.unit || point.metadata?.dataType?.unit || '' : ''
 const timestamp = (point: PointRow) => point.latest?.timestamp ? dayjs(point.latest.timestamp).format('HH:mm:ss') : ''
 </script>
+
+<style scoped>
+.cw-point-page-feedback { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 8px; }
+</style>

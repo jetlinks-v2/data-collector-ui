@@ -106,7 +106,7 @@
           type="primary"
           hasPermission="data-collect:update"
           :loading="state.saving.value"
-          :disabled="(!state.dirty.value && !grid?.pending) || state.loading.value"
+          :disabled="(!state.dirty.value && !grid?.pending) || state.loading.value || !state.ready.value"
           :title="$t('collectorBatch.confirmHint')"
           @click="!state.counts.value.deleted && controls.save()"
         >

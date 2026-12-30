@@ -16,14 +16,14 @@ interface ObjectEditorTarget { kind:'channel'|'collector'; object:CollectorObjec
 interface ObjectEditorHandle { dirty:boolean; saving:boolean; prepared:boolean; snapshot:()=>ObjectConfigurationDraft }
 
 /** Layout and selection have one owner; Teleport moves the existing plugin form. */
-export function useCollectionWorkspace() {
-  const data = useWorkspaceData(), runtime = useWorkspaceRuntime(data.collector, data.paused, data.observation, data.recording, data.recordingTarget, data)
+export function useCollectionWorkspace(options: { pagedPoints?: boolean } = {}) {
+  const data = useWorkspaceData(options), runtime = useWorkspaceRuntime(data.collector, data.paused, data.observation, data.recording, data.recordingTarget, data)
   const draft = usePointDraft(data.selectedPoint, data.collector, async (oldId, value, sourceChanged) => {
     if (value.id) {
       if (editingId.value === oldId) editingId.value = value.id
       await data.applyPoint(oldId, value, sourceChanged)
     }
-    if (oldId.startsWith('_new:')) await data.loadPoints()
+    if (oldId.startsWith('_new:')) await data.refreshPointsAfterWrite()
   })
   const batch = useWorkspaceActions(data, draft.hasCurrentChanges)
   const root = ref<HTMLElement>(), main = ref<HTMLElement>(), content = ref<HTMLElement>()

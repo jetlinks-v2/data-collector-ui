@@ -6,7 +6,7 @@ import * as vue from 'vue'
 
 function environment() {
   const calls=[],revealed=[],collectors=[{id:'a',name:'Collector A'},{id:'b',name:'Collector B'}]
-  const data={collectors:vue.ref(collectors),collector:vue.ref(collectors[0]),pointSearch:vue.ref([{column:'name',termType:'like',value:'old search'}]),pointState:vue.ref('attention'),pointLoading:vue.ref(false),ordering:vue.ref(false),filteredPoints:vue.ref([]),error:vue.ref(''),filterPoints(){}}
+  const data={ordinaryPoints:vue.ref(false),pointQuery:vue.ref(),pointPageLoading:vue.ref(false),pointPageError:vue.ref(''),collectors:vue.ref(collectors),collector:vue.ref(collectors[0]),pointSearch:vue.ref([{column:'name',termType:'like',value:'old search'}]),pointState:vue.ref('attention'),pointLoading:vue.ref(false),ordering:vue.ref(false),filteredPoints:vue.ref([]),error:vue.ref(''),filterPoints(){}}
   const module={exports:{}},scope=vue.effectScope()
   const code=transformSync(readFileSync(new URL('../views/data-collect/hook/useWorkspacePointLookup.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code
   new Function('require','module','exports',code)(id=>id==='vue'?{...vue,onBeforeUnmount:vue.onScopeDispose}:id==='vue-i18n'?{useI18n:()=>({t:key=>key})}:{findWorkspacePoints:(keyword,signal)=>new Promise((resolve,reject)=>calls.push({keyword,signal,resolve,reject}))},module,module.exports)

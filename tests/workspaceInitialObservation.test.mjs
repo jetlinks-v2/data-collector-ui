@@ -74,6 +74,7 @@ test('initial queries run together and independent subscriptions paint the first
     if (id.endsWith('/api/data-collect/workspace')) return api
     if (id.endsWith('/utils/runtimeMonitoring')) return { monitoredObjects: (values, round) => values.map(value => ({ ...value, runtime: round.snapshots.find(item => item.id === value.id) })) }
     if (id.endsWith('/utils/workspaceObservation')) return { applyObservedValues, observedPoints: values => values.map(value => ({ ...value, latest: { parsedData: 0, timestamp: 101 } })) }
+    if (id === './useWorkspacePointPaging') return {useWorkspacePointPaging:rows=>({rows,total:vue.ref(),loading:vue.ref(false),error:vue.ref(),hasMore:vue.ref(false),cancel(){},reset:async()=>{},next:async()=>{},retry:async()=>{}}),supportsOrdinaryPointSearch:()=>true,ordinaryPointTerms:()=>[]}
     if (id === './usePointTrial') return {usePointTrial:()=>({state:vue.ref({running:false,ids:[],total:0,completed:0,error:'',cancelled:false}),run:async()=>0,reset(){},stop(){}})}
     if (id.endsWith('/api/data-collect/collector')) return {}
     if (id.endsWith('/utils/workspaceList')) return workspaceList
@@ -191,9 +192,9 @@ test('initial queries run together and independent subscriptions paint the first
   }
 })
 
-async function reconnectingWorkspace(sorting = false, realMonitoring = false) {
+async function reconnectingWorkspace(sorting = false, realMonitoring = false, paged = false) {
   const observations=[],monitors=[],recordings=[],requests=[],retries=[],unmount=[],queries=[],activated=[],deactivated=[]
-  let visibility
+  let visibility, pagingReset=async()=>{}
   const runtime=id=>({id,serverId:'server',available:true,state:'running'})
   const snapshot=()=>({timestamp:Date.now(),nodes:[{serverId:'server',collector:runtime('collector'),channel:runtime('channel'),points:[]}]})
   const api={
@@ -216,6 +217,7 @@ async function reconnectingWorkspace(sorting = false, realMonitoring = false) {
     if(id.endsWith('/api/data-collect/workspace'))return api
     if(id.endsWith('/utils/runtimeMonitoring'))return realMonitoring ? runtimeMonitoring : {monitoredObjects:(values,round)=>values.map(value=>{const runtime=round.snapshots.find(item=>item.id === value.id);return {...value,runtime,monitoring:runtime?.summary}})}
     if(id.endsWith('/utils/workspaceObservation'))return {applyObservedValues,observedPoints:(values,frame)=>sorting ? values.map(value=>{const runtime=frame.nodes.flatMap(node=>node.points).find(item=>item.id === value.id);return runtime ? {...value,runtime,monitoring:runtime.summary} : value}) : values}
+    if(id === './useWorkspacePointPaging')return {useWorkspacePointPaging:rows=>({rows,total:vue.ref(),loading:vue.ref(false),error:vue.ref(),hasMore:vue.ref(false),cancel(){},reset:(...args)=>pagingReset(...args),next:async()=>{},retry:async()=>{}}),supportsOrdinaryPointSearch:()=>true,ordinaryPointTerms:()=>[]}
     if(id === './usePointTrial')return {usePointTrial:()=>({state:vue.ref({running:false,ids:[],total:0,completed:0,error:'',cancelled:false}),run:async()=>0,reset(){},stop(){}})}
     if(id.endsWith('/api/data-collect/collector'))return {}
     if(id.endsWith('/utils/workspaceList'))return workspaceList
@@ -225,15 +227,111 @@ async function reconnectingWorkspace(sorting = false, realMonitoring = false) {
   const oldDocument=globalThis.document
   globalThis.document={hidden:false,addEventListener:(_,callback)=>{visibility=callback},removeEventListener(){}}
   const scope=vue.effectScope()
-  const data=scope.run(()=>module.exports.useWorkspaceData())
+  const data=scope.run(()=>module.exports.useWorkspaceData(paged ? {pagedPoints:true} : {}))
   await data.initialize()
+  if (paged) data.pointSort.value='name'
   data.select(data.collectors.value[0]);await new Promise(resolve=>setImmediate(resolve))
   data.setVisiblePoints(['first'])
-  return {data,api,observations,monitors,recordings,requests,retries,snapshot,queries,activated,deactivated,visibility:()=>visibility(),
+  return {data,api,observations,monitors,recordings,requests,retries,snapshot,queries,activated,deactivated,visibility:()=>visibility(), setPagingReset:fn=>{pagingReset=fn},
     reconnect(index){retries[index].signal.next(0);retries[index].signal.complete()},
     close(){unmount.forEach(callback=>callback());scope.stop();globalThis.document=oldDocument},
   }
 }
+
+test('same owner complete-directory refresh preserves selected rows after enabling and partial deletion',async()=>{
+  const value=await reconnectingWorkspace(false,false,true),{data,api}=value
+  const module={exports:{}},actions=readFileSync(new URL('../views/data-collect/hook/useWorkspaceActions.ts',import.meta.url),'utf8')
+  new Function('require','module','exports',transformSync(actions,{loader:'ts',format:'cjs'}).code)(id=>{
+    if(id==='vue-i18n')return {useI18n:()=>({t:key=>key})}
+    if(id==='@jetlinks-web/utils')return {onlyMessage(){}}
+    if(id.endsWith('/api/data-collect/collector'))return {
+      enablePoints:async()=>({success:true,result:2}),
+      deletePoints:async()=>{api.listWorkspacePoints=async()=>({success:true,result:[{id:'second',name:'second',state:'enabled',collectorId:'collector'}]});return {success:true,result:1}},
+    }
+    if(id.endsWith('/utils/workspaceList'))return workspaceList
+    if(id.endsWith('/types/workspace'))return loadUtility(fileURLToPath(new URL('../types/workspace.ts',import.meta.url)))
+    if(id==='./useWorkspacePointPaging')return {queryWorkspacePointTargets:async()=>[]}
+    return require(id)
+  },module,module.exports)
+  const scope=vue.effectScope()
+  try {
+    api.listWorkspacePoints=async()=>({success:true,result:['first','second'].map(id=>({id,name:id,state:'disabled',collectorId:'collector'}))})
+    await data.loadPoints();data.orderHeld.value=true
+    const batch=scope.run(()=>module.exports.useWorkspaceActions(data,vue.ref(false)))
+    batch.start();batch.check(['first','second']);await batch.run('enable')
+    assert.equal(data.filteredPoints.value.length,2)
+    batch.check(['first','second']);await batch.run('delete')
+    assert.deepEqual(data.filteredPoints.value.map(point=>point.id),['second'])
+    assert.deepEqual(batch.state.value.keys,['second']);assert.equal(batch.state.value.selecting,true)
+    await data.initialize();await vue.nextTick();await new Promise(resolve=>setImmediate(resolve))
+    assert.deepEqual(data.filteredPoints.value.map(point=>point.id),['second'])
+    assert.deepEqual(batch.state.value.keys,['second']);assert.equal(batch.state.value.selecting,true)
+  }finally{scope.stop();value.close()}
+})
+
+test('complete-directory reread failure remains visible after a confirmed write',async()=>{
+  const value=await reconnectingWorkspace(false,false,true),{data,api}=value
+  try {
+    let collectorReads=0
+    api.listWorkspacePoints=async()=>({success:false})
+    api.listWorkspaceCollectors=async()=>{collectorReads++;return {success:true,result:[]}}
+    await data.refreshPointsAfterWrite()
+    assert.match(data.error.value,/collectorWorkspace.loadFailed/)
+    assert.equal(collectorReads,0)
+    api.listWorkspacePoints=async()=>({success:true,result:[{id:'second',name:'second',collectorId:'collector'}]})
+    await data.initialize();await vue.nextTick();await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(data.error.value,'');assert.deepEqual(data.filteredPoints.value.map(point=>point.id),['second'])
+  }finally{value.close()}
+})
+
+test('confirmed write refreshes owner counts even when the old page is cancelled by navigation',async()=>{
+  const value=await reconnectingWorkspace(false,false,true),{data,api}=value
+  try {
+    data.pointSort.value='newest';await vue.nextTick();await new Promise(resolve=>setImmediate(resolve))
+    const page=deferred(),counts=deferred();let resets=0
+    value.setPagingReset(()=>++resets === 1 ? page.promise : Promise.resolve())
+    api.listWorkspaceCollectors=()=>counts.promise
+    const monitor=value.monitors.at(-1).observer
+    const refresh=data.refreshPointsAfterWrite()
+    data.select(data.collectors.value.find(item=>item.id==='other'));await vue.nextTick()
+    data.error.value='new range error'
+    counts.resolve({success:true,result:[{id:'collector',pointNumber:5},{id:'other',pointNumber:3}]})
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(data.collectors.value.find(item=>item.id==='collector').pointNumber,5)
+    assert.equal(data.collectors.value.reduce((sum,item)=>sum+(item.pointNumber || 0),0),8)
+    assert.equal(data.collector.value.id,'other');assert.equal(data.error.value,'new range error');assert.equal(monitor.closed,false)
+    page.resolve();await refresh
+  }finally{value.close()}
+})
+
+test('collector count refresh failure preserves monitoring and the current list error',async()=>{
+  const value=await reconnectingWorkspace(false,false,true),{data,api}=value
+  try {
+    data.pointSort.value='newest';await vue.nextTick();await new Promise(resolve=>setImmediate(resolve))
+    const monitor=value.monitors.at(-1).observer
+    api.listWorkspaceCollectors=async()=>({success:false})
+    const page=deferred();value.setPagingReset(()=>page.promise)
+    const refresh=data.refreshPointsAfterWrite();data.error.value='list error';page.resolve();await refresh
+    assert.match(data.collectorCountRefreshError.value,/collectorWorkspace.loadFailed/)
+    assert.equal(data.error.value,'list error');assert.equal(monitor.closed,false)
+    api.listWorkspaceCollectors=async()=>({success:true,result:[{id:'collector',pointNumber:4}]})
+    await data.loadCollectors(false)
+    assert.equal(data.collectorCountRefreshError.value,'')
+  }finally{value.close()}
+})
+
+test('newer count failure survives an older successful collector directory response',async()=>{
+  const value=await reconnectingWorkspace(false,false,true),{data,api}=value
+  try {
+    const directory=deferred(),count=deferred();let calls=0
+    api.listWorkspaceCollectors=()=>++calls === 1 ? directory.promise : count.promise
+    const loading=data.loadCollectors(false),refresh=data.refreshCollectorCounts()
+    count.resolve({success:false});await refresh
+    assert.match(data.collectorCountRefreshError.value,/collectorWorkspace.loadFailed/)
+    directory.resolve({success:true,result:[{id:'collector',pointNumber:4}]});await loading
+    assert.match(data.collectorCountRefreshError.value,/collectorWorkspace.loadFailed/)
+  }finally{value.close()}
+})
 
 test('history shares the workspace stream, retains its point outside the viewport and stops appending on close',async()=>{
   const value=await reconnectingWorkspace(),{data}=value

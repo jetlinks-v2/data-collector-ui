@@ -41,7 +41,7 @@
             <div v-if="pointScope && collectors.length && !choosingProvider" v-show="!batchEditor.open.value" class="cw-row cw-head-actions">
               <j-permission-button size="small" type="primary" hasPermission="data-collect:add" :disabled="batchBusy || saving || pointLoading" :aria-label="$t('collectorWorkspace.newPoint')" :title="$t('collectorWorkspace.newPoint')" @click="pointAction('add')"><AIcon type="PlusOutlined" /><span class="cw-primary-action-label">{{ $t('collectorWorkspace.newPoint') }}</span></j-permission-button>
               <j-permission-button size="small" type="text" hasPermission="data-collect:update" :aria-label="batchEntryLabel" :disabled="batchBusy || saving || pointLoading || ordering || draft.hasCurrentChanges.value" :title="draft.hasCurrentChanges.value ? $t('collectorList.applyDraft') : $t('collectorBatch.entryHint')" @click="pointAction('batch')"><AIcon type="EditOutlined" /><span class="cw-primary-action-label">{{ batchEntryLabel }}</span></j-permission-button>
-              <WorkspacePointTools v-if="collector" ref="pointTools" :key="collector.id" :collector="collector" compact :disabled="batchBusy || saving" @saved="data.loadPoints" />
+              <WorkspacePointTools v-if="collector" ref="pointTools" :key="collector.id" :collector="collector" compact :disabled="batchBusy || saving" @saved="data.refreshPointsAfterWrite" />
             </div>
             <template v-if="(!pointScope || !collectors.length) && !choosingProvider && !setupProvider"><j-permission-button hasPermission="data-collect:add" size="small" type="primary" @click="startCollection"><AIcon type="PlusOutlined" />{{ $t('collectorWorkspace.newCollection') }}</j-permission-button></template>
             <DiagnosticTrigger
@@ -178,12 +178,14 @@
         <template v-else>
         <PointReadFeedback v-if="data.trialState.value.scope === 'list' && data.trialState.value.total" :state="data.trialState.value" @stop="data.stopTrial" />
         <a-alert v-if="error" :message="error" type="error" show-icon><template #action><a-button size="small" @click="refresh">{{ $t('collectorWorkspace.retry') }}</a-button></template></a-alert>
+        <a-alert v-if="data.collectorCountRefreshError.value" :message="data.collectorCountRefreshError.value" type="error" show-icon><template #action><a-button size="small" @click="data.refreshCollectorCounts">{{ $t('collectorWorkspace.retry') }}</a-button></template></a-alert>
+        <a-alert v-if="data.ordinaryPoints.value && data.pointScopeTotalError.value" :message="data.pointScopeTotalError.value" type="error" show-icon><template #action><a-button size="small" @click="data.retryPointScopeTotal">{{ $t('collectorWorkspace.retry') }}</a-button></template></a-alert>
         <a-alert v-if="(valueError || paused) && (pointScope ? points.length : collectors.length)" class="cw-stream-feedback" :description="valueError || undefined" :message="$t(valueError ? 'collectorWorkspace.streamDisconnected' : 'collectorWorkspace.paused')" :type="valueError ? 'warning' : 'info'" show-icon><template #action><a-button type="link" size="small" @click="valueError ? data.retryObservation() : paused = false">{{ $t(valueError ? 'collectorWorkspace.retry' : 'collectorWorkspace.resume') }}</a-button></template></a-alert>
         <PointBatchEditor v-if="collector && batchEditor.open.value" ref="configurationEditor" :state="batchEditor" :heading-target="batchHeading" :tools-target="batchTools" />
-        <WorkspaceSkeleton v-else-if="pointScope ? (initializing || pointLoading) && !points.length : (loading || initializing) && !collectors.length" :kind="pointScope ? view === 'table' && !inline ? 'table' : 'points' : 'collectors'" />
+        <WorkspaceSkeleton v-else-if="pointScope ? (initializing || pointLoading || (data.ordinaryPoints.value && data.pointPageLoading.value)) && !points.length : (loading || initializing) && !collectors.length" :kind="pointScope ? view === 'table' && !inline ? 'table' : 'points' : 'collectors'" />
         <a-spin v-else :spinning="loading || ordering">
           <template v-if="pointScope">
-            <PointCollection ref="pointCollection" :owner-name="collector ? undefined : ownerName" :points="filteredPoints" :has-draft="draft.hasPointDraft" :point-draft="draft.pointDraft" :selected="objectForm ? undefined : editingId" :editor="{ready: mountedEditor === model && !selectedLoading ? model?.id : undefined, error: selectedError}" :inline="inline" :view="view" :selection="selection" @check="batch.toggle" @checks="batch.check" @select="selectPoint" @diagnostic-visibility="diagnosticVisibility" @visible="visiblePoints" @editor-target="editorTarget = $event" @close-editor="closePoint">
+            <PointCollection ref="pointCollection" v-bind="pointPageProps" :owner-name="collector ? undefined : ownerName" :points="filteredPoints" :has-draft="draft.hasPointDraft" :point-draft="draft.pointDraft" :selected="objectForm ? undefined : editingId" :editor="{ready: mountedEditor === model && !selectedLoading ? model?.id : undefined, error: selectedError}" :inline="inline" :view="view" :selection="selection" @reach-bottom="data.loadNextPointPage" @retry-page="data.retryPointPage" @check="batch.toggle" @checks="batch.check" @select="selectPoint" @diagnostic-visibility="diagnosticVisibility" @visible="visiblePoints" @editor-target="editorTarget = $event" @close-editor="closePoint">
               <template #diagnostic><DiagnosticContent :state="diagnosticState" embedded /></template>
               <template #favorite="{ point }">
                 <a-button v-if="!selection.selecting && !point.id.startsWith('_new:')" type="text" size="small"
@@ -209,8 +211,8 @@
                   @write="openPointWrite(point)"
                 />
               </template>
-              <template #empty><WorkspaceEmpty v-if="!error" kind="point" :filtered="Boolean(points.length && pointFiltered)">
-                <a-button v-if="points.length && pointFiltered" @click="clearListFilters">{{ $t('collectorWorkspace.empty.clear') }}</a-button>
+              <template #empty><WorkspaceEmpty v-if="!error" kind="point" :filtered="emptyPointFiltered">
+                <a-button v-if="emptyPointFiltered" @click="clearListFilters">{{ $t('collectorWorkspace.empty.clear') }}</a-button>
                 <template v-else-if="!collectors.length"><j-permission-button type="primary" hasPermission="data-collect:add" @click="startCollection"><AIcon type="PlusOutlined" />{{ $t('collectorWorkspace.newCollection') }}</j-permission-button></template>
                 <template v-else><j-permission-button type="primary" hasPermission="data-collect:add" @click="pointAction('add')"><AIcon type="PlusOutlined" />{{ $t('collectorWorkspace.newPoint') }}</j-permission-button><template v-if="pointTools?.canBrowse"><j-permission-button hasPermission="data-collect:add" @click="pointTools.browse()">{{ $t('collectorWorkspace.browsePoints') }}</j-permission-button></template><j-permission-button hasPermission="data-collect:add" @click="pointAction('batch')">{{ $t('collectorWorkspace.empty.batchAdd') }}</j-permission-button></template>
               </WorkspaceEmpty></template>
@@ -222,7 +224,7 @@
         </div>
       </main></template>
     </ResponsiveSplitter>
-    <a-modal v-if="choosingAction" :open="true" :title="actionTitle" :ok-button-props="{ disabled: !actionCollector }" @cancel="choosingAction = undefined" @ok="confirmPointAction">
+    <a-modal v-if="choosingAction" :open="true" :title="actionTitle" :ok-button-props="{ disabled: !actionCollector }" @cancel="cancelPointAction" @ok="confirmPointAction">
       <a-form layout="vertical">
         <a-form-item :label="$t('collectorWorkspace.collector')" required>
           <a-select v-model:value="actionCollector" show-search option-filter-prop="label" :options="actionOptions" />
@@ -250,7 +252,7 @@
         :dirty="dirty"
         :saving="saving"
         :error="draftError"
-        @apply="draft.apply"
+        @apply="applyPointDraft"
         @restore="draft.restore"
         @cancel-new="cancelNew"
         @close="closePoint"
@@ -346,7 +348,7 @@ const DiagnosticContent = defineAsyncComponent(() => import('./components/worksp
 const ProviderChooser = defineAsyncComponent(() => import('./components/workspace/ProviderChooser.vue'))
 const PointBatchEditor = defineAsyncComponent(() => import('./components/workspace/PointBatchEditor.vue'))
 const PointHistoryPanel = defineAsyncComponent(() => import('./components/workspace/PointHistoryPanel.vue'))
-const { data, runtime, draft, batch, root, main, content, navigation, editorTarget, configurationEditor, objectTarget, objectKey, objectValue, objectDraft, objectEditor, sharedCount, objectSaved, folded, inline, view, editingId, advanced, objectForm, choosingProvider, setupProvider, startCollection, diagnosticId, diagnosticState, refresh, select, returnChannel, returnToList, cancelSetup, editObject, selectPoint, startBatch, closePoint, addPoint, cancelNew, diagnose, diagnosticVisibility, closeDiagnostic, visiblePoints } = useCollectionWorkspace()
+const { data, runtime, draft, batch, root, main, content, navigation, editorTarget, configurationEditor, objectTarget, objectKey, objectValue, objectDraft, objectEditor, sharedCount, objectSaved, folded, inline, view, editingId, advanced, objectForm, choosingProvider, setupProvider, startCollection, diagnosticId, diagnosticState, refresh, select, returnChannel, returnToList, cancelSetup, editObject, selectPoint, startBatch, closePoint, addPoint, cancelNew, diagnose, diagnosticVisibility, closeDiagnostic, visiblePoints } = useCollectionWorkspace({ pagedPoints: true })
 const navigationContent = ref<InstanceType<typeof ObjectNavigation>>()
 const history = usePointHistory(data, point => selectPoint(point.id))
 const controlsContent = ref<HTMLElement>()
@@ -355,6 +357,13 @@ const controlsHeight = computed(() => navigation.value?.compact || navigation.va
 const { pointScope, collector, channel, selectedChannelId, collectors, filteredCollectors, channels, providers, points, filteredPoints, selectedPoint, selectedLoading, selectedError, initializing, loading, pointLoading, ordering, indexTime, error, valueError, paused, total, search, pointSearch, pointState, collectorState, pointSort, collectorSort } = data
 const headingAnchor=ref<HTMLElement>(),channelAnchor=ref<HTMLElement>(),channelPreviewOpen=ref(false)
 const pointCollection=ref<InstanceType<typeof PointCollection>>()
+const pointPageProps = computed(() => data.ordinaryPoints.value ? {
+  pageTotal: data.pointTotal.value,
+  pageHasMore: data.pointHasMore.value,
+  pageLoading: data.pointPageLoading.value,
+  pageError: data.pointPageError.value,
+  pageKey: data.pointQuery.value?.key,
+} : {})
 const pointLookup=useWorkspacePointLookup(data,select,pointCollection)
 const headingObject=computed(()=>collector.value || (selectedChannelId.value ? channel.value : undefined))
 const editorCollector = computed(() => data.pointOwner(data.selectedPointId.value))
@@ -394,12 +403,14 @@ function openSettings(kind:'channel'|'collector',event:MouseEvent) {
   else editObject({kind,object,anchor,trigger:kind === 'channel' && collector.value ? anchor : event.currentTarget as HTMLElement,surface:kind === 'channel' && collector.value ? 'channel' : 'header'})
 }
 const mountedEditor = shallowRef<CollectorObject>()
-const editingSummary = computed(() => points.value.find(point => point.id === editingId.value))
+const editingSummary = computed(() => data.pointsById.value.get(editingId.value))
 watch(() => collector.value?.id, () => { mountedEditor.value=undefined;channelPreviewOpen.value=false })
 const { state: selection, busy: batchBusy } = batch
 const listReading = computed(() => data.trialState.value.scope === 'list' && data.trialState.value.running)
 const { t } = useI18n()
 const route = useRoute(), router = useRouter(), workspacePath = route.path
+watch([() => route.path, () => collector.value?.id, data.selectedPointId], () => data.cancelPointLocation('anchor'), {flush:'sync'})
+onScopeDispose(() => data.cancelPointLocation('anchor'))
 const favoriteScope = computed(() => pointFavoritesScope('edge-runtime'))
 const favorites = shallowRef<Set<string>>(new Set())
 function refreshFavorites() { favorites.value = loadPointFavorites(favoriteScope.value) }
@@ -413,18 +424,34 @@ function toggleFavorite(id: string) {
   favorites.value = next
 }
 // 工作台只定位一次。等目录排序和虚拟列表就绪，避免后续刷新把用户拉回原点位。
-watch([() => route.query.pointId, initializing, pointLoading, ordering, pointCollection], async ([id]) => {
+watch([() => route.query.pointId, initializing, pointLoading, ordering, pointCollection, data.pointQuery, data.pointPageLoading, data.pointPageError], async ([id], _previous, onCleanup) => {
   if (route.path !== workspacePath || route.query.scopeType !== 'collector' || typeof id !== 'string' || !id) return
-  if (initializing.value || pointLoading.value || ordering.value || error.value) return
+  if (initializing.value || pointLoading.value || ordering.value || error.value || (data.ordinaryPoints.value && (!data.pointQuery.value || data.pointPageLoading.value || data.pointPageError.value))) return
   if (!collector.value) {
     onlyMessage(t('collectorPointLookup.notFound'), 'warning')
     return
   }
   if (collector.value.id !== route.query.scopeId || !pointCollection.value) return
-  await nextTick()
-  if (route.path !== workspacePath || route.query.pointId !== id || !pointCollection.value) return
-  void router.replace({ path: workspacePath, query: { ...route.query, pointId: undefined } })
-  if (!await pointCollection.value.reveal(id)) onlyMessage(t('collectorPointLookup.notFound'), 'warning')
+  const owner = collector.value.id
+  let pending = true
+  onCleanup(() => { if (pending && data.ordinaryPoints.value) data.cancelPointLocation(); pending = false })
+  try {
+    const result = data.ordinaryPoints.value ? await data.locatePoint(owner, id) : 'found'
+    if (!pending || result === 'cancelled' || route.path !== workspacePath || route.query.pointId !== id || collector.value?.id !== owner) return
+    pending = false
+    if (result === 'notFound') {
+      onlyMessage(t('collectorPointLookup.notFound'), 'warning')
+      void router.replace({ path: workspacePath, query: { ...route.query, pointId: undefined } })
+      return
+    }
+    await nextTick()
+    if (route.path !== workspacePath || route.query.pointId !== id || collector.value?.id !== owner || !pointCollection.value) return
+    if (!await pointCollection.value.reveal(id)) { onlyMessage(t('collectorPointLookup.notFound'), 'warning'); return }
+    void router.replace({ path: workspacePath, query: { ...route.query, pointId: undefined } })
+  } catch (cause) {
+    if (pending) onlyMessage(cause instanceof Error ? cause.message : t('collectorWorkspace.loadFailed'), 'error')
+    pending = false
+  }
 }, { flush: 'post' })
 const pendingWrite = ref(''),
   writeTarget = shallowRef<PointRow>()
@@ -467,48 +494,95 @@ async function openPointWrite(point: PointRow) {
   }
 }
 const pointFiltered = computed(() => !!(data.pointMatch.value || pointState.value))
+const emptyPointFiltered = computed(() => !!pointFiltered.value && (data.ordinaryPoints.value || !!points.value.length))
 const collectorFiltered = computed(() => !!(data.collectorMatch.value || collectorState.value))
 const savedPointCount = computed(() => points.value.length - data.unsavedPoints.value.filter(point => point.collectorId === collector.value?.id).length)
-const pointCountLabel = computed(() => pointFiltered.value
-  ? t('collectorNavigation.filteredPoints', { count: selection.value.total, total: savedPointCount.value })
-  : t('collectorWorkspace.pointCount', { count: savedPointCount.value }))
+const pointCountLabel = computed(() => {
+  const total = data.ordinaryPoints.value ? data.pointScopeTotal.value ?? '—' : savedPointCount.value
+  const matched = data.ordinaryPoints.value ? data.pointTotal.value ?? '—' : selection.value.total
+  return pointFiltered.value
+    ? t('collectorNavigation.filteredPoints', { count: matched, total })
+    : t('collectorWorkspace.pointCount', { count: total })
+})
 const batchLabelKey = computed(() => selection.value.keys.length ? 'collectorBatch.editSelected'
   : pointFiltered.value ? 'collectorBatch.editFiltered' : 'collectorBatch.editAll')
-const batchEntryLabel = computed(() => t(batchLabelKey.value, { count: selection.value.keys.length || filteredPoints.value.length }))
+const batchEntryLabel = computed(() => t(batchLabelKey.value, { count: selection.value.keys.length ? (data.ordinaryPoints.value ? batch.selectedTargets.value.length : selection.value.keys.length) : (data.ordinaryPoints.value ? data.pointTotal.value ?? '—' : filteredPoints.value.length) }))
 const pointTools = ref<InstanceType<typeof WorkspacePointTools>>()
 const collectImport = ref<InstanceType<typeof CollectImport>>()
+const pendingDraftLocation = shallowRef<{ id: string; owner: string; scope: string }>()
 async function locateDraft(id: string) {
   if (saving.value || !draft.hasPointDraft(id)) return
+  const owner = draft.pointDraft(id)?.collectorId || data.pointOwner(id)?.id
   if (!filteredPoints.value.some(point => point.id === id)) {
     closePoint(false)
     clearListFilters()
     await nextTick()
   }
+  if (data.ordinaryPoints.value && owner) {
+    pendingDraftLocation.value = { id, owner, scope: collector.value?.id || '' }
+    return
+  }
   if (await pointCollection.value?.reveal(id) && editingId.value !== id) selectPoint(id)
 }
+watch([pendingDraftLocation, pointLoading, ordering, pointCollection, data.pointQuery, data.pointPageLoading, data.pointPageError], async ([pending], _previous, onCleanup) => {
+  if (!pending || pointLoading.value || ordering.value || (data.ordinaryPoints.value && data.pointPageLoading.value) || !pointCollection.value) return
+  if ((collector.value?.id || '') !== pending.scope || !pointScope.value) { pendingDraftLocation.value=undefined;return }
+  if (data.ordinaryPoints.value && !data.pointQuery.value) return
+  if (error.value || (data.ordinaryPoints.value && data.pointPageError.value)) {
+    onlyMessage(error.value || data.pointPageError.value, 'error');pendingDraftLocation.value=undefined;return
+  }
+  let active = true
+  onCleanup(() => { if (active && data.ordinaryPoints.value) data.cancelPointLocation(); active = false })
+  try {
+    const result = data.ordinaryPoints.value ? await data.locatePoint(pending.owner, pending.id) : 'found'
+    if (!active) return
+    if (result === 'cancelled') { active=false;pendingDraftLocation.value=undefined;return }
+    active = false
+    if (result === 'notFound') onlyMessage(t('collectorPointLookup.notFound'), 'warning')
+    else {
+      await nextTick()
+      if (pendingDraftLocation.value !== pending || (collector.value?.id || '') !== pending.scope) return
+      if (await pointCollection.value?.reveal(pending.id) && editingId.value !== pending.id) selectPoint(pending.id)
+    }
+    if (pendingDraftLocation.value === pending) pendingDraftLocation.value=undefined
+  } catch (cause) {
+    if (active) { onlyMessage(cause instanceof Error ? cause.message : t('collectorWorkspace.loadFailed'), 'error');pendingDraftLocation.value=undefined }
+    active = false
+  }
+}, { flush: 'post' })
 function clearListFilters() {
   if(pointScope.value) { pointSearch.value=[];pointState.value='';data.filterPoints() }
   else { search.value=[];collectorState.value='';data.filterCollectors() }
 }
-const batchEditor = usePointBatchEditor(collector, points, computed(() => pointTools.value?.batchAdapter), data.loadPoints)
+const batchEditor = usePointBatchEditor(collector, points, computed(() => pointTools.value?.batchAdapter), data.refreshPointsAfterWrite)
 const batchHeading = ref<HTMLElement>(), batchTools = ref<HTMLElement>()
 let pointScroll = 0, pointScrollCollector = '', pointPosition:ReturnType<InstanceType<typeof PointCollection>['getPosition']> | undefined
+let pointPositionOwner = ''
+const pendingPointRestore = shallowRef<{ position: NonNullable<typeof pointPosition>; owner: string; scope: string; scroll: number }>()
 type PointAction = 'add' | 'batch' | 'import' | 'diagnose'
 const choosingAction = ref<PointAction>()
 const actionCollector = ref<string>()
+type BatchTarget = Awaited<ReturnType<typeof batch.resolveBatchTargets>>[number]
+const ordinaryBatchContext = shallowRef<{ query: NonNullable<typeof data.pointQuery.value>; keys: string[]; targets: BatchTarget[] }>()
 const actionTitle = computed(() => {
   if (choosingAction.value === 'batch') return batchEntryLabel.value
   if (choosingAction.value === 'diagnose') return t('collectorWorkspace.diagnostics')
   return t(choosingAction.value === 'add' ? 'collectorWorkspace.newPoint' : 'Point.index.400149-2')
 })
 const batchIds = computed(() => selection.value.keys.length ? selection.value.keys
-  : filteredPoints.value.filter(point => !point.id.startsWith('_new:')).map(point => point.id))
+  : (data.ordinaryPoints.value ? points.value : filteredPoints.value).filter(point => !point.id.startsWith('_new:')).map(point => point.id))
 const actionOptions = computed(() => {
   const counts = new Map<string, number>()
   if (choosingAction.value === 'batch') {
-    for (const id of batchIds.value) {
-      const owner = data.pointsById.value.get(id)?.collectorId
-      if (owner) counts.set(owner, (counts.get(owner) || 0) + 1)
+    if (data.ordinaryPoints.value && ordinaryBatchContext.value) {
+      for (const point of ordinaryBatchContext.value.targets) {
+        if (point.collectorId) counts.set(point.collectorId, (counts.get(point.collectorId) || 0) + 1)
+      }
+    } else {
+      for (const id of batchIds.value) {
+        const owner = data.pointsById.value.get(id)?.collectorId
+        if (owner) counts.set(owner, (counts.get(owner) || 0) + 1)
+      }
     }
   }
   return collectors.value.filter(item => !counts.size || counts.has(item.id)).map(item => ({
@@ -517,7 +591,28 @@ const actionOptions = computed(() => {
       ? t('collectorWorkspace.pointCount', { count: counts.get(item.id) }) : ''].filter(Boolean).join(' · '),
   }))
 })
-function pointAction(action: PointAction) {
+async function pointAction(action: PointAction) {
+  if (action === 'batch' && data.ordinaryPoints.value) {
+    if (batchBusy.value || saving.value || draft.hasCurrentChanges.value) return
+    const query=data.pointQuery.value, owner=collector.value?.id, keys=[...selection.value.keys]
+    if (!query) return
+    if (keys.length && batch.selectedTargets.value.length !== keys.length) { onlyMessage(t('collectorWorkspace.loadFailed'),'error');return }
+    try {
+      const targets=await batch.resolveBatchTargets()
+      if (data.pointQuery.value !== query || collector.value?.id !== owner || !data.ordinaryPoints.value || keys.length !== selection.value.keys.length || keys.some((id,index)=>id !== selection.value.keys[index])) return
+      if (owner) {
+        if (targets.some(point=>point.collectorId !== owner)) throw new Error(t('collectorWorkspace.loadFailed'))
+        await enterBatch(targets.map(point=>point.id),t(batchLabelKey.value,{count:targets.length}))
+      } else {
+        ordinaryBatchContext.value={query,keys,targets}
+        choosingAction.value=action
+        actionCollector.value=actionOptions.value.length === 1 ? actionOptions.value[0].value : undefined
+      }
+    } catch(cause) {
+      if (data.pointQuery.value === query) onlyMessage(cause instanceof Error ? cause.message : t('collectorWorkspace.loadFailed'), 'error')
+    }
+    return
+  }
   if (!collector.value) {
     choosingAction.value = action
     actionCollector.value = actionOptions.value.length === 1 ? actionOptions.value[0].value : undefined
@@ -528,15 +623,23 @@ function pointAction(action: PointAction) {
   else if (action === 'diagnose') diagnose('collector', collector.value)
   else void enterBatch(batchIds.value, batchEntryLabel.value)
 }
+function cancelPointAction() { choosingAction.value=undefined;ordinaryBatchContext.value=undefined }
 // 进入选定采集器后执行操作，批量编辑只带入该采集器下已筛选或勾选的点位。
 const pendingAction = shallowRef<{ owner: string; action: PointAction; ids: string[]; label: string }>()
 async function confirmPointAction() {
   const owner = collectors.value.find(item => item.id === actionCollector.value)
   const action = choosingAction.value
   if (!owner || !action) return
-  const ids = action === 'batch' ? batchIds.value.filter(id => data.pointsById.value.get(id)?.collectorId === owner.id) : []
+  const context=ordinaryBatchContext.value
+  if (action === 'batch' && (context || data.ordinaryPoints.value) && (!context || !data.ordinaryPoints.value || data.pointQuery.value !== context.query || context.keys.length !== selection.value.keys.length || context.keys.some((id,index)=>id !== selection.value.keys[index]))) {
+    cancelPointAction();onlyMessage(t('collectorWorkspace.loadFailed'),'error');return
+  }
+  const ids = action !== 'batch' ? [] : context && data.ordinaryPoints.value
+    ? context.targets.filter(point=>point.collectorId === owner.id).map(point=>point.id)
+    : batchIds.value.filter(id => data.pointsById.value.get(id)?.collectorId === owner.id)
+  if (action === 'batch' && context && context.targets.length && !ids.length) { cancelPointAction();onlyMessage(t('collectorWorkspace.loadFailed'),'error');return }
   const label = t(batchLabelKey.value, { count: ids.length })
-  choosingAction.value = undefined
+  cancelPointAction()
   await select(owner)
   if (collector.value?.id === owner.id) pendingAction.value = { owner: owner.id, action, ids, label }
 }
@@ -544,18 +647,63 @@ watch([pendingAction, () => collector.value?.id, pointLoading, ordering], () => 
   const pending = pendingAction.value
   if (!pending || pointLoading.value || ordering.value) return
   pendingAction.value = undefined
-  if (route.path !== workspacePath || collector.value?.id !== pending.owner || error.value) return
+  if (route.path !== workspacePath || collector.value?.id !== pending.owner || error.value || (data.ordinaryPoints.value && data.pointPageError.value)) return
   if (pending.action === 'batch') void enterBatch(pending.ids, pending.label)
   else pointAction(pending.action)
 }, { flush: 'post' })
 async function enterBatch(ids: string[], scope: string) {
   if (draft.hasCurrentChanges.value || batchBusy.value || saving.value) return
+  const ordinary=data.ordinaryPoints.value
   pointScroll = content.value?.scrollTop || 0
   pointPosition = pointCollection.value?.getPosition()
   pointScrollCollector = collector.value?.id || ''
-  closePoint(); closeDiagnostic(); objectForm.value = undefined; await batchEditor.start(ids,scope); batch.clear(); data.setVisiblePoints([])
+  pointPositionOwner = pointPosition?.id ? data.pointsById.value.get(pointPosition.id)?.collectorId || pointScrollCollector : ''
+  closePoint(); closeDiagnostic(); objectForm.value = undefined
+  const ownerPoints = points.value.filter(point => point.collectorId === collector.value?.id && !point.id.startsWith('_new:'))
+  const completeDirectory = !ordinary && !pointLoading.value && !error.value && collector.value && data.pointScopeTotal.value === ownerPoints.length
+    ? ownerPoints : undefined
+  await batchEditor.start(ids,scope,completeDirectory)
+  if (ordinary && !batchEditor.open.value) return
+  if (ordinary && !batchEditor.ready.value) {
+    onlyMessage(batchEditor.error.value || t('collectorWorkspace.loadFailed'),'error')
+    if (!batchEditor.rows.value.length) { batchEditor.close(); return }
+  }
+  batch.clear(); data.setVisiblePoints([])
 }
-watch(batchEditor.open, async open => { if (!open) { await nextTick(); if (content.value && collector.value?.id === pointScrollCollector) { content.value.scrollTop = pointScroll; if(pointPosition)await pointCollection.value?.restorePosition(pointPosition) } } })
+watch(batchEditor.open, async open => {
+  if (open) return
+  await nextTick()
+  const position=pointPosition, owner=pointPositionOwner, scope=pointScrollCollector
+  if (!content.value || (collector.value?.id || '') !== scope) return
+  if (data.ordinaryPoints.value && position?.id && owner) { pendingPointRestore.value={position,owner,scope,scroll:pointScroll};return }
+  content.value.scrollTop=pointScroll
+  if(position)await pointCollection.value?.restorePosition(position)
+})
+watch([pendingPointRestore, pointLoading, ordering, pointCollection, data.pointQuery, data.pointPageLoading, data.pointPageError], async ([pending], _previous, onCleanup) => {
+  if (!pending || pointLoading.value || ordering.value || (data.ordinaryPoints.value && data.pointPageLoading.value) || !pointCollection.value) return
+  if ((collector.value?.id || '') !== pending.scope || batchEditor.open.value) { pendingPointRestore.value=undefined;return }
+  if (data.ordinaryPoints.value && !data.pointQuery.value) return
+  if (error.value || data.pointPageError.value) { onlyMessage(error.value || data.pointPageError.value, 'error');pendingPointRestore.value=undefined;return }
+  let active=true
+  onCleanup(()=>{if(active && data.ordinaryPoints.value)data.cancelPointLocation('anchor');active=false})
+  try {
+    const result=data.ordinaryPoints.value ? await data.locatePoint(pending.owner,pending.position.id!,'anchor') : 'found'
+    if (!active) return
+    if (result === 'cancelled') { active=false;pendingPointRestore.value=undefined;return }
+    active=false
+    if (result === 'notFound') onlyMessage(t('collectorPointLookup.notFound'), 'warning')
+    else {
+      await nextTick()
+      if (pendingPointRestore.value !== pending || (collector.value?.id || '') !== pending.scope || batchEditor.open.value) return
+      if(content.value)content.value.scrollTop=pending.scroll
+      await pointCollection.value?.restorePosition(pending.position)
+    }
+    if(pendingPointRestore.value === pending)pendingPointRestore.value=undefined
+  } catch(cause) {
+    if(active){onlyMessage(cause instanceof Error ? cause.message : t('collectorWorkspace.loadFailed'), 'error');pendingPointRestore.value=undefined}
+    active=false
+  }
+}, {flush:'post'})
 const moreOpen = ref(false)
 const moreTrigger = ref<HTMLButtonElement>(), moreActions = ref<HTMLElement>()
 // 浮层挂载在页面末尾；Tab 从入口进入首个可用操作，Shift+Tab 返回入口。
@@ -592,6 +740,24 @@ const stateOptions = computed(() => [
   {value:'disabled', label:t('collectorWorkspace.disabled'), icon:'PauseCircleOutlined', description:t('collectorList.disabledHint')},
 ].map(option=>({...option,count:data.stateCounts.value[option.value]})))
 const { model, dirty, saving, error: draftError, revision, currentDrafts } = draft
+async function applyPointDraft(validate: () => Promise<unknown>, isCurrent?: () => boolean) {
+  const position=pointCollection.value?.getPosition(), oldId=data.selectedPointId.value
+  const owner=position?.id ? data.pointsById.value.get(position.id)?.collectorId || collector.value?.id : undefined
+  const scope=collector.value?.id || ''
+  await draft.apply(validate,isCurrent)
+  if (!data.ordinaryPoints.value || !position?.id || !owner || draft.error.value || draft.dirty.value || (collector.value?.id || '') !== scope || data.pointLoading.value || data.pointPageLoading.value || data.pointPageError.value) return
+  const id=position.id === oldId ? data.selectedPointId.value : position.id
+  if (!id) return
+  const query=data.pointQuery.value, selected=data.selectedPointId.value
+  if (!query || route.path !== workspacePath) return
+  try {
+    const result=await data.locatePoint(owner,id,'anchor')
+    if (result === 'cancelled' || (collector.value?.id || '') !== scope || data.pointQuery.value !== query || data.selectedPointId.value !== selected || route.path !== workspacePath) return
+    if (result === 'notFound') { onlyMessage(t('collectorPointLookup.notFound'), 'warning');return }
+    await nextTick()
+    if ((collector.value?.id || '') === scope && data.pointQuery.value === query && data.selectedPointId.value === selected && route.path === workspacePath) await pointCollection.value?.restorePosition({...position,id})
+  } catch (cause) { onlyMessage(cause instanceof Error ? cause.message : t('collectorWorkspace.loadFailed'), 'error') }
+}
 const pointStateAction = computed(() => {
   const point = model.value
   if (!point || point.id.startsWith('_new:')) return
@@ -607,7 +773,7 @@ const pointDeleteAction = computed(() => {
     if (editingId.value === id) closePoint(false)
     if (diagnosticId.value === id) closeDiagnostic()
     onlyMessage(t('Point.index.400149-14'))
-    if (data.pointOwner(id)?.id === collectorId) await data.loadPoints()
+    if (data.pointOwner(id)?.id === collectorId) await data.refreshPointsAfterWrite()
   }).find(action => action.key === 'delete')
 })
 async function onCollectionCreated(value: CollectorObject) { setupProvider.value = undefined; configurationEditor.value = undefined; await refresh(); select(value) }

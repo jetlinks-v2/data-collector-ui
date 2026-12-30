@@ -66,7 +66,7 @@ export function newBatchPoint(collector: CollectorObject, id: string): PointRow 
     interval: template.interval ?? 1000, accessModes: template.accessModes || ['read'], features: template.features || [],
   }
 }
-export function batchIssues(rows: PointBatchRow[], directory: PointRow[], adapter?: PointBatchAdapter): Map<string, string[]> {
+export function batchIssues(rows: PointBatchRow[], directory: Pick<PointRow, 'id' | 'pointKey'>[], adapter?: PointBatchAdapter): Map<string, string[]> {
   const replacing = new Set(rows.flatMap(row => row.baseline ? [row.point.id] : []))
   const keys = new Map<string, number>()
   for (const point of directory) if (!replacing.has(point.id) && point.pointKey) keys.set(point.pointKey, (keys.get(point.pointKey) || 0) + 1)
