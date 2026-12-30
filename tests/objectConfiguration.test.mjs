@@ -16,7 +16,7 @@ function load(name, mocks) {
 }
 const settle = async () => { await Promise.resolve(); await vue.nextTick(); await Promise.resolve() }
 
-function objectEditor(kind='channel', update=async()=>({success:true}), draft) {
+function objectEditor(kind='channel', update=async()=>({success:true}), draft, initial={}) {
   const calls=[], injections=new Map()
   let saved=0
   const save=async (id,payload)=>{calls.push({id,payload});return update(id,payload)}
@@ -24,10 +24,10 @@ function objectEditor(kind='channel', update=async()=>({success:true}), draft) {
     vue:{...vue,provide:(key,value)=>injections.set(key,value),onBeforeUnmount:vue.onScopeDispose},
     'lodash-es':lodash,'vue-i18n':translations,'@jetlinks-web/utils':{onlyMessage(){}},
     '../../../api/data-collect/channel':{update:save},
-    '../../../api/data-collect/collector':{update:save,queryPointMetadata:async()=>({success:true,result:{}})},
+    '../../../api/data-collect/collector':{update:save,save:payload=>save(undefined,payload),queryPointMetadata:async()=>({success:true,result:{}})},
     '../../../utils/utils':{devGetProtocol:async()=>'<template><div /></template>'},'../data':{},
   })
-  const value={id:'object',name:'Original',provider:'example',configuration:{host:'192.0.2.1'},managedConfiguration:{diagnosticsEnabled:true},features:[],accessModes:['read'],interval:1000}
+  const value={id:'object',name:'Original',provider:'example',configuration:{host:'192.0.2.1'},managedConfiguration:{diagnosticsEnabled:true},features:[],accessModes:['read'],interval:1000,...initial}
   const scope=vue.effectScope()
   const editor=scope.run(()=>useObjectConfiguration({kind,value,channels:[],providers:[{id:'example',name:'Example'}],draft},()=>saved++))
   return {editor,scope,calls,injections,saved:()=>saved}
@@ -47,6 +47,56 @@ test('saving configuration never replays the opening lifecycle state',async()=>{
       assert.equal('runningState' in state.calls[0].payload,false)
     } finally {state.scope.stop()}
   }
+})
+
+test('toggling collector diagnostics preserves the original plugin configuration with or without a point template', async () => {
+  const template = { configuration: { outputHandler: 'edgeCollectorDataHandler' }, managedConfiguration: { diagnosticsEnabled: false } }
+  for (const configuration of [{ host: '192.0.2.1' }, { host: '192.0.2.1', template }]) {
+    const managedConfiguration = { diagnosticsEnabled: true, extra: { enabled: true } }
+    const state = objectEditor('collector', undefined, undefined, { configuration: structuredClone(configuration), managedConfiguration })
+    try {
+      await settle()
+      const { editor } = state
+      editor.model.configuration.pluginDefault = 100
+      editor.ready()
+      for (const diagnosticsEnabled of [false, true]) {
+        editor.model.collectorManagedConfiguration.diagnosticsEnabled = diagnosticsEnabled
+        assert.equal(editor.dirty.value, true)
+        assert.equal(editor.connectionChanged.value, false)
+        await editor.save(async () => {})
+        const { payload } = state.calls.at(-1)
+        assert.deepEqual(payload.managedConfiguration, { ...managedConfiguration, diagnosticsEnabled })
+        assert.deepEqual(payload.configuration, configuration)
+        assert.equal('collectorManagedConfiguration' in payload, false)
+      }
+    } finally { state.scope.stop() }
+  }
+})
+
+test('a new collector draft restores diagnostics independently of point defaults and saves both scopes', async () => {
+  const initial = { id: '', managedConfiguration: undefined }
+  const first = objectEditor('collector', undefined, undefined, initial)
+  let draft
+  try {
+    await settle()
+    first.editor.ready()
+    const { model } = first.editor
+    model.collectorManagedConfiguration ||= {}
+    model.collectorManagedConfiguration.diagnosticsEnabled = true
+    model.managedConfiguration = { diagnosticsEnabled: false }
+    draft = first.editor.snapshot()
+  } finally { first.scope.stop() }
+  const state = objectEditor('collector', undefined, draft, initial)
+  try {
+    await settle()
+    state.editor.ready()
+    assert.equal(state.editor.dirty.value, true)
+    await state.editor.save(async () => {})
+    const { payload } = state.calls[0]
+    assert.deepEqual(payload.managedConfiguration, { diagnosticsEnabled: true })
+    assert.deepEqual(payload.configuration.template.managedConfiguration, { diagnosticsEnabled: false })
+    assert.equal('collectorManagedConfiguration' in payload, false)
+  } finally { state.scope.stop() }
 })
 
 test('a new-point output destination stays in the template, not the collector connection', async () => {
