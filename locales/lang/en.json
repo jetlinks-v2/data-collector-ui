@@ -861,6 +861,7 @@
   },
   "collectorWaveObservation": {
     "title": "Live verification",
+    "missingWindows": "Missing full windows in this run · {n}",
     "snapshot": "At last observation",
     "disabled": "Point disabled",
     "paused": "Observation paused",

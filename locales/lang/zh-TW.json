@@ -569,6 +569,7 @@
   },
   "collectorWaveObservation": {
     "title": "執行驗證",
+    "missingWindows": "本段缺失 {n} 個完整視窗",
     "snapshot": "依觀測快照顯示",
     "disabled": "點位已停用",
     "paused": "已暫停觀測",

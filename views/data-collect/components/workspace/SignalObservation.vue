@@ -12,6 +12,9 @@
       </template>
     </header>
     <template v-if="view.status === 'observing'">
+      <div v-if="view.missingWindowCount">
+        {{ $t('collectorWaveObservation.missingWindows', { n: view.missingWindowCount.toLocaleString() }) }}
+      </div>
       <details>
         <summary>
           <template v-if="view.block">{{ view.block.rate.toLocaleString() }} Hz · </template>

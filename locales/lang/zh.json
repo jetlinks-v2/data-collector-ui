@@ -861,6 +861,7 @@
   },
   "collectorWaveObservation": {
     "title": "运行验证",
+    "missingWindows": "本段缺失 {n} 个完整窗口",
     "snapshot": "按观测快照显示",
     "disabled": "点位已停用",
     "paused": "已暂停观测",

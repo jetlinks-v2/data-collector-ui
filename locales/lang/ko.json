@@ -499,6 +499,7 @@
   },
   "collectorWaveObservation": {
     "title": "실시간 확인",
+    "missingWindows": "현재 구간에서 전체 윈도 {n}개 누락",
     "snapshot": "마지막 관측 시점 기준",
     "disabled": "포인트 비활성화됨",
     "paused": "관측 일시 중지됨",

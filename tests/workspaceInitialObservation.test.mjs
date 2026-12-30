@@ -30,6 +30,7 @@ test('signal evidence distinguishes unavailable, first input, last evaluated win
   assert.equal(isSignalPoint({metadata:{dataType:{id:'signal'}}}),true)
   assert.equal(isSignalPoint({metadata:{dataType:{type:'array'}},latest:point.latest}),false)
   assert.equal(observe(point).waitingFirst,undefined,'old node without a child view')
+  assert.equal(observe(point).missingWindowCount,undefined)
   assert.equal(observe(point,true).status,'paused')
   assert.equal(observe({...point,state:'disabled'}).status,'disabled')
   assert.equal(observe({...point,runtime:{available:true,execution:{role:'standby'},metrics}}).status,'unavailable')
@@ -66,6 +67,14 @@ test('signal evidence distinguishes unavailable, first input, last evaluated win
   values.receivedCount = field(1e6)
   assert.equal(observe(point).quality,'incomplete','a full but bad window is not valid')
   values.quality = field('good')
+  values.missingWindowCount = field('3')
+  assert.equal(observe(point).missingWindowCount,3)
+  assert.equal(observe(point).quality,'good')
+  assert.equal(observe(point).missingResult,false)
+  values.missingWindowCount = field(0)
+  assert.equal(observe(point).missingWindowCount,0,'a new run does not inherit prior gaps')
+  values.missingWindowCount = {available:false,value:3}
+  assert.equal(observe(point).missingWindowCount,undefined)
   values.processingStatus = field('failed')
   point.runtime.currentFailure = {reason:'dispatch'}
   assert.equal(observe(point).processing,'failed')
@@ -310,6 +319,7 @@ test('signal details project the selected group, keep rename data and isolate a 
     await new Promise(resolve => setImmediate(resolve))
     assert.ok(metrics().includes('signal.windowTimestamp'))
     assert.ok(metrics().includes('signal.windowHasResult'))
+    assert.ok(metrics().includes('signal.missingWindowCount'))
     assert.ok(metrics().includes('receivedAgeNanos'))
     const stream = observations.at(-1).observer
     stream.next({data:[{pointId:'first',timestamp:123,parsedData:{rms:0}}]})

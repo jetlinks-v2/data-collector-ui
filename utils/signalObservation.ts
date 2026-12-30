@@ -9,7 +9,8 @@ export function isSignalPoint(point?: PointRow) {
 
 const signalMetrics = [...pointRootMetrics, ...[
   'sampleRateHz', 'codec', 'samplesPerChannel', 'unit', 'valueDomain', 'scale', 'offset', 'timeSource',
-  'windowTimestamp', 'windowHasResult', 'receivedCount', 'sampleCount', 'quality', 'processingStatus', 'windowTimeSource'
+  'windowTimestamp', 'windowHasResult', 'receivedCount', 'sampleCount', 'quality', 'processingStatus', 'windowTimeSource',
+  'missingWindowCount'
 ].map(key => 'signal.' + key)]
 
 export function pointObservationMetrics(selected?: PointRow) {
@@ -48,6 +49,7 @@ export function signalObservation(point: PointRow, paused = false) {
       domain: field('valueDomain'), scale: field('scale'), offset: field('offset')
     } : undefined,
     windowEnd, quality, processing, windowTimeSource: field('windowTimeSource'),
+    missingWindowCount: metricValue(signal, 'missingWindowCount'),
     // 设备可能换段回拨。优先用当前窗自己的结算状态，旧节点才以页面收到的结果时间估计。
     missingResult: windowEnd != null && (hasResult == null
       ? point.latest?.timestamp == null || Number(point.latest.timestamp) < windowEnd

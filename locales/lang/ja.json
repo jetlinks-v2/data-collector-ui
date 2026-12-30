@@ -865,6 +865,7 @@
   },
   "collectorWaveObservation": {
     "title": "稼働確認",
+    "missingWindows": "この区間で窓が {n} 個欠落",
     "snapshot": "最終観測時点",
     "disabled": "ポイントは停止中です",
     "paused": "観測一時停止中",
