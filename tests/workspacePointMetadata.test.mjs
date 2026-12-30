@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import * as vue from 'vue'
 import { cloneDeep, isEqual } from 'lodash-es'
 import { transformSync } from 'esbuild'
+import * as workspace from '../types/workspace.ts'
 
 const require=createRequire(import.meta.url)
 test('the selected point reuses its metadata and coalesces identical plugin notifications',async()=>{
@@ -14,6 +15,7 @@ test('the selected point reuses its metadata and coalesces identical plugin noti
   new Function('require','module','exports',transformSync(source,{loader:'ts',format:'cjs'}).code)(id=>{
     if(id==='vue')return {...vue,provide:(key,value)=>provided[key]=value,onBeforeUnmount(){}}
     if(id==='lodash-es')return {cloneDeep,isEqual}
+    if(id.endsWith('/types/workspace'))return workspace
     if(id==='vue-i18n')return {useI18n:()=>({t:key=>key})}
     if(id.endsWith('/utils/utils'))return {devGetProtocol:async()=>'<template />'}
     if(id.endsWith('/api/data-collect/collector'))return {queryPointMetadata:(provider,input)=>new Promise(resolve=>requests.push({provider,input,resolve}))}

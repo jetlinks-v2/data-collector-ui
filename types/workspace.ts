@@ -132,6 +132,8 @@ export interface PointCapabilities {
 }
 export const stateValue = (state?: StateValue): string => typeof state === 'string' ? state : state?.value || ''
 export const accessValues = (point: CollectorObject): string[] => (point.accessModes || []).map(stateValue)
+export const pointTypeId = (type?: PointDataType) => type?.type || type?.id
+export const isSignalType = (type?: PointDataType) => pointTypeId(type) === 'signal'
 
 /** 保护状态与当前故障独立于生命周期；历史故障不能冒充仍在失败。 */
 export function objectDisplayState(object: CollectorObject): StateValue | undefined {

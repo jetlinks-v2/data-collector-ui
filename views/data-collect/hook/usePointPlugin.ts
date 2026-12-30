@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { devGetProtocol } from '../../../utils/utils'
 import { queryPointMetadata } from '../../../api/data-collect/collector'
 import { DATA_COLLECTOR_SAVE_TYPE } from '../data'
-import type { CollectorObject, PluginConfiguration, PointCapabilities } from '../../../types/workspace'
+import { isSignalType, pointTypeId, stateValue, type CollectorObject, type PluginConfiguration, type PointCapabilities } from '../../../types/workspace'
 
 const resources = new Map<string, Promise<string | undefined>>()
 type Source = { configuration: PluginConfiguration; metadata: PointCapabilities }
@@ -12,7 +12,6 @@ type Source = { configuration: PluginConfiguration; metadata: PointCapabilities 
 const confirmedSources = new WeakMap<CollectorObject, Source>()
 const scalarKeys = ['codec', 'byteLayout', 'outlier', 'converter', 'processor', 'deadband']
 const scalarFeatures = ['changedOnly', 'storageOutlier', 'storageDeadband']
-const typeOf = (metadata?: PointCapabilities) => metadata?.dataType?.type || metadata?.dataType?.id
 
 /** The same injected model and metadata events serve single and batch configuration. */
 export function usePointPluginContext(model: CollectorObject, collector: CollectorObject, resolved?: CollectorObject) {
@@ -22,7 +21,7 @@ export function usePointPluginContext(model: CollectorObject, collector: Collect
     configuration: cloneDeep(resolved?.configuration || model.configuration || {}),
     metadata: resolved?.metadata || {}
   }
-  const initial = isEqual(model.configuration || {}, confirmed.configuration) && typeOf(confirmed.metadata)
+  const initial = isEqual(model.configuration || {}, confirmed.configuration) && pointTypeId(confirmed.metadata.dataType)
     ? confirmed.metadata
     : resolved?.metadata && isEqual(model.configuration || {}, resolved.configuration || {}) ? resolved.metadata : undefined
   const capabilities = ref<PointCapabilities>(initial || {}), error = ref(''), metadataLoading = ref(false)
@@ -48,8 +47,8 @@ export function usePointPluginContext(model: CollectorObject, collector: Collect
   function commitSource(source: Source, removeConflicts = false) {
     const { metadata } = source
     const managed = model.managedConfiguration!
-    if (typeOf(metadata) === 'signal') {
-      if (removeConflicts) {
+    if (isSignalType(metadata.dataType)) {
+      if (removeConflicts && inputState.change?.removeRules) {
         scalarKeys.forEach(key => { delete managed[key] })
         model.features = model.features!.filter(key => !scalarFeatures.includes(key))
       }
@@ -57,7 +56,7 @@ export function usePointPluginContext(model: CollectorObject, collector: Collect
     } else {
       if (removeConflicts) {
         delete managed.signal
-        const modes = metadata.accessModes?.map(mode => typeof mode === 'string' ? mode : mode.value)
+        const modes = metadata.accessModes?.map(stateValue)
         if (modes?.length && !modes.includes('subscribe')) model.accessModes = [modes.includes('read') ? 'read' : modes[0]]
       }
       if (managed.codec && metadata.autoCodec === false && Array.isArray(metadata.supportCodecs)
@@ -74,15 +73,17 @@ export function usePointPluginContext(model: CollectorObject, collector: Collect
   function resolveSource(metadata: PointCapabilities) {
     const source = { configuration: cloneDeep(model.configuration), metadata }
     const managed = model.managedConfiguration!
-    const type = typeOf(metadata)
+    const wasSignal = isSignalType(confirmed.metadata.dataType)
     // 老插件允许不返回类型，已选择特征的点位必须有明确的输入类型才可继续。
-    if (!type && (managed.signal != null || typeOf(confirmed.metadata) === 'signal')) {
+    if (!pointTypeId(metadata.dataType) && (managed.signal != null || wasSignal)) {
       inputState.incomplete = true
       return
     }
-    const toSignal = type === 'signal'
-    const removeRules = scalarKeys.some(key => managed[key] != null) || model.features!.some(key => scalarFeatures.includes(key))
+    const toSignal = isSignalType(metadata.dataType)
     const canCancel = !isEqual(confirmed.configuration, model.configuration)
+    // 已存信号可能带有不执行的旧规则。仅从其他输入切入时提示清理，后续改源以最近确认的类型为准。
+    const removeRules = toSignal && canCancel && !wasSignal &&
+      (scalarKeys.some(key => managed[key] != null) || model.features!.some(key => scalarFeatures.includes(key)))
     const changeAccess = !isEqual(model.accessModes, ['subscribe']) && canCancel
     if (toSignal ? removeRules || changeAccess : managed.signal != null) {
       candidate = source
@@ -108,7 +109,7 @@ export function usePointPluginContext(model: CollectorObject, collector: Collect
     inputState.change = undefined
   }
   // 沿用已保存的普通点元数据时不重新清理解码器，也不产生初始草稿改动。
-  if (initial && (typeOf(initial) === 'signal' || model.managedConfiguration.signal != null)) resolveSource(initial)
+  if (initial && (isSignalType(initial.dataType) || model.managedConfiguration.signal != null)) resolveSource(initial)
   async function loadMetadata(provider: string, configuration?: PluginConfiguration | false): Promise<void> {
     if (!configuration) {
       ++metadataRevision

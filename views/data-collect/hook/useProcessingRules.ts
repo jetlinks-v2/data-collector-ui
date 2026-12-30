@@ -1,15 +1,14 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Modal } from 'ant-design-vue'
-import type { CollectorObject, PointCapabilities } from '../../../types/workspace'
+import { accessValues, isSignalType, type CollectorObject, type PointCapabilities } from '../../../types/workspace'
 import { getPointDataType } from '../../../api/data-collect/collector'
 import { useProcessingFormula } from './useProcessingFormula'
 import { currentValue, expression } from '../../../utils/processingExpression'
 import { pointCleaning, pointMappings, validPointCleaning, validPointMapping } from '../../../utils/pointProcessing'
 import { processingDraft } from '../../../utils/processingDraft'
 import { pointStorageFeatures as storageFeatures } from '../../../utils/pointStorage'
-import { isSignalType } from '../../../utils/signalObservation'
-import { validSignalOutputs } from '../../../utils/signalFeatures'
+import { signalFeatureIds, validSignalOutputs } from '../../../utils/signalFeatures'
 import { createAlarmConfiguration, useProcessingAlarm } from './useProcessingAlarm'
 import { signalAlgorithms,cleaningSignalAlgorithms,signalDefaults,validSignal,validDecimal,supportsSignalInput,type SignalAlgorithm } from '../../../utils/signalProcessing'
 
@@ -44,11 +43,14 @@ export function useProcessingRules(
   })
   const waveError = computed(() => {
     if (!waveInput.value) return managed.value.signal != null ? t('collectorWaveEdit.incomplete') : ''
-    const modes = getModel().accessModes || []
-    if (modes.length !== 1 || (typeof modes[0] === 'string' ? modes[0] : modes[0].value) !== 'subscribe') {
+    const modes = accessValues(getModel())
+    if (modes.length !== 1 || modes[0] !== 'subscribe') {
       return t('collectorWaveEdit.subscribeOnly')
     }
-    return validSignalOutputs(waveOutputs.value) ? '' : t('collectorWaveEdit.required')
+    const outputs = waveOutputs.value
+    if (validSignalOutputs(outputs)) return ''
+    const unknown = outputs.filter(id => !signalFeatureIds.includes(id))
+    return unknown.length ? t('collectorWaveEdit.unknownOutputs', { ids: unknown.join(', ') }) : t('collectorWaveEdit.required')
   })
   const decodedType = ref<string>()
   let typeRevision = 0

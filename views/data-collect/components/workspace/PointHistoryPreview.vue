@@ -1,6 +1,13 @@
 <template>
   <section v-if="state.kind.value !== 'table' || state.detailsLoading.value || state.detailsError.value" class="cw-history-preview" :aria-label="$t('collectorHistory.title')">
-    <header><a-radio-group v-model:value="state.source.value" size="small" :disabled="state.detailsLoading.value" :aria-label="$t('collectorHistory.source')"><a-radio-button v-for="source in state.sourceOptions.value" :key="source.value" :value="source.value">{{ source.label }}</a-radio-button></a-radio-group><small>{{ state.source.value === 'live' ? $t('collectorHistory.samples', { count: state.samples.value.length }) : $t(`collectorHistory.period.${state.period.value}`) }}</small></header>
+    <header>
+      <a-radio-group v-model:value="state.source.value" size="small" :disabled="state.detailsLoading.value" :aria-label="$t('collectorHistory.source')">
+        <a-radio-button v-for="source in state.sourceOptions.value" :key="source.value" :value="source.value">{{ source.label }}</a-radio-button>
+      </a-radio-group>
+      <small v-if="state.source.value === 'live'">{{ $t('collectorHistory.samples', { count: state.samples.value.length }) }}</small>
+      <small v-else-if="state.signal.value && state.hasMore.value">{{ $t('collectorHistory.loaded', { count: state.samples.value.length, total: state.total.value }) }}</small>
+      <small v-else>{{ $t(`collectorHistory.period.${state.period.value}`) }}</small>
+    </header>
     <a-spin :spinning="state.loading.value || state.detailsLoading.value">
       <p v-if="state.error.value || state.detailsError.value" role="alert">{{ state.error.value || state.detailsError.value }}</p>
       <div v-else-if="state.samples.value.length" class="cw-history-preview-chart"><JEcharts :option="option" :data-option="state.chartData.value" /></div>

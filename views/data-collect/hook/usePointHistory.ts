@@ -43,7 +43,7 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   const dataType = computed<PointDataType | undefined>(() => point.value?.dataType || (signal.value ? { type: 'object' } : decodedType.value || point.value?.metadata?.dataType))
   const groupIndex = ref(0)
   const fieldGroups = computed(() => {
-    const groups = pointHistoryGroups(dataType.value)
+    const groups = pointHistoryGroups(dataType.value, signal.value)
     if (!signal.value) return groups
     return groups.map(fields => fields.map(field => ({
       ...field, name: signalFeatureIds.includes(field.id) ? t(`collectorWaveEdit.${field.id}`) : field.name || field.id,
@@ -51,10 +51,13 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   })
   const groupOptions = computed(() => fieldGroups.value.map((fields, value) => {
     const unit = pointUnit(fields[0].valueType.unit)
+    if (signal.value && !unit && fields.length > 1) {
+      return { value, label: `${fields[0].name || fields[0].id} +${fields.length - 1}` }
+    }
     const names = fields.map(field => field.name || field.id).join(', ')
     return { value, label: signal.value ? unit || names : [unit, names].filter(Boolean).join(' · ') }
   }))
-  const stored = computed(() => details.value ? hasPointHistoryStorage(details.value) : undefined)
+  const stored = computed(() => details.value ? hasPointHistoryStorage(details.value, signal.value) : undefined)
   const buffer = computed(() => { data.historyRevision.value; return target.value ? data.historyCache.read(target.value.collectorId!, target.value.id) : undefined })
   const samples = computed(() => source.value === 'live' ? buffer.value?.samples || [] : rows.value)
   const kind = computed(() => pointHistoryKind(dataType.value, samples.value))
@@ -76,10 +79,11 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   const chart = computed(() => pointHistoryChart(chartSamples.value, dataType.value, indices.value, t('collectorWorkspace.noData'), {
     group: groupIndex.value, signal: signal.value, signalColumns: signalColumns.value,
   }))
-  // 倒序查询达到上限后，先展示已加载的时间段，滑块仍保留整个查询范围。
+  // 悬浮只请求一页，未加载的时段不当作信号空档。展开后的滑块仍保留整个查询范围。
+  const partialPreview = computed(() => preview.value && signal.value && hasMore.value)
   const chartWindow = computed(() => {
     if (selectedRange.value) return selectedRange.value
-    if (!chartLimited.value) return extent.value
+    if (!chartLimited.value && !partialPreview.value) return extent.value
     const start = chartSamples.value[0].timestamp
     const end = chartSamples.value[chartSamples.value.length - 1].timestamp
     return start < end ? [start, end] : extent.value
@@ -110,7 +114,11 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
       feature: { dataZoom: { yAxisIndex: 'none', title: { zoom: t('collectorHistory.selectRange'), back: t('collectorHistory.resetRange') } } },
     },
   }))
-  const chartOption = shallowRef(chartConfiguration.value), chartData = computed(() => ({ ...chart.value.data, xAxis: { id: 'time', min: source.value === 'stored' ? extent.value?.[0] : undefined, max: source.value === 'stored' ? extent.value?.[1] : undefined } }))
+  const chartOption = shallowRef(chartConfiguration.value)
+  const chartData = computed(() => {
+    const axis = partialPreview.value ? chartWindow.value : source.value === 'stored' ? extent.value : undefined
+    return { ...chart.value.data, xAxis: { id: 'time', min: axis?.[0], max: axis?.[1] } }
+  })
   watch(chartConfiguration, value => { if (!isEqual(chartOption.value, value)) chartOption.value = value })
   const tableRows = computed(() => samples.value.slice().reverse().map((row, index) => ({ ...row, rowIndex: index + 2 })))
   const chartActive = computed(() => open.value && !preview.value && view.value === 'chart' && kind.value !== 'table' && source.value === 'stored')

@@ -843,6 +843,7 @@
     "calculation": "Calculations use engineering units. The mean is the arithmetic average. Minimum and maximum retain their signs. Absolute peak is the largest absolute value. Peak-to-peak is maximum minus minimum. Missing samples, poor quality and calculation failures are never filled with zeros.",
     "rmsCalculation": "Total RMS = √(Σx²/N) includes the DC component. AC RMS subtracts the window mean from each sample, then takes the RMS of all N samples.",
     "crestCalculation": "Crest factor = absolute peak ÷ total RMS. The result is a dimensionless ratio without conversion to dB.",
+    "unknownOutputs": "Changes cannot be saved because this version does not support {ids}. The original settings are preserved.",
     "zeroWindow": "An all-zero window omits crest factor and returns the other selected features. If only crest factor is selected, the window has no result.",
     "timestamp": "Windows include the start and exclude the end. Device time reports the end of the window. With receive time, the end is estimated from the arrival time.",
     "store": "Save window features",

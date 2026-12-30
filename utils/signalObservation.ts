@@ -1,10 +1,6 @@
-import { stateValue, type PointDataType, type PointRow } from '../types/workspace'
+import { isSignalType, stateValue, type PointRow } from '../types/workspace'
 import { executingRuntimes, metricValue } from './runtimeMonitoring'
 import { pointRootMetrics } from './workspaceList'
-
-export function isSignalType(type?: PointDataType) {
-  return (type?.type || type?.id) === 'signal'
-}
 
 export function isSignalPoint(point?: PointRow) {
   const input = point?.metadata?.dataType
@@ -13,7 +9,7 @@ export function isSignalPoint(point?: PointRow) {
 
 const signalMetrics = [...pointRootMetrics, ...[
   'sampleRateHz', 'codec', 'samplesPerChannel', 'unit', 'valueDomain', 'scale', 'offset', 'timeSource',
-  'windowTimestamp', 'receivedCount', 'sampleCount', 'quality', 'processingStatus', 'windowTimeSource'
+  'windowTimestamp', 'windowHasResult', 'receivedCount', 'sampleCount', 'quality', 'processingStatus', 'windowTimeSource'
 ].map(key => 'signal.' + key)]
 
 export function pointObservationMetrics(selected?: PointRow) {
@@ -37,6 +33,7 @@ export function signalObservation(point: PointRow, paused = false) {
   const rate = metricValue(signal, 'sampleRateHz')
   const samples = metricValue(signal, 'samplesPerChannel')
   const windowEnd = metricValue(signal, 'windowTimestamp')
+  const hasResult = field('windowHasResult')
   const quality = field('quality')
   const processing = field('processingStatus')
   const receivedAge = metricValue(metrics, 'receivedAgeNanos')
@@ -51,8 +48,10 @@ export function signalObservation(point: PointRow, paused = false) {
       domain: field('valueDomain'), scale: field('scale'), offset: field('offset')
     } : undefined,
     windowEnd, quality, processing, windowTimeSource: field('windowTimeSource'),
-    // 结窗快照与输出增量可能先后到达，只说明页面是否已有该窗的结果。
-    missingResult: windowEnd != null && (point.latest?.timestamp == null || Number(point.latest.timestamp) < windowEnd),
+    // 设备可能换段回拨。优先用当前窗自己的结算状态，旧节点才以页面收到的结果时间估计。
+    missingResult: windowEnd != null && (hasResult == null
+      ? point.latest?.timestamp == null || Number(point.latest.timestamp) < windowEnd
+      : hasResult === 'false'),
     received: metricValue(signal, 'receivedCount'), expected: metricValue(signal, 'sampleCount'),
     waitingWindow: signal?.values.windowTimestamp?.available && windowEnd == null && rate != null,
     waitingOutput: metrics?.values.outputAgeNanos?.available && outputAge == null

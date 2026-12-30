@@ -1,7 +1,7 @@
 <template>
   <div class="cw-wave-settings">
     <div class="cw-wave-title">
-      <strong>{{ $t('collectorWaveEdit.features') }} · {{ outputs.length }}/{{ signalFeatureIds.length }}</strong>
+      <strong>{{ $t('collectorWaveEdit.features') }} · {{ signalFeatureIds.filter(id => outputs.includes(id)).length }}/{{ signalFeatureIds.length }}</strong>
       <small v-if="unit && outputs.some(id => signalFeatureUnit(id, unit))" class="cw-muted">{{ $t('collectorWaveView.amplitudeUnit') }} {{ unit }}</small>
     </div>
     <div class="cw-wave-options" role="group" :aria-label="$t('collectorWaveEdit.features')">
@@ -9,7 +9,7 @@
         v-for="id in signalFeatureIds"
         :key="id"
         :checked="outputs.includes(id)"
-        @change="toggle(id, $event.target.checked)"
+        @change="emit('update:outputs', toggle(outputs, id, $event.target.checked))"
       >{{ $t(`collectorWaveEdit.${id}`) }}</a-checkbox>
     </div>
     <small v-if="error" class="cw-error" role="alert">{{ error }}</small>
@@ -29,7 +29,7 @@
     </details>
     <a-checkbox
       :checked="storage.includes('storageData')"
-      @change="emit('update:storage', $event.target.checked ? ['storageData'] : [])"
+      @change="emit('update:storage', toggle(storage, 'storageData', $event.target.checked))"
     >{{ $t('collectorWaveEdit.store') }}</a-checkbox>
     <small class="cw-muted">{{ $t('collectorWaveEdit.storeHint') }}</small>
   </div>
@@ -37,10 +37,10 @@
 <script setup lang="ts">
 import { signalFeatureIds, signalFeatureUnit } from '../../../../utils/signalFeatures'
 
-const props = defineProps<{ outputs: string[]; storage: string[]; unit?: string; error?: string }>()
+defineProps<{ outputs: string[]; storage: string[]; unit?: string; error?: string }>()
 const emit = defineEmits<{ 'update:outputs': [value: string[]]; 'update:storage': [value: string[]] }>()
-function toggle(id: string, checked: boolean) {
-  emit('update:outputs', signalFeatureIds.filter(key => key === id ? checked : props.outputs.includes(key)))
+function toggle(values: string[], id: string, checked: boolean) {
+  return checked ? [...values, id] : values.filter(key => key !== id)
 }
 </script>
 <style scoped>

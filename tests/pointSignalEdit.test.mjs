@@ -110,9 +110,13 @@ test('all window features support individual and combined selection with localiz
     rules.waveOutputs.value = [id]
     await rules.validate()
   }
-  for (const invalid of [['crestFactor', 'crestFactor'], ['mean', 'unknown'], ['acRMS'], []]) {
+  for (const invalid of [['crestFactor', 'crestFactor'], []]) {
     rules.waveOutputs.value = invalid
     await assert.rejects(rules.validate(), /collectorWaveEdit.required/)
+  }
+  for (const unsupported of [['mean', 'unknown'], ['acRMS']]) {
+    rules.waveOutputs.value = unsupported
+    await assert.rejects(rules.validate(), /collectorWaveEdit.unknownOutputs/)
   }
   rules.waveOutputs.value = outputs
   editor.apply()
@@ -124,6 +128,58 @@ test('all window features support individual and combined selection with localiz
       assert.ok(messages[key]?.trim(), `${locale} lacks ${key}`)
     }
   }
+})
+
+test('an unrecognized saved feature blocks automatic and explicit updates without rewriting the selection', async t => {
+  const { model, rules, editor, saves } = environment(t, {
+    metadata: { dataType: { type: 'signal' } }, accessModes: ['subscribe'],
+    managedConfiguration: { signal: { outputs: ['max', 'futureFeature', 'peak'] } }
+  })
+  await settle()
+  editor.beginEdit()
+  model.name = 'Renamed'
+  await settle()
+  assert.equal(rules.waveError.value, 'collectorWaveEdit.unknownOutputs')
+  editor.apply()
+  await settle()
+  assert.deepEqual(model.managedConfiguration.signal.outputs, ['max', 'futureFeature', 'peak'])
+  assert.equal(saves.length, 0)
+})
+
+test('existing signal settings survive a same-type edit and cancel, then require confirmation on real re-entry', async t => {
+  const processor = { provider: 'signal', enabled: false }
+  const features = ['storageData', 'storageOutlier', 'other']
+  const { model, plugin, change, requests, saves } = environment(t, {
+    configuration: { source: 'a' }, metadata: { dataType: { type: 'signal' } }, accessModes: ['subscribe'],
+    features, managedConfiguration: { signal: { outputs: ['max', 'rms'] }, processor }
+  })
+  async function select(source, type) {
+    const pending = change({ source })
+    requests.at(-1).resolve({ success: true, result: { dataType: { type } } })
+    await pending
+    await settle()
+  }
+  await settle()
+  assert.equal(plugin.inputState.change, undefined)
+  assert.equal(saves.length, 0)
+  await select('b', 'signal')
+  assert.equal(plugin.inputState.change, undefined)
+  assert.deepEqual(saves[0].managedConfiguration.processor, processor)
+  assert.deepEqual(saves[0].features, features)
+  await select('c', 'object')
+  plugin.cancelChange()
+  await settle()
+  assert.deepEqual(model.configuration, { source: 'b' })
+  assert.equal(saves.length, 1)
+  await select('c', 'object')
+  plugin.confirmChange()
+  await settle()
+  await select('d', 'signal')
+  assert.equal(plugin.inputState.change.removeRules, true)
+  assert.deepEqual(model.managedConfiguration.processor, processor)
+  plugin.confirmChange()
+  assert.equal(model.managedConfiguration.processor, undefined)
+  assert.deepEqual(model.features, ['storageData', 'other'])
 })
 
 test('automatic updates wait for current metadata, confirmation and selected features in both directions', async t => {

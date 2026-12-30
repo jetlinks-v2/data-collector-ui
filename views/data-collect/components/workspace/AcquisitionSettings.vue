@@ -13,9 +13,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { I18nT, useI18n } from 'vue-i18n'
-import { accessValues, type CollectorObject, type PointCapabilities } from '../../../../types/workspace'
+import { accessValues, isSignalType, type CollectorObject, type PointCapabilities } from '../../../../types/workspace'
 import { accessOption } from '../../../../utils/configOptions'
-import { isSignalType } from '../../../../utils/signalObservation'
 import ConfigSelect from '../../../../components/ConfigSelect.vue'
 import PointDecoding from './PointDecoding.vue'
 

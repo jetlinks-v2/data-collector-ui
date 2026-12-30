@@ -57,6 +57,11 @@ test('signal evidence distinguishes unavailable, first input, last evaluated win
   assert.equal(observe({...point,latest:{timestamp:2000,parsedData:{rms:0}}}).missingResult,false)
   assert.equal(observe({...point,latest:{timestamp:3000,parsedData:{rms:1}}}).missingResult,false)
   assert.equal(observe({...point,latest:undefined}).missingResult,true)
+  values.windowHasResult = field(false)
+  assert.equal(observe({...point,latest:{timestamp:21000,parsedData:{rms:3}}}).missingResult,true)
+  assert.equal(observe({...point,latest:{timestamp:2000,parsedData:{rms:3}}}).missingResult,true)
+  values.windowHasResult = field(true)
+  assert.equal(observe(point).missingResult,false)
   assert.equal(point.latest.timestamp,1000)
   values.receivedCount = field(1e6)
   assert.equal(observe(point).quality,'incomplete','a full but bad window is not valid')
@@ -304,6 +309,7 @@ test('signal details project the selected group, keep rename data and isolate a 
     data.historyPointId.value = 'first'
     await new Promise(resolve => setImmediate(resolve))
     assert.ok(metrics().includes('signal.windowTimestamp'))
+    assert.ok(metrics().includes('signal.windowHasResult'))
     assert.ok(metrics().includes('receivedAgeNanos'))
     const stream = observations.at(-1).observer
     stream.next({data:[{pointId:'first',timestamp:123,parsedData:{rms:0}}]})

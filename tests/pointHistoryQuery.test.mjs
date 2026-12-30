@@ -165,6 +165,45 @@ test('numeric aggregation uses the numeric column and explicit timezone/range; a
 
 const batch=(from,count,total)=>({success:true,result:{total,data:Array.from({length:count},(_,i)=>({id:`r${from+i}`,timestamp:10000-from-i,value:from+i}))}})
 
+test('only a partial signal preview clips the stored axis to its loaded page, then expansion restores the query range', async () => {
+  for (const [input, total] of [['signal', 201], ['signal', 200], ['object', 201]]) {
+    const f = fixture(), h = f.history
+    try {
+      const opening = h.show(point('wave'), undefined, true)
+      const response = full('wave', input)
+      response.result[0].dataType = { type: 'object', properties: [{ id: 'rms', valueType: { type: 'double' } }] }
+      f.details[0].resolve(response)
+      await opening
+      await settle()
+      const [min, max] = f.queries[0].query.terms[1].value
+      const page = (offset, count) => {
+        const result = batch(offset, count, total)
+        for (const row of result.result.data) {
+          row.timestamp = max - (row.value + 1) * 1000
+          row.value = { rms: row.value }
+        }
+        return result
+      }
+      f.queries[0].resolve(page(0, 200))
+      await settle()
+      assert.equal(f.queries.length, 1)
+      const axis = () => [h.chartData.value.xAxis.min, h.chartData.value.xAxis.max]
+      assert.deepEqual(axis(), input === 'signal' && total > 200 ? [max - 200000, max - 1000] : [min, max])
+      h.expand()
+      await settle()
+      assert.deepEqual(axis(), [min, max])
+      if (total > 200) {
+        assert.equal(f.queries[1].query.pageIndex, 1)
+        assert.deepEqual(f.queries[1].query.terms[1].value, [min, max])
+        f.queries[1].resolve(page(200, 1))
+        await settle()
+      }
+      assert.equal(h.samples.value.length, total)
+      assert.equal(h.hasMore.value, false)
+    } finally { f.close() }
+  }
+})
+
 test('scrolling appends one batch at a time with a frozen range, deduplicates rows and retains them on failure',async()=>{
   const f=fixture(),h=f.history
   try {
@@ -269,6 +308,35 @@ test('the signal history title uses the output unit and never assigns the input 
   }
 })
 
+test('missing amplitude units do not mix signal ratios into a physical axis or split ordinary objects', async () => {
+  for (const input of ['signal', 'object']) {
+    const f = fixture(), h = f.history
+    try {
+      const opening = h.show(point('wave'))
+      const response = full('wave', input)
+      const properties = ['rms', 'crestFactor', 'peak'].map(id => ({ id, valueType: { type: 'double' } }))
+      response.result[0].dataType = { type: 'object', properties }
+      f.details[0].resolve(response)
+      await opening
+      await settle()
+      f.queries[0].resolve(result({ rms: 2, peak: 3, crestFactor: 1.5 }))
+      await settle()
+      const series = () => h.chartData.value.series.map(item => item.id)
+      if (input === 'object') {
+        assert.equal(h.groupOptions.value.length, 1)
+        assert.deepEqual(series(), ['rms', 'crestFactor', 'peak'])
+      } else {
+        assert.deepEqual(h.groupOptions.value.map(item => item.label), ['collectorWaveEdit.rms +1', 'collectorWaveEdit.crestFactor'])
+        assert.deepEqual(series(), ['rms', 'peak'])
+        h.groupIndex.value = 1
+        await settle()
+        assert.deepEqual(series(), ['crestFactor'])
+        assert.equal(h.chartOption.value.yAxis.name, '')
+      }
+    } finally { f.close() }
+  }
+})
+
 test('signal table and chart share the declared fields and local choices without a second query', async () => {
   const f = fixture(), h = f.history
   try {
@@ -318,6 +386,33 @@ test('signal table and chart share the declared fields and local choices without
     assert.deepEqual(columns(), [])
     assert.deepEqual(series(), ['rms', 'peak', 'mean'])
     assert.equal(h.chartOption.value.series[0].name, 'RMS (rms)')
+  } finally { f.close() }
+})
+
+test('only normal result storage enables signal history, without hiding old records or changing scalar storage', async () => {
+  const f = fixture(), h = f.history
+  try {
+    const retained = ['storageOutlier', 'storageDeadband']
+    const opening = h.show(point('wave'))
+    f.details[0].resolve(full('wave', 'signal', retained))
+    await opening
+    await settle()
+    assert.equal(h.stored.value, false)
+    assert.equal(h.source.value, 'live')
+    assert.equal(f.queries.length, 0)
+    h.source.value = 'stored'
+    await settle()
+    assert.equal(f.queries.length, 1)
+    f.queries[0].resolve(result('{"rms":3}'))
+    await settle()
+    assert.equal(h.samples.value.length, 1)
+
+    const scalar = h.show(point('scalar'))
+    f.details[1].resolve(full('scalar', 'long', retained))
+    await scalar
+    await settle()
+    assert.equal(h.stored.value, true)
+    assert.equal(h.source.value, 'stored')
   } finally { f.close() }
 })
 

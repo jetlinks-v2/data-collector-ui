@@ -670,9 +670,10 @@ test('window feature checkboxes share the validated feature list and preview fie
   const load = loader()
   const Settings = load('views/data-collect/components/workspace/PointSignalSettings.vue').default
   const { signalFeatureIds, validSignalOutputs } = load('utils/signalFeatures.ts')
-  const outputs = vue.ref([])
+  const outputs = vue.ref([]), storage = vue.ref(['storageOutlier', 'storageDeadband'])
   const page = mount({ setup: () => () => vue.h(Settings, {
-    outputs: outputs.value, storage: [], unit: 'm/s²', 'onUpdate:outputs': next => { outputs.value = next }
+    outputs: outputs.value, storage: storage.value, unit: 'm/s²',
+    'onUpdate:outputs': next => { outputs.value = next }, 'onUpdate:storage': next => { storage.value = next }
   }) }, { 'a-checkbox': require('ant-design-vue/lib/checkbox').default })
   try {
     const inputs = [...page.container.querySelectorAll('.cw-wave-options input[type=checkbox]')]
@@ -682,7 +683,7 @@ test('window feature checkboxes share the validated feature list and preview fie
       await settle()
       assert.equal(validSignalOutputs(outputs.value), true)
     }
-    assert.deepEqual(outputs.value, signalFeatureIds)
+    assert.deepEqual(outputs.value, [...signalFeatureIds].reverse())
     assert.equal(page.container.querySelector('details').open, false)
     assert.ok(page.container.querySelector('.cw-wave-title').textContent.includes('8/8'))
     assert.equal(page.container.querySelectorAll('details .cw-wave-field').length, 8)
@@ -696,6 +697,22 @@ test('window feature checkboxes share the validated feature list and preview fie
     inputs[signalFeatureIds.indexOf('crestFactor')].click()
     await settle()
     assert.equal(page.container.textContent.includes(words.collectorWaveEdit.zeroWindow), false)
+    outputs.value = ['max', 'futureFeature', 'peak', 'rms']
+    await settle()
+    inputs[signalFeatureIds.indexOf('mean')].click()
+    await settle()
+    assert.deepEqual(outputs.value, ['max', 'futureFeature', 'peak', 'rms', 'mean'])
+    inputs[signalFeatureIds.indexOf('peak')].click()
+    await settle()
+    assert.deepEqual(outputs.value, ['max', 'futureFeature', 'rms', 'mean'])
+    assert.equal(validSignalOutputs(outputs.value), false)
+    const store = [...page.container.querySelectorAll('input[type=checkbox]')].at(-1)
+    store.click()
+    await settle()
+    assert.deepEqual(storage.value, ['storageOutlier', 'storageDeadband', 'storageData'])
+    store.click()
+    await settle()
+    assert.deepEqual(storage.value, ['storageOutlier', 'storageDeadband'])
   } finally { page.close() }
 })
 

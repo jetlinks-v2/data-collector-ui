@@ -1,25 +1,27 @@
-import type { PointDataType } from '../types/workspace'
+import { pointTypeId, type PointDataType } from '../types/workspace'
 import type { PointHistorySample, StoredPointData } from '../types/pointHistory'
 import { formatPointValue, toPointChartValue, formatPointChartTooltip } from './pointValue'
 import { pointUnit } from './pointValueView'
+import { isSignalRatio } from './signalFeatures'
 
 export type PointHistoryKind = 'number' | 'state' | 'array-number' | 'array-state' | 'object-number' | 'table'
 const numbers = new Set(['number','byte','ubyte','uint8','short','ushort','uint16','int','uint','uint32','long','ulong','uint64','float','double','decimal','bigdecimal','bigint'])
-const typeId = (type?: PointDataType) => (type?.type || type?.id || '').toLowerCase()
+const typeId = (type?: PointDataType) => pointTypeId(type)?.toLowerCase() || ''
 const scalar = (value: unknown) => ['string','number','boolean'].includes(typeof value)
 const stateValue = (value: unknown, type: string) => ['boolean', 'bool'].includes(type) ? typeof value === 'boolean' : scalar(value)
 const numeric = (value: unknown) => (typeof value === 'number' || typeof value === 'string' && value.trim() !== '') && Number.isFinite(Number(value))
 const historyTooltip = (value: unknown) => formatPointChartTooltip(value, '—')
 
 /** 同一坐标轴只比较同单位的字段，沿用数组最多同时显示八条线的限制。 */
-export function pointHistoryGroups(type?: PointDataType) {
+export function pointHistoryGroups(type?: PointDataType, signal = false) {
   type Field = NonNullable<PointDataType['properties']>[number]
   const groups: Field[][] = []
   if (typeId(type) !== 'object') return groups
-  const byUnit = new Map<string, Field[]>()
+  const byUnit = new Map<string | undefined, Field[]>()
   for (const field of type?.properties || []) {
     if (!field.id || !numbers.has(typeId(field.valueType))) continue
-    const unit = pointUnit(field.valueType?.unit) || ''
+    // 未配置工程单位的幅值仍有量纲，不能与无量纲比值共轴。
+    const unit = signal && isSignalRatio(field.id) ? undefined : pointUnit(field.valueType?.unit) || ''
     let group = byUnit.get(unit)
     if (!group || group.length === 8) {
       group = []
@@ -78,7 +80,7 @@ export function pointHistoryChart(samples: PointHistorySample[], type: PointData
   options: { group?: number; signal?: boolean; signalColumns?: PointDataType['properties'] } = {}) {
   const kind = pointHistoryKind(type, samples), array = kind.startsWith('array-'), state = kind === 'state' || kind === 'array-state'
   const fields = options.signal && options.signalColumns?.length
-    ? options.signalColumns : kind === 'object-number' ? pointHistoryGroups(type)[options.group || 0] : undefined
+    ? options.signalColumns : kind === 'object-number' ? pointHistoryGroups(type, options.signal)[options.group || 0] : undefined
   const selected = fields ? fields.map((_, index) => index) : array ? indices : [-1]
   const metadata = fields ? fields[0].valueType : array ? type?.elementType : type
   const categories: unknown[] = (metadata?.elements || []).map(item => item.value)

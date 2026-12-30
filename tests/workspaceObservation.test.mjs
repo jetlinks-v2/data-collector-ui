@@ -23,9 +23,39 @@ test('only confirmed signal window changes can take over after device clock roll
   }])
   const first = observedPoints([{id:'point',inputType:'signal'}],report(22000))
   assert.equal(observedPoints(first,report(11000))[0].latest.timestamp,11000)
+  const rootOnly = time => {
+    const snapshot = report(time)
+    delete snapshot.nodes[0].points[0].runtime.metrics.observations
+    return snapshot
+  }
+  assert.equal(observedPoints(first,rootOnly(11000))[0].latest.timestamp,11000)
+  assert.equal(observedPoints([{...first[0],inputType:'double'}],rootOnly(11000))[0].latest.timestamp,22000)
   assert.equal(observedPoints(first,report(10000,'6'))[0].latest.timestamp,22000)
   first[0].latest = {timestamp:23000,ownerEpoch:'7'}
-  assert.equal(observedPoints(first,report(11000))[0].latest.timestamp,23000)
+  const pending = observedPoints(first,report(11000))
+  assert.equal(pending[0].latest.timestamp,23000)
+  assert.equal(observedPoints(pending,rootOnly(12000))[0].latest.timestamp,12000)
+  const disconnected = observedPoints(pending,frame([]))
+  const restored = observedPoints(disconnected,rootOnly(12000))
+  assert.equal(restored[0].latest.timestamp,23000)
+  assert.equal(observedPoints(restored,rootOnly(13000))[0].latest.timestamp,13000)
+  const replaced = rootOnly(12000)
+  replaced.nodes[0].points[0].runtime.metrics.instanceId = 'another'
+  assert.equal(observedPoints(pending,replaced)[0].latest.timestamp,23000)
+})
+
+test('only the executing signal owner can confirm a clock rollback', () => {
+  const node = (role, epoch, time) => ({serverId:role, points:[{id:'p',
+    runtime:{...runtime('p'),serverId:role,execution:{role,ownerEpoch:epoch},
+      metrics:{instanceId:'same',values:{lastDataTime:{available:true,value:time}}}},
+    lastData:{timestamp:time,ownerEpoch:'7'}
+  }]})
+  const round = (...nodes) => ({timestamp:100,nodes})
+  const first = observedPoints([{id:'p',inputType:'signal'}],round(node('active','7',22000)))
+  assert.equal(observedPoints(first,round(node('standby','7',11000)))[0].latest.timestamp,22000)
+  assert.equal(observedPoints(first,round(node('active','8',11000)))[0].latest.timestamp,22000)
+  const mixed = round(node('standby','7',25000),node('active','7',11000))
+  assert.equal(observedPoints(first,mixed)[0].latest.timestamp,11000)
 })
 
 test('a complete new round replaces node availability without discarding the last known value',()=>{
