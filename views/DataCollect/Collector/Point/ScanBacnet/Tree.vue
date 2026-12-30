@@ -9,11 +9,12 @@
     >{{ props.tableData.length ? $t('ScanBacnet.Tree.400142-1') : $t('ScanBacnet.Tree.400142-2') }}
     </a-button>
     <a-spin :spinning="spinning">
-      <a-tree
+      <AutoTree
           v-if="!!treeData"
           :tree-data="treeData"
           v-model:checkedKeys="checkedKeys"
           :selectable="false"
+          :show-line="{ showLeafIcon: false }"
           @check="onCheck"
           :height="600"
       >
@@ -38,7 +39,7 @@
             </a-button>
           </a-space>
         </template>
-      </a-tree>
+      </AutoTree>
       <CloudEmpty v-else style="margin-top: 22%"/>
     </a-spin>
   </div>

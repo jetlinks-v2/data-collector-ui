@@ -8,10 +8,9 @@
         <template #action><a-button type="link" @click="loadAllData">{{ $t('PointWorkspace.retry') }}</a-button></template>
       </a-alert>
       <a-spin :spinning="loading">
-        <a-tree block-node :show-line="{ showLeafIcon: false }"
+        <AutoTree block-node :show-line="{ showLeafIcon: false }"
           :tree-data="displayTree" :selected-keys="selectedKeys" :field-names="{ key: 'id' }"
           v-model:expanded-keys="expandedKeys" @select="treeSelect">
-          <template #switcherIcon="{ expanded }"><AIcon :type="expanded ? 'CaretDownOutlined' : 'CaretRightOutlined'" /></template>
           <template #title="node">
             <div v-if="node.id === 'all'" class="collect-sidebar__all">
               <AIcon type="AppstoreOutlined" />
@@ -19,7 +18,7 @@
             </div>
             <NodeItem v-else :node="node" :actions="node.isChannel ? channelActions : collectorActions" />
           </template>
-        </a-tree>
+        </AutoTree>
         <CloudEmpty v-if="!filteredTree.length && !loading && !failed" :search="Boolean(state.treeSearch)" />
       </a-spin>
     </div>
@@ -57,6 +56,4 @@ defineExpose({ loadAllData })
 .collect-sidebar__footer { flex: none; padding-top: var(--space-2); }
 .collect-sidebar :deep(.ant-tree-title) { display: block; min-width: 0; width: 100%; }
 .collect-sidebar :deep(.ant-tree-node-content-wrapper) { min-width: 0; flex: 1; }
-.collect-sidebar :deep(.ant-tree-treenode) { align-items: center; padding: var(--space-1) 0; }
-.collect-sidebar :deep(.ant-tree-switcher) { align-self: stretch; display: flex; align-items: center; justify-content: center; color: var(--jet-theme-text-disabled); }
 </style>

@@ -21,7 +21,7 @@
     </div>
     <div class="collector-list">
       <a-spin :spinning="spinning">
-        <a-tree
+        <AutoTree
             :tree-data="defualtDataSource"
             :selected-keys="selectedKeys"
             :fieldNames="{ key: 'id' }"
@@ -33,7 +33,7 @@
             "
             @select="treeSelect"
             defaultExpandAll
-            :showLine="{ showLeafIcon: false }"
+            :show-line="{ showLeafIcon: false }"
             :show-icon="true"
         >
           <template #title="{ name, data }">
@@ -128,7 +128,7 @@
               </j-permission-button>
             </a-space>
           </template>
-        </a-tree>
+        </AutoTree>
         <CloudEmpty v-else :description="$t('Tree.index.4001410-10')"/>
       </a-spin>
     </div>
@@ -384,7 +384,6 @@ watch(
       .ant-tree-node-content-wrapper {
         flex: 1 1 auto;
         min-width: 0;
-        padding: 0;
 
         .ant-tree-title {
           display: flex;
