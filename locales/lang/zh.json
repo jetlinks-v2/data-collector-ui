@@ -849,6 +849,10 @@
     "storeHint": "仅保存选中的特征值。关闭后仍可查询已保存的记录。"
   },
   "collectorWaveView": {
+    "lastValid": "最近有效",
+    "noResult": "该窗暂无结果",
+    "amplitudeUnit": "幅值单位",
+    "latest": "最近结果",
     "windowEnd": "最近有效值 · 窗末",
     "fields": "趋势字段",
     "gaps": "断线表示可见数据有间隔，不能据此判断采集质量。",

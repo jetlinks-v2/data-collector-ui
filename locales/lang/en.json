@@ -849,6 +849,10 @@
     "storeHint": "Only selected features are saved. Turning this off keeps existing records available."
   },
   "collectorWaveView": {
+    "lastValid": "Last valid",
+    "noResult": "No result yet for this window",
+    "amplitudeUnit": "Amplitude unit",
+    "latest": "Latest result",
     "windowEnd": "Last valid value · Window end",
     "fields": "Trend fields",
     "gaps": "Gaps indicate missing points in this view. They do not establish acquisition quality.",

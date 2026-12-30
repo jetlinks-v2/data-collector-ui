@@ -10,6 +10,7 @@ import type { PointHistorySample, StoredPointData } from '../../../types/pointHi
 import type { PointDataType, PointRow } from '../../../types/workspace'
 import { pointUnit } from '../../../utils/pointValueView'
 import { isSignalPoint } from '../../../utils/signalObservation'
+import { signalFeatureIds } from '../../../utils/signalFeatures'
 import { hasPointHistoryStorage } from '../../../utils/pointStorage'
 import type { useWorkspaceData } from './useWorkspaceData'
 import { POINT_HISTORY } from './context'
@@ -41,14 +42,30 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   const signal = computed(() => isSignalPoint(point.value))
   const dataType = computed<PointDataType | undefined>(() => point.value?.dataType || (signal.value ? { type: 'object' } : decodedType.value || point.value?.metadata?.dataType))
   const groupIndex = ref(0)
-  const fieldGroups = computed(() => pointHistoryGroups(dataType.value))
-  const groupOptions = computed(() => fieldGroups.value.map((fields, value) => ({
-    value, label: [pointUnit(fields[0].valueType.unit), fields.map(field => field.name || field.id).join(', ')].filter(Boolean).join(' · '),
-  })))
+  const fieldGroups = computed(() => {
+    const groups = pointHistoryGroups(dataType.value)
+    if (!signal.value) return groups
+    return groups.map(fields => fields.map(field => ({
+      ...field, name: signalFeatureIds.includes(field.id) ? t(`collectorWaveEdit.${field.id}`) : field.name || field.id,
+    })))
+  })
+  const groupOptions = computed(() => fieldGroups.value.map((fields, value) => {
+    const unit = pointUnit(fields[0].valueType.unit)
+    const names = fields.map(field => field.name || field.id).join(', ')
+    return { value, label: signal.value ? unit || names : [unit, names].filter(Boolean).join(' · ') }
+  }))
   const stored = computed(() => details.value ? hasPointHistoryStorage(details.value) : undefined)
   const buffer = computed(() => { data.historyRevision.value; return target.value ? data.historyCache.read(target.value.collectorId!, target.value.id) : undefined })
   const samples = computed(() => source.value === 'live' ? buffer.value?.samples || [] : rows.value)
   const kind = computed(() => pointHistoryKind(dataType.value, samples.value))
+  // 同一单位组内，趋势和明细共享选择。沿用结果定义顺序，不依赖单窗对象键序或勾选次序。
+  const signalFields = computed(() => signal.value && kind.value === 'object-number' ? fieldGroups.value[groupIndex.value] || [] : [])
+  const selections = ref<Record<number, string[]>>({})
+  const selectedFields = computed({
+    get: () => selections.value[groupIndex.value] || signalFields.value.slice(0, 2).map(field => field.id),
+    set: (ids: string[]) => { if (ids.length) selections.value[groupIndex.value] = ids },
+  })
+  const signalColumns = computed(() => signalFields.value.filter(field => selectedFields.value.includes(field.id)))
   const effectiveAggregation = computed(() => kind.value === 'number' ? aggregation.value : 'raw')
   const isArray = computed(() => kind.value.startsWith('array-'))
   const maxIndex = computed(() => Math.max(0, ...samples.value.map(sample => Array.isArray(sample.value) ? sample.value.length - 1 : 0)))
@@ -57,7 +74,7 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   const chartLimited = computed(() => effectiveAggregation.value === 'raw' && samples.value.length >= chartLimit && (hasMore.value || samples.value.length > chartLimit))
   const chartSamples = computed(() => samples.value.slice(-chartLimit))
   const chart = computed(() => pointHistoryChart(chartSamples.value, dataType.value, indices.value, t('collectorWorkspace.noData'), {
-    group: groupIndex.value, signal: signal.value,
+    group: groupIndex.value, signal: signal.value, signalColumns: signalColumns.value,
   }))
   // 倒序查询达到上限后，先展示已加载的时间段，滑块仍保留整个查询范围。
   const chartWindow = computed(() => {
@@ -122,7 +139,7 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
     if (asPreview && open.value && !preview.value) return
     if (trigger) returnFocus = trigger
     remember(); cancel(); target.value = { ...value, collectorId }; details.value = undefined; decodedType.value = undefined
-    preview.value = asPreview; groupIndex.value = 0
+    preview.value = asPreview; groupIndex.value = 0; selections.value = {}
     rows.value = []; total.value = 0; error.value = ''; detailsError.value = ''; nextPage = 0; indexInput.value = 0; extent.value = selectedRange.value = undefined; expandedId.value = undefined
     const saved = preferences.get(key())
     source.value = saved?.source || 'live'; view.value = saved?.view || 'chart'; period.value = saved?.period || (asPreview ? '15m' : '1h'); range.value = saved?.range
@@ -238,7 +255,7 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   watch(data.historyPointId, id => { if (!id && open.value) close() })
   onDeactivated(() => { pendingSettings = undefined; close(); preferences.clear() })
   onBeforeUnmount(() => { cancel(); data.historyPointId.value = ''; preferences.clear() })
-  const state = { open, preview, point, dataType, summary, stored, source, sourceOptions, view, period, periodOptions, range, aggregation, effectiveAggregation, aggregateOptions, interval, intervalOptions, detailsLoading, detailsError, loading, loadingMore, error, samples, tableRows, total, hasMore, loadMore, chartLimit, chartLimited, selectedRange, resetZoom, chartEvents, expandedId, kind, signal, groupIndex, groupOptions, isArray, indices, indexInput, maxIndex, canAddIndex, addIndex, removeIndex, chartOption, chartData, buffer, recording, paused: data.historyPaused, streamError: data.valueError, pagePaused: data.paused, show, close, hidePreview, expand, configure, afterOpenChange, refresh, formatTime: (value: number) => dayjs(value).format('YYYY-MM-DD HH:mm:ss.SSS'), formatClock: (value: number) => dayjs(value).format('HH:mm:ss.SSS'), formatDate: (value: number) => dayjs(value).format('YYYY-MM-DD') }
+  const state = { open, preview, point, dataType, summary, stored, source, sourceOptions, view, period, periodOptions, range, aggregation, effectiveAggregation, aggregateOptions, interval, intervalOptions, detailsLoading, detailsError, loading, loadingMore, error, samples, tableRows, total, hasMore, loadMore, chartLimit, chartLimited, selectedRange, resetZoom, chartEvents, expandedId, kind, signal, groupIndex, groupOptions, signalFields, selectedFields, signalColumns, isArray, indices, indexInput, maxIndex, canAddIndex, addIndex, removeIndex, chartOption, chartData, buffer, recording, paused: data.historyPaused, streamError: data.valueError, pagePaused: data.paused, show, close, hidePreview, expand, configure, afterOpenChange, refresh, formatTime: (value: number) => dayjs(value).format('YYYY-MM-DD HH:mm:ss.SSS'), formatClock: (value: number) => dayjs(value).format('HH:mm:ss.SSS'), formatDate: (value: number) => dayjs(value).format('YYYY-MM-DD') }
   provide(POINT_HISTORY, state)
   return state
 }

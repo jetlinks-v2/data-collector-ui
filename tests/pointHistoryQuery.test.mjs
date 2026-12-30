@@ -269,6 +269,58 @@ test('the signal history title uses the output unit and never assigns the input 
   }
 })
 
+test('signal table and chart share the declared fields and local choices without a second query', async () => {
+  const f = fixture(), h = f.history
+  try {
+    const opening = h.show({ ...point('wave'), inputType: 'signal' }, undefined, true)
+    const response = full('wave', 'signal')
+    const properties = ['rms', 'peak', 'mean', 'crestFactor'].map(id => ({
+      id, name: id.toUpperCase(), valueType: { type: 'double', unit: id === 'crestFactor' ? undefined : 'g' },
+    }))
+    response.result[0].dataType = { type: 'object', properties }
+    f.details[0].resolve(response)
+    await opening
+    await settle()
+    const value = { mean: -0.5, rms: 3.5355339059327378, peak: 4, crestFactor: 1.131370849898476 }
+    f.queries[0].resolve(result(value))
+    await settle()
+    const columns = () => h.signalColumns.value.map(field => field.id)
+    const series = () => h.chartData.value.series.map(field => field.id)
+    assert.deepEqual(columns(), ['rms', 'peak'])
+    assert.deepEqual(series(), columns())
+    assert.deepEqual(h.groupOptions.value.map(group => group.label), ['g', 'collectorWaveEdit.crestFactor'])
+    assert.equal(h.chartOption.value.series[0].name, 'collectorWaveEdit.rms')
+    h.expand()
+    h.selectedFields.value = ['mean', 'rms']
+    h.view.value = 'table'
+    await settle()
+    assert.deepEqual(columns(), ['rms', 'mean'])
+    assert.deepEqual(series(), columns())
+    assert.deepEqual(h.tableRows.value[0].value, value)
+    h.selectedFields.value = []
+    assert.deepEqual(columns(), ['rms', 'mean'])
+    h.groupIndex.value = 1
+    await settle()
+    assert.deepEqual(columns(), ['crestFactor'])
+    assert.deepEqual(series(), columns())
+    assert.equal(h.chartOption.value.yAxis.name, '')
+    h.groupIndex.value = 0
+    h.view.value = 'chart'
+    await settle()
+    assert.deepEqual(series(), ['rms', 'mean'])
+    assert.equal(f.queries.length, 1)
+    const next = h.show(point('ordinary'))
+    const ordinary = full('ordinary', 'object')
+    ordinary.result[0].dataType = { type: 'object', properties }
+    f.details[1].resolve(ordinary)
+    await next
+    await settle()
+    assert.deepEqual(columns(), [])
+    assert.deepEqual(series(), ['rms', 'peak', 'mean'])
+    assert.equal(h.chartOption.value.series[0].name, 'RMS (rms)')
+  } finally { f.close() }
+})
+
 test('a failed conversion never reuses the submitted point as a result definition', async () => {
   const f = fixture(), h = f.history, { data } = f
   try {

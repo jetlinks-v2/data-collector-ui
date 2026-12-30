@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { pointRawBytes, byteBits, pointValueFields } from '../utils/pointValueView.ts'
+import { orderedSignalFields, formatSignalNumber } from '../utils/signalFeatures.ts'
+
+test('signal order uses declared results, then known features, without dropping old fields', () => {
+  const fields = ['extra', 'acRms', 'min', 'rms', 'other', 'peak'].map(id => ({ id }))
+  assert.deepEqual(orderedSignalFields(fields).map(f => f.id), ['rms', 'peak', 'min', 'acRms', 'extra', 'other'])
+  assert.deepEqual(orderedSignalFields(fields, [{ id: 'peak' }, { id: 'rms' }]).map(f => f.id), ['peak', 'rms', 'min', 'acRms', 'extra', 'other'])
+  assert.equal(fields[0].id, 'extra')
+  assert.equal(formatSignalNumber(0), '0')
+  assert.equal(formatSignalNumber(8.08077902e-17), '8.0808e-17')
+})
 test('raw views accept actual hex only and preserve leading zero bytes',()=>{
   assert.deepEqual(pointRawBytes('0080fF'),[0,128,255])
   for(const input of [undefined,null,123,'0','0x12','parsed 12'])assert.equal(pointRawBytes(input),undefined)

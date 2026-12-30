@@ -31,7 +31,7 @@ export function pointHistoryGroups(type?: PointDataType) {
   return groups
 }
 
-function propertyValue(value: unknown, id: string) {
+export function propertyValue(value: unknown, id: string) {
   return value != null && typeof value === 'object' && Object.prototype.hasOwnProperty.call(value, id)
     ? (value as Record<string, unknown>)[id] : undefined
 }
@@ -75,9 +75,10 @@ function decodeStoredValue(value: unknown, type?: PointDataType, parse?: (text: 
 
 /** 图表与明细使用同一份精确值；空值和观测分段不连线。 */
 export function pointHistoryChart(samples: PointHistorySample[], type: PointDataType | undefined, indices: number[], empty: string,
-  options: { group?: number; signal?: boolean } = {}) {
+  options: { group?: number; signal?: boolean; signalColumns?: PointDataType['properties'] } = {}) {
   const kind = pointHistoryKind(type, samples), array = kind.startsWith('array-'), state = kind === 'state' || kind === 'array-state'
-  const fields = kind === 'object-number' ? pointHistoryGroups(type)[options.group || 0] : undefined
+  const fields = options.signal && options.signalColumns?.length
+    ? options.signalColumns : kind === 'object-number' ? pointHistoryGroups(type)[options.group || 0] : undefined
   const selected = fields ? fields.map((_, index) => index) : array ? indices : [-1]
   const metadata = fields ? fields[0].valueType : array ? type?.elementType : type
   const categories: unknown[] = (metadata?.elements || []).map(item => item.value)
@@ -106,7 +107,7 @@ export function pointHistoryChart(samples: PointHistorySample[], type: PointData
       const plotted = value == null ? null : state ? category(value) : toPointChartValue(value).value
       data.push({ value: [sample.timestamp, plotted], exactValue: formatPointValue(value, empty) }); previous = sample
     }
-    const name = field ? (field.name && field.name !== field.id ? `${field.name} (${field.id})` : field.id)
+    const name = field ? (options.signal ? field.name || field.id : field.name && field.name !== field.id ? `${field.name} (${field.id})` : field.id)
       : index < 0 ? pointUnit(type?.unit) || '' : `[${index}]`
     return { id: field?.id || String(index), name, type: 'line' as const, connectNulls: false, smooth: false, showSymbol: !!field || state || samples.length === 1, symbolSize: state ? 7 : 3,
       ...(state ? { lineStyle: { opacity: 0 } } : {}), data }
@@ -117,7 +118,8 @@ export function pointHistoryChart(samples: PointHistorySample[], type: PointData
     option: {
       animation: false, grid: { left: 48, right: 24, top: array || fields ? 42 : 24, bottom: 60, containLabel: true },
       tooltip: { trigger: 'axis', renderMode: 'richText', formatter: historyTooltip },
-      legend: fields ? { show: true, type: 'scroll', right: 72 } : { show: array }, dataZoom: [{ id: 'inside', type: 'inside', zoomOnMouseWheel: 'ctrl' }, { id: 'window', type: 'slider', height: 18, bottom: 8, realtime: false }],
+      legend: fields ? { show: true, type: 'scroll', right: 72, selectedMode: !options.signal } : { show: array },
+      dataZoom: [{ id: 'inside', type: 'inside', zoomOnMouseWheel: 'ctrl' }, { id: 'window', type: 'slider', height: 18, bottom: 8, realtime: false }],
       xAxis: { id: 'time', type: 'time', boundaryGap: false },
       yAxis: state ? { id: 'value', type: 'category', data: labels } : { id: 'value', type: 'value', scale: true, name: pointUnit((fields ? metadata : type)?.unit) || '' },
       series: series.map(({ data: _data, ...configuration }) => configuration),

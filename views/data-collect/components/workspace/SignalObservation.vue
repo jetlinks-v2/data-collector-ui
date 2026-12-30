@@ -2,10 +2,23 @@
   <section class="cw-signal" :aria-label="$t('collectorWaveObservation.title')">
     <header><strong>{{ $t('collectorWaveObservation.title') }}</strong>
       <span v-if="view.status !== 'observing'" class="cw-muted">{{ $t('collectorWaveObservation.' + view.status) }}</span>
-      <small v-else class="cw-muted">{{ $t('collectorWaveObservation.snapshot') }}</small>
+      <template v-else>
+        <span v-if="view.waitingFirst">{{ $t('collectorWaveObservation.first') }}</span>
+        <span v-else-if="view.windowEnd != null" :class="{ 'cw-error': view.quality === 'incomplete' || view.processing }">
+          {{ dayjs(view.windowEnd).format('HH:mm:ss.SSS') }} · {{ quality }}
+          <template v-if="view.missingResult"> · {{ $t('collectorWaveView.noResult') }}</template>
+        </span>
+        <span v-else class="cw-muted">{{ $t('collectorWaveObservation.noWindow') }}</span>
+      </template>
     </header>
     <template v-if="view.status === 'observing'">
-      <dl>
+      <details>
+        <summary>
+          <template v-if="view.block">{{ view.block.rate.toLocaleString() }} Hz · </template>
+          <template v-if="view.received != null && view.expected != null">{{ view.received.toLocaleString() }} / {{ view.expected.toLocaleString() }} · </template>
+          {{ $t('collectorWaveObservation.snapshot') }}
+        </summary>
+        <dl>
         <dt>{{ $t('collectorWaveObservation.input') }}</dt>
         <dd>
           {{ view.waitingFirst ? $t('collectorWaveObservation.first') : elapsed(view.receivedAge) }}
@@ -24,8 +37,6 @@
         <dd>
           <template v-if="view.windowEnd != null">
             <strong :class="{ 'cw-error': view.quality === 'incomplete' }">{{ quality }}</strong>
-            <span v-if="view.received != null && view.expected != null"> · {{ $t('collectorWaveObservation.counts') }}
-              {{ view.received.toLocaleString() }} / {{ view.expected.toLocaleString() }}</span>
             <div>{{ dayjs(view.windowEnd).format('YYYY-MM-DD HH:mm:ss.SSS') }} · {{ clock(view.windowTimeSource) }}</div>
             <div v-if="view.processing" class="cw-error">{{ $t(view.processing === 'changed' ? 'collectorWaveObservation.changed' : 'collectorWaveObservation.failed') }}</div>
           </template>
@@ -33,7 +44,8 @@
         </dd>
         <dt>{{ $t('collectorWaveObservation.output') }}</dt>
         <dd>{{ view.waitingOutput ? $t('collectorWaveObservation.noOutput') : elapsed(view.outputAge) }}</dd>
-      </dl>
+        </dl>
+      </details>
       <RuntimeFailureNotice v-if="view.failure" :object="{ ...point, monitoring: undefined }" attention-only />
     </template>
   </section>
@@ -68,6 +80,7 @@ const elapsed = (value?: number) => value == null ? unknown.value : t('collector
 <style scoped>
 .cw-signal { margin-block: 6px 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .cw-signal header { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cw-signal summary { cursor: pointer; color: var(--cw-sub); overflow-wrap: anywhere; }
 .cw-signal dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 8px 0 0; line-height: 1.6; }
 .cw-signal dt { color: var(--cw-sub); }
 .cw-signal dd { margin: 0; overflow-wrap: anywhere; }

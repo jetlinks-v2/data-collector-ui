@@ -56,12 +56,35 @@ function mount(component,components={}) {
 function mouse(target,type){target.dispatchEvent(new dom.window.MouseEvent(type,{bubbles:true,composed:true}))}
 const settle=async()=>{await Promise.resolve();await vue.nextTick()}
 
+test('signal history columns keep real zero, missing fields and exact expanded values distinct', async () => {
+  const load = loader(), Table = load('views/data-collect/components/workspace/PointHistoryTable.vue').default
+  const Scroll = load('../../jetlinks-web-core/src/components/VirtualScroll/index.vue').default
+  const value = { peak: 0, rms: 3.5355339059327378, other: '18446744073709551615' }
+  const rows = vue.ref([{ id: 'x', timestamp: 1000, rowIndex: 2, value, reason: 'normal' }])
+  const state = {
+    tableRows: rows, samples: rows, source: vue.ref('stored'), effectiveAggregation: vue.ref('raw'),
+    total: vue.ref(1), expandedId: vue.ref(), formatTime: String, formatClock: String, formatDate: () => '2026-12-29',
+    signalColumns: vue.ref([{ id: 'rms', name: 'RMS' }, { id: 'peak', name: 'Peak' }, { id: 'mean', name: 'Mean' }]),
+  }
+  const page = mount({ setup: () => () => vue.h(Table, { state }) }, { VirtualScroll: Scroll, 'a-button': require('ant-design-vue/lib/button').default })
+  try {
+    await settle()
+    const cells = role => [...page.container.querySelectorAll(`[role="${role}"].cw-history-number`)]
+    assert.deepEqual(cells('columnheader').map(cell => cell.textContent), ['RMS', 'Peak', 'Mean'])
+    assert.deepEqual(cells('cell').map(cell => cell.textContent), ['3.5355', '0', '—'])
+    assert.equal(cells('cell')[0].title, String(value.rms))
+    mouse(page.container.querySelector('[aria-expanded]'), 'click')
+    await settle()
+    assert.deepEqual(JSON.parse(page.container.querySelector('pre').textContent), value)
+  } finally { page.close() }
+})
+
 test('history details virtualize rows, expand structured values and request more only at the bottom',async()=>{
   const load=loader(),Table=load('views/data-collect/components/workspace/PointHistoryTable.vue').default
   const Scroll=load('../../jetlinks-web-core/src/components/VirtualScroll/index.vue').default
   const rows=Array.from({length:1000},(_,i)=>({id:String(i),rowIndex:i+2,timestamp:i,value:i===1?[0,false]:i,reason:'normal'}))
   let more=0
-  const state={tableRows:vue.ref(rows),samples:vue.ref(rows),source:vue.ref('stored'),effectiveAggregation:vue.ref('raw'),total:vue.ref(2000),expandedId:vue.ref(),loadMore:()=>more++,formatTime:String,formatClock:String,formatDate:()=> '2026-11-26'}
+  const state={tableRows:vue.ref(rows),samples:vue.ref(rows),signalColumns:vue.ref([]),source:vue.ref('stored'),effectiveAggregation:vue.ref('raw'),total:vue.ref(2000),expandedId:vue.ref(),loadMore:()=>more++,formatTime:String,formatClock:String,formatDate:()=> '2026-11-26'}
   const page=mount({setup:()=>()=>vue.h(Table,{state})},{VirtualScroll:Scroll,'a-button':require('ant-design-vue/lib/button').default})
   try {
     await settle()
@@ -660,6 +683,9 @@ test('window feature checkboxes share the validated feature list and preview fie
       assert.equal(validSignalOutputs(outputs.value), true)
     }
     assert.deepEqual(outputs.value, signalFeatureIds)
+    assert.equal(page.container.querySelector('details').open, false)
+    assert.ok(page.container.querySelector('.cw-wave-title').textContent.includes('8/8'))
+    assert.equal(page.container.querySelectorAll('details .cw-wave-field').length, 8)
     const fields = [...page.container.querySelectorAll('.cw-wave-field')]
     assert.equal(fields.length, 8)
     for (const field of fields) {
@@ -683,17 +709,44 @@ test('signal directory values show units per field without interpreting ordinary
   const page = mount({ setup: () => () => vue.h(Value, { point: point.value, unit: 'g', emptyText: 'empty' }) }, { 'a-popover': passthrough })
   try {
     const reading = () => page.container.querySelector('.cw-reading').textContent.trim()
-    assert.equal(reading(), 'mean 3 g · crestFactor 1.25')
+    assert.equal(reading(), '均值 3 g · 波峰因子 1.25')
     point.value.latest.parsedData = { mean: 0 }
     await settle()
-    assert.equal(reading(), 'mean 0 g')
+    assert.equal(reading(), '均值 0 g')
     point.value.latest.parsedData = { crestFactor: 1.5 }
     await settle()
-    assert.equal(reading(), 'crestFactor 1.5')
+    assert.equal(reading(), '波峰因子 1.5')
     point.value.inputType = 'object'
     point.value.dataType = { type: 'object', properties: [{ id: 'crestFactor', name: 'Reading', valueType: { type: 'double', unit: 'V' } }] }
     await settle()
     assert.equal(reading(), 'Reading 1.5 V')
+  } finally { page.close() }
+})
+
+test('signal summaries mark the last valid window and show ordered, precise details on demand',async()=>{
+  const load = loader({
+    './PointHistoryPreview.vue': { __esModule: true, default: passthrough },
+    '../../../api/data-collect/workspace': { observePointValues: () => { throw Error('no additional sampling') } }
+  })
+  const Value = load('views/data-collect/components/workspace/PointValueDisplay.vue').default
+  const Popover = { props:['open'], setup(props,{slots}) { return () => vue.h('div', [slots.default?.(),props.open ? slots.content?.() : null]) } }
+  const latest = { timestamp: 1000, parsedData: { min:-4, acRms:3.5, max:3, mean:-0.5, rms:3.5355339059327378, peak:4, peakToPeak:7, crestFactor:1.131370849898476 } }
+  const point = vue.ref({ id:'p', name:'Wave', inputType:'signal', latest })
+  const page = mount({setup:()=>()=>vue.h(Value,{point:point.value,previewBytes:'inline',emptyText:'—',unit:'g'})},{'a-popover':Popover})
+  try {
+    const find = selector => page.container.querySelector(selector)
+    assert.equal(find('.cw-signal-label').textContent, words.collectorWaveView.lastValid)
+    assert.equal(find('.cw-reading').textContent.trim(), 'RMS 3.5355 · 绝对峰值 4 g')
+    assert.equal(find('.cw-value-count').textContent, '+6')
+    mouse(find('.cw-value-trigger'),'click')
+    await settle()
+    assert.equal(page.container.querySelectorAll('.cw-signal-fields dd').length, 8)
+    assert.equal(find('.cw-signal-fields dd').title, String(latest.parsedData.rms))
+    assert.equal(find('.cw-signal-fields div:last-child small'), null)
+    point.value.latest = {timestamp: 2000,parsedData: { crestFactor:1.25 }}
+    await settle()
+    assert.equal(find('.cw-reading').textContent.trim(), '波峰因子 1.25')
+    assert.equal(find('.cw-value-count'), null)
   } finally { page.close() }
 })
 

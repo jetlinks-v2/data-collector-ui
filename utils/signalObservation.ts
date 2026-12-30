@@ -51,6 +51,8 @@ export function signalObservation(point: PointRow, paused = false) {
       domain: field('valueDomain'), scale: field('scale'), offset: field('offset')
     } : undefined,
     windowEnd, quality, processing, windowTimeSource: field('windowTimeSource'),
+    // 结窗快照与输出增量可能先后到达，只说明页面是否已有该窗的结果。
+    missingResult: windowEnd != null && (point.latest?.timestamp == null || Number(point.latest.timestamp) < windowEnd),
     received: metricValue(signal, 'receivedCount'), expected: metricValue(signal, 'sampleCount'),
     waitingWindow: signal?.values.windowTimestamp?.available && windowEnd == null && rate != null,
     waitingOutput: metrics?.values.outputAgeNanos?.available && outputAge == null

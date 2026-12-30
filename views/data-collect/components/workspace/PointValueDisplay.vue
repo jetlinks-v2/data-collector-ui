@@ -24,7 +24,13 @@
         <header><strong>{{ point.name }}</strong><a-radio-group v-if="!signal" v-model:value="mode" size="small" :aria-label="$t('collectorValue.view')"><a-radio-button v-for="option in modes" :key="option.id" :value="option.id"><AIcon :type="option.icon" />{{ $t(`collectorValue.${option.id}`) }}</a-radio-button></a-radio-group></header>
         <template v-if="mode === 'value'">
           <small v-if="windowEnd" class="cw-value-note">{{ $t('collectorWaveView.windowEnd') }} {{ windowEnd }}</small>
-          <dl v-if="fields" class="cw-current-fields">
+          <dl v-if="signal && fields" class="cw-signal-fields">
+            <div v-for="field in fields" :key="field.id">
+              <dt :title="field.id">{{ field.name }}</dt>
+              <dd :title="format(field.value)">{{ compact(field.value) }}<small v-if="field.value != null && field.unit"> {{ field.unit }}</small></dd>
+            </div>
+          </dl>
+          <dl v-else-if="fields" class="cw-current-fields">
             <template v-for="field in fields" :key="field.id">
               <dt>{{ field.name }}<small v-if="field.name !== field.id"> ({{ field.id }})</small></dt>
               <dd>{{ format(field.value) }}<small v-if="field.value != null && field.unit"> {{ field.unit }}</small></dd>
@@ -67,9 +73,18 @@
       <div class="cw-value-content" :role="previewBytes === 'column' ? 'cell' : undefined">
         <!-- Array previews and scalar values share the same hover target. -->
         <PointValueStrip v-if="Array.isArray(value) && value.length" :key="booleanArray ? 'boolean' : 'value'" :value="value" :compact="booleanArray" />
-        <button type="button" class="cw-value-trigger" :class="{'is-empty':value == null}" :aria-label="signal ? $t('collectorWaveView.windowEnd') : $t('collectorValue.inspect')"  :aria-expanded="open">
+        <button type="button" class="cw-value-trigger" :class="{'is-empty':value == null, 'cw-signal-trigger':signal}" :aria-label="signal ? [windowEnd && $t('collectorWaveView.windowEnd'), windowEnd, reading].filter(Boolean).join(' ') : $t('collectorValue.inspect')" :aria-expanded="open">
           <small v-if="Array.isArray(value)" class="cw-value-count">{{ $t('collectorValue.elements',{count:value.length}) }}</small>
-          <span v-else class="cw-reading" :title="reading">{{ reading }}<small v-if="value != null && readingUnit"> {{ readingUnit }}</small></span>
+          <small v-if="signal && previewBytes && value != null" class="cw-signal-label">{{ $t('collectorWaveView.lastValid') }}</small>
+          <template v-if="signal && fields">
+            <span class="cw-reading" :title="reading">{{ reading }}</span>
+            <small v-if="fields.length > shown" class="cw-value-count">+{{ fields.length - shown }}</small>
+            <span v-if="shown > 1 && fields.length > 1" class="cw-narrow-signal">
+              <span class="cw-reading" :title="reading">{{ signalReading(1) }}</span>
+              <small class="cw-value-count">+{{ fields.length - 1 }}</small>
+            </span>
+          </template>
+          <span v-else-if="!Array.isArray(value)" class="cw-reading" :title="reading">{{ reading }}<small v-if="value != null && readingUnit"> {{ readingUnit }}</small></span>
           <AIcon type="ExpandAltOutlined" class="cw-value-expand" />
         </button>
       </div>
@@ -108,7 +123,7 @@ import dayjs from 'dayjs'
 import type { PointRow } from '../../../../types/workspace'
 import { formatPointValue } from '../../../../utils/pointValue'
 import { isSignalPoint } from '../../../../utils/signalObservation'
-import { signalFeatureUnit } from '../../../../utils/signalFeatures'
+import { formatSignalNumber, orderedSignalFields, signalFeatureIds, signalFeatureUnit } from '../../../../utils/signalFeatures'
 import { pointRawBytes, pointValueFields, pointUnit } from '../../../../utils/pointValueView'
 import PointValueStrip from './PointValueStrip.vue'
 import PointValueGrid from './PointValueGrid.vue'
@@ -151,14 +166,31 @@ const fields = computed(() => {
   const detailType = open.value && history?.point.value?.id === props.point.id ? history.dataType?.value : undefined
   const point = props.point
   const type = detailType || point.dataType || (!signal.value ? point.metadata?.dataType : undefined)
-  return pointValueFields(value.value, type, signal.value ? id => signalFeatureUnit(id, props.unit) : undefined)
+  const items = pointValueFields(value.value, type, signal.value ? id => signalFeatureUnit(id, props.unit) : undefined)
+  if (!signal.value || !items) return items
+  return orderedSignalFields(items, type?.properties).map(field => ({
+    ...field,
+    name: signalFeatureIds.includes(field.id) ? t('collectorWaveEdit.' + field.id) : field.name
+  }))
 })
+const shown = computed(() => props.previewBytes === 'column' ? 1 : 2)
+const compact = (item: unknown) => typeof item === 'number' ? formatSignalNumber(item) : format(item)
+function signalReading(limit: number) {
+  const visible = fields.value?.slice(0, limit) || []
+  const shared = visible.length && visible.every(field => field.unit === visible[0].unit) && visible[0].unit
+  const parts = visible.map(field => {
+    const name = field.id === 'rms' ? 'RMS' : field.name
+    return name + ' ' + compact(field.value) + (!shared && field.unit ? ' ' + field.unit : '')
+  })
+  return parts.join(' · ') + (shared ? ' ' + shared : '')
+}
 const reading = computed(() => {
   if (value.value == null) return props.emptyText
   if (!fields.value) return format(value.value)
+  if (signal.value) return signalReading(shown.value)
   const parts = fields.value.slice(0, 3).map(field => {
     const showName = !!props.point.dataType
-    const unit = (showName || signal.value) && field.value != null && field.unit ? ` ${field.unit}` : ''
+    const unit = showName && field.value != null && field.unit ? ` ${field.unit}` : ''
     return `${showName ? field.name : field.id} ${format(field.value)}${unit}`
   })
   if (fields.value.length > parts.length) parts.push(`+${fields.value.length - parts.length}`)
@@ -226,6 +258,17 @@ const format=(item:unknown)=>formatPointValue(item,t('collectorWorkspace.noData'
 .cw-value-trigger.is-empty .cw-reading { font-size:12px; font-weight:400; color:var(--text-color-secondary); }
 .cw-value-anchor:is(:hover,:focus-within,.is-open) :is(.cw-reading,.cw-value-count,.cw-value-expand) { color:var(--primary-color); }
 .cw-value-trigger .cw-reading { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cw-signal-label { flex: none; color: var(--text-color-secondary); font-size: 12px; font-weight: 400; }
+.cw-narrow-signal { display: none; }
+@container (max-width: 300px) {
+  .cw-signal-trigger:has(.cw-narrow-signal) > :is(.cw-reading, .cw-value-count) { display: none; }
+  .cw-signal-trigger .cw-narrow-signal { display: contents; }
+}
+.cw-long-value .cw-value-anchor .cw-signal-trigger .cw-reading { font-size: 13px; font-variant-numeric: tabular-nums; }
+.cw-signal-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 84px), 1fr)); gap: 10px 8px; margin: 8px 0; }
+.cw-signal-fields dt, .cw-signal-fields small { font-size: 12px; color: var(--text-color-secondary); overflow-wrap: anywhere; }
+.cw-signal-fields dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cw-signal-fields dd small { margin-inline-start: 3px; white-space: nowrap; }
 .cw-long-value .cw-value-anchor { width:100%; flex-wrap:wrap; gap:0 8px; }
 .cw-long-value .cw-sample-bytes { display:flex; align-items:center; gap:6px; padding:0; border:0; }
 .cw-long-value .cw-value-trigger { flex:none; max-width:100%; }

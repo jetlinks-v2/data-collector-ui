@@ -1,5 +1,5 @@
 <template>
-  <a-drawer :open="state.open.value && !state.preview.value" :width="tableView ? 'min(640px, 100vw)' : 'min(960px, 100vw)'" :body-style="{ display: 'flex', padding: '16px 20px', overflow: 'hidden' }" destroy-on-close @close="state.close" @after-open-change="state.afterOpenChange">
+  <a-drawer :open="state.open.value && !state.preview.value" :width="tableView && !state.signal.value ? 'min(640px, 100vw)' : 'min(960px, 100vw)'" :body-style="{ display: 'flex', padding: '16px 20px', overflow: 'hidden' }" destroy-on-close @close="state.close" @after-open-change="state.afterOpenChange">
     <template #title><span>{{ state.point.value?.name }} · {{ $t('collectorHistory.title') }}</span></template>
     <section class="collection-workspace cw-history-panel">
       <div class="cw-history-identity">
@@ -31,7 +31,15 @@
           ]" @change="state.view.value = $event === 'chart' ? 'chart' : 'table'" />
       </div>
       <div v-if="state.selectedRange.value" class="cw-history-controls cw-history-window"><small>{{ state.formatTime(state.selectedRange.value[0]) }} — {{ state.formatTime(state.selectedRange.value[1]) }}</small><a-button type="link" size="small" @click="state.resetZoom">{{ $t('collectorHistory.resetRange') }}</a-button></div>
-      <div v-if="!tableView && state.kind.value === 'object-number' && state.groupOptions.value.length > 1" class="cw-history-controls">
+      <div v-if="state.signalFields.value.length && (state.groupOptions.value.length > 1 || state.signalFields.value.length > 1)" class="cw-history-controls">
+        <span>{{ $t('collectorWaveEdit.features') }}</span>
+        <a-segmented v-if="state.groupOptions.value.length > 1" v-model:value="state.groupIndex.value" size="small"
+          :options="state.groupOptions.value" :aria-label="$t('collectorWaveView.fields')" />
+        <a-select v-if="state.signalFields.value.length > 1" v-model:value="state.selectedFields.value"
+          class="cw-history-fields" mode="multiple" size="small" :max-tag-count="2" :show-search="false"
+          :options="state.signalFields.value" :field-names="{ label: 'name', value: 'id' }" :aria-label="$t('collectorWaveEdit.features')" />
+      </div>
+      <div v-else-if="!tableView && state.kind.value === 'object-number' && state.groupOptions.value.length > 1" class="cw-history-controls">
         <span>{{ $t('collectorWaveView.fields') }}</span>
         <a-select v-model:value="state.groupIndex.value" class="cw-history-fields" size="small" :options="state.groupOptions.value" :aria-label="$t('collectorWaveView.fields')" />
       </div>
@@ -39,7 +47,10 @@
       <a-alert v-if="state.source.value === 'live' && (state.streamError.value || state.pagePaused.value || state.buffer.value?.skipped)" type="warning" show-icon :message="state.streamError.value || (state.pagePaused.value ? $t('collectorWorkspace.paused') : $t('collectorHistory.skipped', { count: state.buffer.value?.skipped }))" />
       <div v-if="state.loading.value || state.detailsLoading.value" class="cw-history-placeholder"><a-spin /></div>
       <PointHistoryTable v-else-if="state.samples.value.length && tableView" :state="state" />
-      <div v-else-if="state.samples.value.length" class="cw-history-chart"><JEcharts :key="state.groupIndex.value" :option="state.chartOption.value" :data-option="state.chartData.value" :events="state.chartEvents" /></div>
+      <div v-else-if="state.samples.value.length" class="cw-history-chart">
+        <JEcharts :key="state.signal.value ? state.selectedFields.value.join(',') : state.groupIndex.value"
+          :option="state.chartOption.value" :data-option="state.chartData.value" :events="state.chartEvents" />
+      </div>
       <div v-else class="cw-history-placeholder"><a-empty :image-style="{ height: '64px' }"><template #description><span class="cw-history-empty">{{ state.error.value || $t('collectorHistory.empty') }}</span></template></a-empty></div>
       <footer class="cw-history-footer" aria-live="polite">
         <template v-if="state.source.value === 'stored'">

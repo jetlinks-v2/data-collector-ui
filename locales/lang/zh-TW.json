@@ -557,6 +557,10 @@
     "storeHint": "僅儲存選取的特徵值。關閉後仍可查詢已儲存的記錄。"
   },
   "collectorWaveView": {
+    "lastValid": "最近有效",
+    "noResult": "此時間窗暫無結果",
+    "amplitudeUnit": "振幅單位",
+    "latest": "最近結果",
     "windowEnd": "最近有效值 · 時間窗終點",
     "fields": "趨勢欄位",
     "gaps": "曲線中斷表示畫面上的資料有間隔，無法據此判斷採集品質。",
