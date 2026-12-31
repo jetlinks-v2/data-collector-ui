@@ -18,7 +18,8 @@ function load(name, mocks) {
 }
 
 const { batchTargets, pointBatchQuery, savedPointIds } = load('utils/workspaceList', {
-  '../types/workspace': workspace
+  '../types/workspace': workspace,
+  './workspaceObjectStatus': load('utils/workspaceObjectStatus', { '../types/workspace': workspace })
 })
 
 function environment() {
@@ -51,7 +52,7 @@ function environment() {
   }
   const scope = vue.effectScope()
   const draft = scope.run(() => usePointDraft(point, collector, async (oldId,value) => {saved.push({oldId,value})}))
-  const batch = scope.run(() => useWorkspaceActions(data, draft.hasCurrentChanges))
+  const batch = scope.run(() => useWorkspaceActions(data, draft.hasCurrentChanges, vue.ref(false)))
   return {
     draft,
     batch,

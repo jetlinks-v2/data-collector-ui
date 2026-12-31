@@ -10,14 +10,14 @@ import type { useWorkspaceData } from './useWorkspaceData'
 type PointTarget = Awaited<ReturnType<typeof queryWorkspacePointTargets>>[number]
 
 /** Selection covers the filtered directory, independent of the virtual viewport or open editor. */
-export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, hasDraft: Ref<boolean>) {
+export function useWorkspaceActions(data: ReturnType<typeof useWorkspaceData>, hasDraft: Ref<boolean>, stateChanging: Ref<boolean>) {
   const { t } = useI18n()
   const keys = ref<string[]>([]), selecting = ref(false), busy = ref(false), feedback = ref(''), failed = ref(false)
   const resolving = ref(false), selected = shallowRef(new Map<string, PointTarget>())
   let resolveRevision = 0, resolveRequest: AbortController | undefined
   const ids = computed(() => savedPointIds(data.ordinaryPoints.value ? data.points.value : data.filteredPoints.value))
   const selectedTargets = computed(() => keys.value.flatMap(id => selected.value.has(id) ? [selected.value.get(id)!] : []))
-  const state = computed(() => ({ selecting: selecting.value, keys: keys.value, total: data.ordinaryPoints.value ? data.pointTotal.value ?? 0 : ids.value.length, busy: busy.value || resolving.value || data.trialState.value.running || !!data.pointTrial?.singles.size, blocked: hasDraft.value, feedback: feedback.value, failed: failed.value }))
+  const state = computed(() => ({ selecting: selecting.value, keys: keys.value, total: data.ordinaryPoints.value ? data.pointTotal.value ?? 0 : ids.value.length, busy: stateChanging.value || busy.value || resolving.value || data.trialState.value.running || !!data.pointTrial?.singles.size, blocked: hasDraft.value, feedback: feedback.value, failed: failed.value }))
   function start() { if (!state.value.busy && !hasDraft.value && state.value.total) selecting.value = true }
   function clear() { if (data.ordinaryPoints.value ? !state.value.busy : !busy.value) { selecting.value = false; keys.value = []; selected.value = new Map(); feedback.value = '' } }
   function cancelResolution() { ++resolveRevision;resolveRequest?.abort();resolveRequest=undefined;resolving.value=false }

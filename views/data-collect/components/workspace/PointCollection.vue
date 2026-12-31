@@ -44,7 +44,7 @@
                 </button>
                 <slot name="favorite" :point="point" />
                 <span class="cw-point-status">
-                  <RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)">
+                  <RuntimeCardMetrics :object="point" kind="point" variant="status" :point-list-action="selection.selecting || point.id.startsWith('_new:') ? 'select' : 'details'" @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)">
                     <template #diagnostic><slot name="diagnostic" /></template>
                   </RuntimeCardMetrics>
                 </span>
@@ -89,7 +89,7 @@
                     <span v-if="point.pointKey" :title="point.pointKey">{{ point.pointKey }}</span>
                   </template>
                 </PointIdentity><span v-if="hasDraft(point.id) || point.id.startsWith('_new:')" class="cw-draft-pending">{{ $t('collectorPointDraft.unsaved') }}</span></button></div>
-            <span role="cell" class="cw-point-status cw-table-status"><RuntimeCardMetrics :object="point" kind="point" variant="status" enter-on-click @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span>
+            <span role="cell" class="cw-point-status cw-table-status"><RuntimeCardMetrics :object="point" kind="point" variant="status" :point-list-action="selection.selecting || point.id.startsWith('_new:') ? 'select' : 'details'" @diagnostic-visibility="$emit('diagnosticVisibility', point, $event)"><template #diagnostic><slot name="diagnostic" /></template></RuntimeCardMetrics></span>
             <PointValueDisplay
               class="cw-table-value"
               preview-bytes="column"
@@ -144,7 +144,7 @@ import RuntimeDataFlow from './RuntimeDataFlow.vue'
 import PointValueDisplay from './PointValueDisplay.vue'
 import { usePointEditorOverlay } from '../../hook/usePointEditorOverlay'
 import { useEditorDismiss } from '../../hook/useEditorDismiss'
-const props = defineProps<{ points: PointRow[]; ownerName?: (point: PointRow, compact?: boolean) => string | undefined; hasDraft: (id: string) => boolean; pointDraft: (id: string) => PointRow | undefined; selected?: string; editor:{ready?:string;error?:string}; inline: boolean; view: 'cards' | 'table'; selection: PointSelection; pageTotal?: number; pageHasMore?: boolean; pageLoading?: boolean; pageError?: string; pageKey?: string }>()
+const props = defineProps<{ points: PointRow[]; configurationHint?: (point: PointRow) => string; ownerName?: (point: PointRow, compact?: boolean) => string | undefined; hasDraft: (id: string) => boolean; pointDraft: (id: string) => PointRow | undefined; selected?: string; editor:{ready?:string;error?:string}; inline: boolean; view: 'cards' | 'table'; selection: PointSelection; pageTotal?: number; pageHasMore?: boolean; pageLoading?: boolean; pageError?: string; pageKey?: string }>()
 const emit = defineEmits<{ select: [id: string]; diagnosticVisibility: [point: PointRow, visible: boolean]; check: [id: string]; checks: [ids: string[]]; visible: [ids:string[]]; editorTarget: [target:HTMLElement | undefined]; closeEditor: [restoreFocus?: boolean]; reachBottom: []; retryPage: [] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>(), content=ref<HTMLElement>(), header=ref<HTMLElement>()
@@ -266,7 +266,10 @@ async function reveal(id:string) {
 defineExpose({reveal,getPosition,restorePosition})
 onBeforeUnmount(()=>{resize?.disconnect();intersection?.disconnect();mutation?.disconnect();window.removeEventListener('resize',measure);emit('visible',[])})
 const reading = (point: PointRow) => {
+  const hint = props.configurationHint?.(point)
+  if (hint) return hint
   const state = stateValue(objectDisplayState(point))
+  if (state === 'disabled' && stateValue(point.state) === 'enabled') return t('collectorObjectState.runtimeUnverified')
   return ['disabled', 'paused', 'stopped'].includes(state)
     ? t(state === 'disabled' ? 'collectorWorkspace.disabled' : 'collectorRuntime.states.'+state)
     : state === 'collectionError' ? t('collectorRuntime.states.collectionError') : t('collectorWorkspace.noData')

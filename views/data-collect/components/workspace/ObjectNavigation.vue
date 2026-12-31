@@ -47,12 +47,8 @@
               </small>
             </span>
           </button>
-          <RuntimeCardMetrics
-            :object="item"
-            :kind="view === 'channel' ? 'channel' : 'collector'"
-            variant="navigation"
-            :state-action="stateAction(item)"
-          />
+          <RuntimeCardMetrics :object="item" :kind="kind" variant="navigation" :state-action="stateActions.get(item.id)"
+            :parent-disabled="view !== 'channel' && parentDisabled(item)" />
         </div>
       </div>
     </section></template>
@@ -64,14 +60,17 @@ import { computed, ref, shallowReactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useElementSize } from '@vueuse/core'
 import { AutoFitText, PanelCollapseButton } from '@jetlinks-web-core/components'
-import { stateValue, type CollectorObject, type ProviderDescriptor } from '../../../../types/workspace'
+import { stateValue } from '../../../../types/workspace'
+import type { CollectorObject, ProviderDescriptor } from '../../../../types/workspace'
+import type { WorkspaceStateAction } from '../../hook/useObjectState'
+import type { WorkspaceObjectKind } from '../../../../utils/workspaceObjectStatus'
 import type { ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
 import { workspaceSearch } from '../../../../utils/workspaceList'
 import WorkspaceSearch from './WorkspaceSearch.vue'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import RuntimeCardMetrics from './RuntimeCardMetrics.vue'
 import WorkspaceSkeleton from './WorkspaceSkeleton.vue'
-const props = defineProps<{ changeState?: (kind: 'channel' | 'collector', id: string, next: 'enabled' | 'disabled') => Promise<void>; providers?: ProviderDescriptor[]; collectors: CollectorObject[]; channels: CollectorObject[]; selected?: string; selectedChannel?: string; total?: number; loading?: boolean; drawer?: boolean; controls?: string; spaces?: Array<{ id: string; name: string; collectorIds: string[] }> }>()
+const props = defineProps<{ stateActionFor?: (kind: WorkspaceObjectKind, id: string, isCurrent?: () => boolean) => WorkspaceStateAction | undefined; providers?: ProviderDescriptor[]; collectors: CollectorObject[]; channels: CollectorObject[]; selected?: string; selectedChannel?: string; total?: number; loading?: boolean; drawer?: boolean; controls?: string; spaces?: Array<{ id: string; name: string; collectorIds: string[] }> }>()
 const emit = defineEmits<{ select: [value?: CollectorObject]; selectChannel: [value: CollectorObject]; collapse: [] }>()
 const { t } = useI18n(), view = ref<'collector' | 'space' | 'channel'>('collector'), collapsed = ref(new Set<string>())
 const searchLabel = computed(() => t(view.value === 'channel' ? 'collectorWorkspace.searchChannels' : 'collectorWorkspace.searchCollectors'))
@@ -80,6 +79,12 @@ const match = computed(() => workspaceSearch(conditions[view.value]))
 const selectedId = computed(() => view.value === 'channel' ? props.selectedChannel || props.collectors.find(item => item.id === props.selected)?.channelId : props.selected)
 const providerNames = computed(() => new Map(props.providers?.map(provider => [provider.id, provider.name])))
 const navigationItems = computed(() => view.value === 'channel' ? props.channels : props.collectors)
+const kind = computed(() => view.value === 'channel' ? 'channel' : 'collector')
+const channelsById = computed(() => new Map(props.channels.map(channel => [channel.id, channel])))
+function parentDisabled(item: CollectorObject) {
+  const channel = channelsById.value.get(item.channelId || '')
+  return stateValue(channel?.state) === 'disabled' || (channel?.runtime?.available && channel.runtime.execution?.role === 'disabled')
+}
 const duplicateNames = computed(() => {
   const seen = new Set<string>()
   const duplicates = new Set<string>()
@@ -95,24 +100,17 @@ const channelCounts = computed(() => {
   return counts
 })
 function itemCount(item: CollectorObject) { return view.value === 'channel' ? channelCounts.value.get(item.id) || 0 : item.pointNumber }
-function stateAction(item: CollectorObject) {
-  if (!props.changeState) return
-  const state = stateValue(item.state)
-  if (state !== 'enabled' && state !== 'disabled') return
-  const kind = view.value === 'channel' ? 'channel' : 'collector'
-  const next = state === 'disabled' ? 'enabled' : 'disabled'
-  const label = t(next === 'enabled' ? 'Channel.index.290640-12' : 'Channel.index.290640-7')
-  const content = [item.name, item.id]
-  if (kind === 'channel') content.push(t('collectorEditing.sharedCount', { count: itemCount(item) }))
-  return {
-    label,
-    confirm: {
-      title: t('Channel.index.290640-14', [label]),
-      content: content.join(' · '),
-      onConfirm: () => props.changeState?.(kind, item.id, next),
-    },
+const stateActions = computed(() => {
+  const mode = view.value
+  const actions = new Map<string, WorkspaceStateAction>()
+  for (const group of groups.value) {
+    for (const item of group.items) {
+      const action = props.stateActionFor?.(kind.value, item.id, () => view.value === mode && groups.value.some(group => group.items.some(value => value.id === item.id)))
+      if (action) actions.set(item.id, action)
+    }
   }
-}
+  return actions
+})
 const headingContent = ref<HTMLElement>(), searchContent = ref<HTMLElement>()
 const navigationRoot = ref<HTMLElement>()
 const { width: navigationWidth } = useElementSize(navigationRoot)

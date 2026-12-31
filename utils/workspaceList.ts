@@ -1,8 +1,9 @@
 import type { ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
 import type { CollectorObject, PointRow } from '../types/workspace'
-import { objectDisplayState, objectTone, stateValue } from '../types/workspace'
+import { workspaceObjectRuntime } from './workspaceObjectStatus'
+import { objectDisplayState, objectTone, stateTone, stateValue } from '../types/workspace'
 
-export type WorkspaceSort = 'newest' | 'name' | 'pointKey' | 'attention' | 'duration' | 'gap' | 'filtered'
+export type WorkspaceSort = 'newest' | 'name' | 'pointKey' | 'attention' | 'duration' | 'gap' | 'filtered' | 'favorite'
 /** A query-time index contains scalar summaries, never the latest value or per-node metric trees. */
 export interface WorkspaceRuntimeIndex { state: string; priority: number; attention?: boolean; duration?: number; gap?: number; filtered?: number }
 const filterMetrics = ['filteredOutlierSamples', 'filteredUnchangedSamples', 'filteredDeadbandSamples', 'filteredConversionSamples']
@@ -87,17 +88,18 @@ export function workspaceRuntimeIndex(object: CollectorObject, kind: 'collector'
   const age = monitoring?.receivedAgeNanos
   const expected = monitoring?.expectedIntervalMillis
   const counts = monitoring?.pointSummary?.states || {}
-  const tone = objectTone(object)
+  const state = kind === 'point' ? stateValue(objectDisplayState(object)) : workspaceObjectRuntime(object)
+  const tone = kind === 'point' ? objectTone(object) : stateTone(state)
   const inactive = ['disabled', 'stopped', 'paused'].includes(stateValue(object.state))
   const priority = inactive ? 4 : tone === 'bad' || Object.entries(counts).some(([state, count]) => count > 0 && ['collectionError', 'failed', 'open'].includes(state)) ? 0
     : tone === 'warn' || monitoring?.pending || monitoring?.pointSummary?.longGap ? 1 : tone === 'gray' ? 2 : 3
-  return { state: stateValue(objectDisplayState(object)), priority, duration: monitoring?.durationNanos,
+  return { state, priority, duration: monitoring?.durationNanos,
     attention: kind === 'point' ? pointNeedsAttention(object) : undefined,
     gap: expected && interval != null ? Math.max(interval, age || 0) / (expected * 1e6) : undefined, filtered: monitoring?.filteredTotal }
 }
 
 /** Missing runtime measurements sort last; IDs break ties without relying on database page boundaries. */
-export function workspaceOrder(objects: CollectorObject[], sort: WorkspaceSort, search: WorkspaceMatch | undefined, state: string, index: Map<string, WorkspaceRuntimeIndex>): string[] {
+export function workspaceOrder(objects: CollectorObject[], sort: WorkspaceSort, search: WorkspaceMatch | undefined, state: string, index: Map<string, WorkspaceRuntimeIndex>, favorites?: ReadonlySet<string>): string[] {
   const visible = objects.filter(object => {
     if (object.id.startsWith('_new:')) return true
     return (!search || search(object)) && matchesState(object,state,index)
@@ -105,6 +107,10 @@ export function workspaceOrder(objects: CollectorObject[], sort: WorkspaceSort, 
   const numeric = (a: number | undefined, b: number | undefined, ascending = false) => a == null ? b == null ? 0 : 1 : b == null ? -1 : ascending ? a - b : b - a
   return visible.sort((a, b) => {
     if (a.id.startsWith('_new:') !== b.id.startsWith('_new:')) return a.id.startsWith('_new:') ? -1 : 1
+    if (sort === 'favorite') {
+      const pinned = Number(!!favorites?.has(b.id)) - Number(!!favorites?.has(a.id))
+      return pinned || Number(b.createTime || 0) - Number(a.createTime || 0) || a.id.localeCompare(b.id)
+    }
     const left = index.get(a.id), right = index.get(b.id)
     const compared = sort === 'attention' ? numeric(left?.priority, right?.priority, true)
       : runtimeSort(sort) ? numeric(left?.[sort as 'duration' | 'gap' | 'filtered'], right?.[sort as 'duration' | 'gap' | 'filtered'])
@@ -125,7 +131,7 @@ export interface PointSelection {
 }
 
 /** Sort the whole query, with a unique tie-breaker for rows created together. */
-export function workspaceSorts(sort: WorkspaceSort) {
+export function workspaceSorts(sort: Exclude<WorkspaceSort, 'favorite'>) {
   return [{ name: sort === 'newest' ? 'createTime' : sort, order: sort === 'newest' ? 'desc' : 'asc' }, { name: 'id', order: 'asc' }]
 }
 

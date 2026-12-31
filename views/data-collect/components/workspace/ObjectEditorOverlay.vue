@@ -4,7 +4,8 @@
   </Teleport>
 </template>
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
+import { workspaceStateConfirmingKey } from '../../hook/useObjectState'
 import { useEditorOverlay } from '../../hook/useEditorOverlay'
 import { useEditorDismiss } from '../../hook/useEditorDismiss'
 const props = defineProps<{ open: boolean; ready: boolean; kind: 'channel' | 'collector'; identity: string; anchor?: HTMLElement; trigger?: HTMLElement; viewport?: HTMLElement; surface: 'card' | 'header' | 'channel' }>()
@@ -16,10 +17,25 @@ const { open: visible, position, target } = useEditorOverlay({
   panelWidth: rect => props.surface === 'card' ? rect.width : Math.min(width.value, props.viewport?.clientWidth || 660),
   alignment: { source: () => props.anchor?.querySelector('[data-object-icon]'), panel: () => target.value?.querySelector('[data-object-icon]') },
   sourceStyle: source => {
+    if (props.surface === 'channel') return {}
     const title = source.querySelector('.cw-object-title')
     return title ? { '--cw-object-name-width': `${title.getBoundingClientRect().width || 120}px` } : {}
   },
   focus: () => target.value?.querySelector<HTMLElement>('.cw-object-collapse:not(:disabled)'),
 })
-useEditorDismiss({ active: computed(() => props.open), panel: target, anchor: () => props.anchor, trigger: () => props.trigger, dismiss: restoreFocus => emit('close', restoreFocus) })
+const confirming = inject(workspaceStateConfirmingKey, ref(false))
+let restoreStateFocus = false
+watch(confirming, active => {
+  if (active) {
+    restoreStateFocus = !!target.value?.querySelector('.cw-state-button:focus')
+  } else if (restoreStateFocus && props.open) {
+    void nextTick(() => {
+      const button = target.value?.querySelector<HTMLElement>('.cw-state-button:not(:disabled)')
+      const collapse = target.value?.querySelector<HTMLElement>('.cw-object-collapse:not(:disabled)')
+      const focusTarget = button || collapse
+      focusTarget?.focus({ preventScroll: true })
+    })
+  }
+}, { flush: 'sync' })
+useEditorDismiss({ active: computed(() => props.open && !confirming.value), panel: target, anchor: () => props.anchor, trigger: () => props.trigger, dismiss: restoreFocus => emit('close', restoreFocus) })
 </script>

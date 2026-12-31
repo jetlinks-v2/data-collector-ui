@@ -2,6 +2,7 @@ import { onScopeDispose, ref, shallowReactive, shallowRef, type Ref } from 'vue'
 import { request } from '@jetlinks-web/core'
 import type { AxiosResponseRewrite } from '@jetlinks-web/types'
 import type { Page } from '../../../api/data-collect/workspace'
+import { queryPointCount } from '../../../api/data-collect/collector'
 import type { PointRow } from '../../../types/workspace'
 import { buildQueryFilter, type ConditionFilterField, type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
 
@@ -72,7 +73,8 @@ export async function queryWorkspacePointTargets(queryTerms: object[], signal: A
 export function useWorkspacePointPaging(rows: Ref<PointRow[]>) {
   const total = ref<number>(), loading = ref(false)
   const error = shallowRef<unknown>(), hasMore = ref(false)
-  let generation = 0, pageIndex = 0, terms: object[] = []
+  let generation = 0, terms: object[] = [], favoriteIds: string[] = []
+  let cursor = { pinned: false, pageIndex: 0, done: false, remaining: [] as PointFields[] }
   let controller: AbortController | undefined
   const pageSize = 100
 
@@ -88,24 +90,50 @@ export function useWorkspacePointPaging(rows: Ref<PointRow[]>) {
 
   async function next() {
     if (loading.value || !hasMore.value || error.value) return
-    const revision = generation, currentPage = pageIndex, queryTerms = terms
+    const revision = generation, queryTerms = terms, idsToPin = favoriteIds
+    let { pinned, pageIndex, done, remaining } = cursor
+    let nextTotal = total.value
     const current = new AbortController()
     controller = current
     loading.value = true
     error.value = undefined
     try {
-      // 目录转换使用 flatMap，先用实体分页返回的顺序确定当页 ID。
-      const page: AxiosResponseRewrite<Page<PointFields>> = await request.post('/data-collect/point/_query', {
-        paging: true, pageIndex: currentPage, pageSize,
-        terms: queryTerms, includes: ['id', 'accessModes', 'features'],
-        sorts: [{ name: 'createTime', order: 'desc' }, { name: 'id', order: 'asc' }],
-      }, { signal: current.signal })
+      // 两段各自分页。暂存交界余量，目录转换成功后才提交游标。
+      const readPage = async () => {
+        while (remaining.length < pageSize && !done) {
+          const segmentTerms = idsToPin.length
+            ? [...(queryTerms.length ? [{ terms: queryTerms }] : []), { column: 'id', termType: pinned ? 'in' : 'nin', value: idsToPin, type: 'and' }]
+            : queryTerms
+          const page: AxiosResponseRewrite<Page<PointFields>> = await request.post('/data-collect/point/_query', {
+            paging: true, pageIndex, pageSize, terms: segmentTerms, includes: ['id', 'accessModes', 'features'],
+            sorts: [{ name: 'createTime', order: 'desc' }, { name: 'id', order: 'asc' }],
+          }, { signal: current.signal })
+          if (revision !== generation) return
+          if (!page.success || !page.result) {
+            throw new Error('message' in page && typeof page.message === 'string' ? page.message : 'Failed to load points')
+          }
+          const { total: segmentTotal, data } = page.result
+          if (!Number.isSafeInteger(segmentTotal) || segmentTotal < 0) throw new Error('Invalid point page total')
+          const fields = data || []
+          if (fields.length > pageSize) throw new Error('Point page exceeds its limit')
+          if (fields.length < Math.min(pageSize, segmentTotal - pageIndex * pageSize)) throw new Error('Point page is incomplete')
+          if (!idsToPin.length) nextTotal = segmentTotal
+          remaining = remaining.concat(fields)
+          if (++pageIndex * pageSize >= segmentTotal) {
+            if (pinned) { pinned = false; pageIndex = 0 }
+            else done = true
+          }
+        }
+      }
+      if (idsToPin.length && nextTotal === undefined) {
+        const [, count] = await Promise.all([readPage(), queryPointCount({ terms: queryTerms }, current.signal)])
+        if (revision !== generation) return
+        if (!count.success || !Number.isSafeInteger(count.result) || count.result < 0) throw new Error(count.message || 'Failed to count points')
+        nextTotal = count.result
+      } else await readPage()
       if (revision !== generation) return
-      if (!page.success || !page.result) throw new Error(page.message || 'Failed to load points')
-      if (!Number.isSafeInteger(page.result.total) || page.result.total < 0) throw new Error('Invalid point page total')
-      const fields = page.result.data || []
-      if (fields.length > pageSize) throw new Error('Point page exceeds its limit')
-      if (!fields.length && currentPage * pageSize < page.result.total) throw new Error('Point page is incomplete')
+      // 目录接口可乱序返回，由实体查询顺序确定展示顺序。
+      const fields = remaining.slice(0, pageSize)
       const ids = fields.map(point => point.id)
       if (ids.some(id => !id) || new Set(ids).size !== ids.length) throw new Error('Invalid point page')
       let directory: PointRow[] = []
@@ -131,10 +159,11 @@ export function useWorkspacePointPaging(rows: Ref<PointRow[]>) {
         appended.push(point)
       }
       rows.value = [...rows.value, ...appended]
-      total.value = page.result.total
-      pageIndex = currentPage + 1
-      hasMore.value = ids.length > 0 && pageIndex * pageSize < page.result.total
+      cursor = { pinned, pageIndex, done, remaining: remaining.slice(pageSize) }
+      total.value = nextTotal
+      hasMore.value = !done || cursor.remaining.length > 0
     } catch (cause) {
+      current.abort()
       if (revision === generation) error.value = cause
     } finally {
       if (revision === generation) {
@@ -144,10 +173,11 @@ export function useWorkspacePointPaging(rows: Ref<PointRow[]>) {
     }
   }
 
-  function reset(queryTerms: object[], drafts: PointRow[] = []) {
+  function reset(queryTerms: object[], drafts: PointRow[] = [], pinnedIds: string[] = []) {
     cancel()
     terms = JSON.parse(JSON.stringify(queryTerms))
-    pageIndex = 0
+    favoriteIds = [...pinnedIds]
+    cursor = { pinned: favoriteIds.length > 0, pageIndex: 0, done: false, remaining: [] }
     rows.value = [...drafts]
     total.value = undefined
     error.value = undefined

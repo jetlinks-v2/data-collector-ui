@@ -3,9 +3,18 @@
     <div v-if="!embedded" class="cw-between"><strong>{{ $t('collectorWorkspace.diagnostics') }}</strong><button class="cw-icon-button" :aria-label="$t('collectorWorkspace.close')" @click="$emit('close')"><AIcon type="CloseOutlined" /></button></div>
     <a-spin :spinning="state.loading">
       <a-alert v-if="state.error" type="warning" :message="/^(network error|failed to fetch|load failed)$/i.test(state.error) ? $t('collectorWorkspace.streamDisconnected') : state.error" show-icon />
+      <template v-if="context && !embedded">
+        <div class="cw-runtime-meta">
+          <span>{{ context.status.configuration }}</span>
+          <WorkspaceStatus v-if="context.status.runtime !== 'disabled'" :object="context.object" :runtime-state="context.status.runtime" />
+          <time v-if="context.timestamp">{{ time(context.timestamp) }}</time>
+        </div>
+        <p v-if="context.status.hint" class="cw-monitoring-empty">{{ context.status.hint }}</p>
+        <p v-if="state.snapshot" class="cw-muted">{{ $t('collectorObjectState.nodeReport') }} · {{ state.snapshot.serverId }} · {{ [state.snapshot.execution?.role, state.snapshot.state, state.snapshot.runtimeState].map(value => value || '—').join(' / ') }}</p>
+      </template>
       <p v-if="state.snapshot && !state.snapshot.available" class="cw-muted">{{ $t('collectorWorkspace.unavailable') }}</p>
       <template v-else-if="state.snapshot && !embedded">
-        <div class="cw-runtime-meta"><WorkspaceStatus :object="runtimeObject" /><small>{{ state.snapshot.serverId }}</small></div>
+        <div v-if="!context" class="cw-runtime-meta"><WorkspaceStatus :object="runtimeObject" /><small>{{ state.snapshot.serverId }}</small></div>
         <div v-if="metrics.length" class="cw-diagnostic-metrics"><div v-for="metric in metrics.slice(0,6)" :key="metric.id" :title="metric.description"><span><AIcon :type="metric.icon" />{{ metric.name || metric.id }}</span><strong>{{ metric.text }}</strong></div></div>
         <a-collapse v-if="metrics.length > 6" ghost><a-collapse-panel key="metrics" :header="$t('collectorWorkspace.moreMetrics')"><div class="cw-diagnostic-metrics"><div v-for="metric in metrics.slice(6)" :key="metric.id" :title="metric.description"><span>{{ metric.name || metric.id }}</span><strong>{{ metric.text }}</strong></div></div></a-collapse-panel></a-collapse>
         <div v-if="failure" class="cw-failure-summary">
@@ -49,8 +58,8 @@ import dayjs from 'dayjs'
 import WorkspaceStatus from './WorkspaceStatus.vue'
 import { actionTone, formatMetricQuantity, runtimeMetricRows, recordingChoices, runtimeFailureReason } from '../../../../utils/runtimePresentation'
 import { recordingTimeline, timelineNumber } from '../../../../utils/recordingTimeline'
-import type { MetricDefinition, RecordedAction, RecordingSnapshot, RuntimeSnapshot } from '../../../../types/workspace'
-const props = defineProps<{ state: { loading: boolean; error: string; snapshot?: RuntimeSnapshot; definitions: MetricDefinition[]; recording?: RecordingSnapshot }; embedded?: boolean }>()
+import type { CollectorObject, MetricDefinition, RecordedAction, RecordingSnapshot, RuntimeSnapshot } from '../../../../types/workspace'
+const props = defineProps<{ context?: { object: CollectorObject; status: { configuration: string; runtime: string; hint: string }; timestamp?: number }; state: { loading: boolean; error: string; snapshot?: RuntimeSnapshot; definitions: MetricDefinition[]; recording?: RecordingSnapshot }; embedded?: boolean }>()
 defineEmits<{ close: [] }>()
 const { t, te } = useI18n()
 const failureReason = (value?: string) => runtimeFailureReason(value, t, te)

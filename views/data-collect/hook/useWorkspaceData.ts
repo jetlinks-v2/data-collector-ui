@@ -9,12 +9,14 @@ import { monitoredObjects } from '../../../utils/runtimeMonitoring'
 import { applyObservedValues, observedPoints } from '../../../utils/workspaceObservation'
 import { usePointTrial } from './usePointTrial'
 import { ordinaryPointTerms, supportsOrdinaryPointSearch, useWorkspacePointPaging } from './useWorkspacePointPaging'
+import { loadPointFavorites, savePointFavorites } from '../../../utils/pointFavorites'
 import { createPointHistoryCache } from '../../../utils/pointHistoryCache'
 import { runtimeFilter, runtimeSort, workspaceSearch, workspaceOrder, workspaceStateCounts, workspaceRuntimeIndex, type WorkspaceRuntimeIndex, type WorkspaceSort } from '../../../utils/workspaceList'
-import type { CollectorObject, CollectorObservation, CollectorWorkspaceQuery, PointRow, ProviderDescriptor, RecordingSnapshot, WorkspaceRecordingTarget } from '../../../types/workspace'
+import { stateValue, type CollectorObject, type CollectorObservation, type CollectorWorkspaceQuery, type PointRow, type ProviderDescriptor, type RecordingSnapshot, type WorkspaceRecordingTarget } from '../../../types/workspace'
+import { workspaceObjectRuntime, type WorkspaceEnablement, type WorkspaceObjectKind } from '../../../utils/workspaceObjectStatus'
 
 /** 轻量目录、单点编辑配置、有限运行索引和可视值流分别管理。 */
-export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
+export function useWorkspaceData(options: { pagedPoints?: boolean; favoriteScope?: () => string } = {}) {
   const { t } = useI18n()
   const collectors = shallowRef<CollectorObject[]>([]), channels = shallowRef<CollectorObject[]>([])
   const providers = shallowRef<ProviderDescriptor[]>([]), points = shallowRef<PointRow[]>([])
@@ -27,7 +29,8 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
   const pointDetails = shallowRef<PointRow>(), selectedLoading = ref(false), selectedError = ref('')
   const historyPointId = ref(''), historyPaused = ref(false), historyRevision = ref(0), historyCache = createPointHistoryCache()
   const initializing = ref(true), loading = ref(false), pointLoading = ref(false), ordering = ref(false)
-  const error = ref(''), paused = ref(false), valueError = ref('')
+  const error = ref(''), paused = ref(false), valueError = ref(''), monitoringDisconnected = ref(false)
+  const awaitingRuntime = shallowReactive(new Set<string>())
   const search = shallowRef<ConditionFilterTerm[]>([]), pointSearch = shallowRef<ConditionFilterTerm[]>([])
   const collectorMatch = computed(() => workspaceSearch(search.value))
   const pointMatch = computed(() => workspaceSearch(pointSearch.value))
@@ -43,6 +46,38 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
   const pointQuery = shallowRef<{ key: string; terms: object[] }>()
   let scopeCountRequest: AbortController | undefined, stateCountRequest: AbortController | undefined
   const orderHeld = ref(false)
+  const favorites = shallowRef(new Set<string>())
+  let orderedFavorites: ReadonlySet<string> = favorites.value
+  let orderingScope: string | undefined
+  const favoriteRevision = ref(0)
+  const pointFavoriteOrderKey = computed(() => pointSort.value === 'favorite' ? `favorite:${favoriteRevision.value}` : undefined)
+  function applyFavoriteOrder() {
+    const scope = options.favoriteScope?.()
+    const scopeChanged = scope !== orderingScope
+    if (orderHeld.value && !scopeChanged) return
+    const ids = favorites.value
+    if (!scopeChanged && ids.size === orderedFavorites.size && [...ids].every(id => orderedFavorites.has(id))) return
+    orderingScope = scope
+    orderedFavorites = ids
+    favoriteRevision.value++
+    if (!active || !pointScope.value || pointSort.value !== 'favorite') return
+    if (ordinaryPoints.value) void syncPointQuery()
+    else applyPointOrder()
+  }
+  function refreshPointFavorites() {
+    if (!options.favoriteScope) return
+    favorites.value = loadPointFavorites(options.favoriteScope())
+    applyFavoriteOrder()
+  }
+  function togglePointFavorite(id: string) {
+    if (!options.favoriteScope) return
+    const next = new Set(favorites.value)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    savePointFavorites(options.favoriteScope(), next)
+    favorites.value = next
+    applyFavoriteOrder()
+  }
   const pointOrder = shallowRef<string[]>([]), collectorOrder = shallowRef<string[]>([])
   const pointsById = computed(() => {
     const rows = new Map(points.value.map(point => [point.id,point]))
@@ -51,6 +86,24 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
     return rows
   })
   const collectorsById = computed(() => new Map(collectors.value.map(item => [item.id, item])))
+  const channelsById = computed(() => new Map(channels.value.map(item => [item.id, item])))
+  function savedObject(kind: WorkspaceObjectKind, id: string) {
+    return (kind === 'channel' ? channelsById.value : collectorsById.value).get(id)
+  }
+  function parentChannel(object: CollectorObject) {
+    return object.channelId ? channelsById.value.get(object.channelId) : undefined
+  }
+  function objectRuntimeState(kind: WorkspaceObjectKind, object: CollectorObject, indexedState?: string) {
+    return workspaceObjectRuntime(object, {
+      parentDisabled: kind === 'collector' && stateValue(parentChannel(object)?.state) === 'disabled',
+      paused: paused.value,
+      disconnected: monitoringDisconnected.value,
+      waiting: awaitingRuntime.has(`${kind}:${object.id}`),
+    }, indexedState)
+  }
+  function acceptRuntime(kind: WorkspaceObjectKind, object: CollectorObject) {
+    if (object.runtime?.available) awaitingRuntime.delete(`${kind}:${object.id}`)
+  }
   function pointOwner(id: string) {
     return collector.value || collectorsById.value.get(pointsById.value.get(id)?.collectorId || '')
   }
@@ -100,6 +153,17 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
   const filteredCollectors = computed(() => orderedRows(scopedCollectors.value, collectorOrder.value))
   const total = computed(() => filteredCollectors.value.length), pointTotal = computed(() => ordinaryPoints.value ? pointPaging.total.value : filteredPoints.value.filter(point => !point.id.startsWith('_new:')).length)
   const pointIndex = shallowRef(new Map<string,WorkspaceRuntimeIndex>()), collectorIndex = shallowRef(new Map<string,WorkspaceRuntimeIndex>())
+  const collectorFilterIndex = computed(() => {
+    const index = new Map(collectorIndex.value)
+    for (const item of scopedCollectors.value) {
+      const observed = index.get(item.id) || (item.runtime && workspaceRuntimeIndex(item))
+      if (!observed) continue
+      // 有限查询和实时流均在生成索引时解释快照，目录只补充当前开关、上级及观测状态。
+      const state = objectRuntimeState('collector', item, observed.state)
+      index.set(item.id, { ...observed, state: ['monitoringPaused', 'monitoringDisconnected'].includes(state) ? 'unavailable' : state })
+    }
+    return index
+  })
   function acceptIndex(target:Ref<Map<string,WorkspaceRuntimeIndex>>,index:Map<string,WorkspaceRuntimeIndex>,baseline:Map<string,WorkspaceRuntimeIndex>) {
     // A stream frame arriving during the finite query owns the newer state for that row.
     for(const [id,value] of target.value)if(value !== baseline.get(id))index.set(id,value)
@@ -108,7 +172,7 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
   const stateCounts=computed(()=>{
     if (ordinaryPoints.value && pointScope.value) return ordinaryCounts.value
     const rows=pointScope.value ? points.value.filter(point => !point.id.startsWith('_new:')) : scopedCollectors.value
-    const index=new Map(pointScope.value ? pointIndex.value : collectorIndex.value)
+    const index=new Map(pointScope.value ? pointIndex.value : collectorFilterIndex.value)
     for(const row of rows)if(row.runtime && !index.has(row.id))index.set(row.id,workspaceRuntimeIndex(row, pointScope.value ? 'point' : 'collector'))
     return workspaceStateCounts(rows,pointScope.value ? pointMatch.value : collectorMatch.value,index)
   })
@@ -147,8 +211,8 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
   function setOrder(target:Ref<string[]>,ids:string[]) {
     if(ids.length !== target.value.length || ids.some((id,index)=>id !== target.value[index]))target.value=ids
   }
-  function applyPointOrder() { if(!ordinaryPoints.value && !orderHeld.value)setOrder(pointOrder,workspaceOrder(points.value,pointSort.value,pointMatch.value,pointState.value,pointIndex.value)) }
-  function applyCollectorOrder() { if(!orderHeld.value)setOrder(collectorOrder,workspaceOrder(scopedCollectors.value,collectorSort.value,collectorMatch.value,collectorState.value,collectorIndex.value)) }
+  function applyPointOrder() { if(!ordinaryPoints.value && !orderHeld.value)setOrder(pointOrder,workspaceOrder(points.value,pointSort.value,pointMatch.value,pointState.value,pointIndex.value,orderedFavorites)) }
+  function applyCollectorOrder() { if(!orderHeld.value)setOrder(collectorOrder,workspaceOrder(scopedCollectors.value,collectorSort.value,collectorMatch.value,collectorState.value,collectorFilterIndex.value)) }
   /** Statistic frames update scalar sort keys; high-frequency value frames never enter here. */
   function updateRuntimeOrder(updatedPoints:PointRow[] = []) {
     if(updatedPoints.length && !ordinaryPoints.value) {
@@ -255,9 +319,10 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
   function pointQuerySpec() {
     if (!pointScope.value) return { key: 'channel', ordinary: false, terms: [] as object[] }
     const owner = collector.value?.id
-    const ordinary = pointSort.value === 'newest' && (!pointState.value || ['enabled', 'disabled'].includes(pointState.value)) && supportsOrdinaryPointSearch(pointSearch.value)
+    const ordinary = (pointSort.value === 'newest' || pointSort.value === 'favorite') && !runtimeFilter(pointState.value) && supportsOrdinaryPointSearch(pointSearch.value)
     const terms = ordinary ? ordinaryPointTerms(pointSearch.value, owner, pointState.value) : []
-    return { key: JSON.stringify(ordinary ? ['ordinary', owner, terms] : ['advanced', owner]), ordinary, terms }
+    const key = JSON.stringify(ordinary ? ['ordinary', owner, terms, pointFavoriteOrderKey.value] : ['advanced', owner])
+    return { key, ordinary, terms }
   }
   function cancelPointPaging() {
     pointPaging.cancel();scopeCountRequest?.abort();stateCountRequest?.abort()
@@ -324,6 +389,7 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
   const failures=new Map<string,string>()
   function feedback(key:string,cause?:unknown) {
     if(cause == null)failures.delete(key);else failures.set(key,describe(cause))
+    if (key === 'monitoring') monitoringDisconnected.value = cause != null
     valueError.value=[...failures.values()].join('; ')
   }
   /** 只用于持续观测；取消会同时释放请求和重连等待，有限查询不参与重试。 */
@@ -425,6 +491,8 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
       if(collector.value && updated.has(collector.value.id))collector.value=updated.get(collector.value.id)
       const updatedChannels=new Map(monitoredObjects(channels.value.filter(row=>knownChannels.has(row.id)),{timestamp:value.timestamp,snapshots:value.channels || []},undefined,'channel').map(row=>[row.id,row]))
       channels.value=channels.value.map(row=>updatedChannels.get(row.id) || row)
+      for (const row of updatedChannels.values()) acceptRuntime('channel', row)
+      for (const row of updated.values()) acceptRuntime('collector', row)
       updateRuntimeOrder();publishObservation()
     },error:disconnected})
   }
@@ -582,7 +650,9 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
     reloadOrderKey=''
     activePointQueryKey=spec.key
     const revision=++pointGeneration
-    resetPointLocation();cancelPointPaging();stopDetail();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();ordering.value=false
+    // 重排释放上一轮的临时置顶项。尚未完成的定位由各入口监听新查询后继续。
+    resetPointLocation()
+    cancelPointPaging();stopDetail();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();ordering.value=false
     cancelPointDetails();firstRange=true;visibleIds=[];retainedDetailIds.clear();pointIndex.value=new Map()
     if (!preserveOrder) pointOrder.value=[]
     ordinaryPoints.value=spec.ordinary
@@ -594,7 +664,7 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
     const drafts=collector.value ? unsavedPoints.value.filter(point=>point.collectorId === collector.value?.id) : []
     const filtered=!!pointSearch.value.length || !!pointState.value
     if (filtered) void loadScopeTotal(collector.value?.id, revision)
-    await pointPaging.reset(spec.terms, drafts)
+    await pointPaging.reset(spec.terms, drafts, pointSort.value === 'favorite' ? [...orderedFavorites] : [])
     if (revision !== pointGeneration) return
     if (!filtered) pointScopeTotal.value=pointPaging.total.value
     pointLoading.value=false
@@ -688,8 +758,25 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
     if (!options.pagedPoints) void loadPoints()
     if(channelId)filterCollectors()
   }
+  /** 启用回执后由现有摘要通道取新一轮，诊断仍可查看带时间的上一帧。 */
+  function applyObjectEnablement(kind: WorkspaceObjectKind, id: string, state?: WorkspaceEnablement) {
+    const object = savedObject(kind, id)
+    if (!object) return
+    const key = `${kind}:${id}`
+    if (state === 'enabled') {
+      awaitingRuntime.add(key)
+      if (kind === 'channel') {
+        for (const child of collectors.value) {
+          if (child.channelId === id && stateValue(child.state) === 'enabled') awaitingRuntime.add(`collector:${child.id}`)
+        }
+      }
+    } else awaitingRuntime.delete(key)
+    applyObject(kind, { ...object, state })
+    // 重新订阅只替换摘要采样。版本隔离会丢弃此前尚未送达的帧。
+    if (state === 'enabled') subscribeMonitoring()
+  }
   /** Merge saved configuration without disturbing values, ordering snapshots or the active stream. */
-  function applyObject(kind:'channel'|'collector', value:CollectorObject) {
+  function applyObject(kind: WorkspaceObjectKind, value: CollectorObject) {
     const merge=(current:CollectorObject)=>({...current,...value,runtime:current.runtime,monitoring:current.monitoring})
     if(kind === 'channel') {
       channels.value=channels.value.map(item=>item.id === value.id ? merge(item) : item)
@@ -699,7 +786,7 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
       collectors.value=collectors.value.map(item=>item.id === value.id ? merge(item) : item)
       if(collector.value?.id === value.id)collector.value=merge(collector.value)
     }
-    collectorOrder.value=workspaceOrder(scopedCollectors.value,collectorSort.value,collectorMatch.value,collectorState.value,collectorIndex.value)
+    applyCollectorOrder()
   }
   /** Apply the saved row in place; only the selected point retains its full editing configuration. */
   async function applyPoint(oldId: string, value: PointRow, sourceChanged = false) {
@@ -771,7 +858,11 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
   function resume() { subscribeMonitoring();subscribe();subscribeRecording();scheduleIndexRefresh() }
   const onVisibility=()=>{if(document.hidden){unsubscribe();stopIndexRefresh()}else resume()}
   document.addEventListener('visibilitychange',onVisibility)
-  watch(paused,()=>{if(paused.value){unsubscribe();stopIndexRefresh()}else resume()})
+  watch(paused, () => {
+    if (paused.value) { unsubscribe(); stopIndexRefresh() }
+    else resume()
+    if (runtimeFilter(collectorState.value)) applyCollectorOrder()
+  })
   watch(points, rows=>{
     const ids=new Set(rows.map(point=>point.id))
     if (locatedPoint.value && ids.has(locatedPoint.value.id)) locatedPoint.value=undefined
@@ -788,7 +879,15 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
   watch([() => collector.value?.id, selectedChannelId, pointSort, pointState, initializing], () => {
     if (options.pagedPoints && !initializing.value) void syncPointQuery()
   }, {flush:'post'})
-  watch(orderHeld,held=>{if(held)stopIndexRefresh();else{applyCollectorOrder();if(pointScope.value)refreshPointIndex(true)}})
+  watch(orderHeld, held => {
+    if (held) stopIndexRefresh()
+    else {
+      applyFavoriteOrder()
+      applyCollectorOrder()
+      if (pointScope.value) refreshPointIndex(true)
+    }
+  })
+  if (options.favoriteScope) watch(options.favoriteScope, refreshPointFavorites, { immediate: true, flush: 'sync' })
   watch(recordingTarget,()=>{recording.value=undefined;subscribeRecording()})
   watch(selectedPointId,id=>{
     if (anchorPoint.value?.id === id) { locatedPoint.value=anchorPoint.value;anchorPoint.value=undefined }
@@ -807,6 +906,7 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
   watch(historyPaused,value=>{historyCache.pause(value);historyRevision.value=historyCache.revision})
   onDeactivated(()=>{historyPointId.value='';historyCache.clear();updateSearch.cancel();pointTrial.reset();active=false;++pointGeneration;resetPointLocation();cancelPointPaging();activePointQueryKey='';pointQuery.value=undefined;cancelPointDetails();unsubscribe();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();ordering.value=false})
   onActivated(() => {
+    refreshPointFavorites()
     if (active) return
     active = true
     if (options.pagedPoints) { subscribeMonitoring();subscribeRecording();void syncPointQuery();return }
@@ -819,5 +919,5 @@ export function useWorkspaceData(options: { pagedPoints?: boolean } = {}) {
     }
   })
   onBeforeUnmount(()=>{historyCache.clear();updateSearch.cancel();++generation;++pointGeneration;++collectorCountRevision;resetPointLocation();cancelPointPaging();cancelPointDetails();unsubscribe();stopIndexRefresh();indexSubscription?.unsubscribe();countSubscription?.unsubscribe();document.removeEventListener('visibilitychange',onVisibility)})
-  return {pointScope,pointOwner,pointsById,historyPointId,historyPaused,historyRevision,historyCache,pointTrial,trialState:pointTrial.state,stopTrial:pointTrial.stop,collectors,filteredCollectors,scopedCollectors,channels,providers,points,filteredPoints,locatedPoint,anchorPoint,locatePoint,cancelPointLocation,unsavedPoints,observation,recording,recordingTarget,collector,channel,selectedChannelId,selectedPointId,selectedPoint,selectedLoading,selectedError,loadPointDetails,initializing,loading,pointLoading,ordering,orderHeld,indexTime,error,valueError,retryObservation,paused,total,pointTotal,ordinaryPoints,pointScopeTotal,pointScopeTotalError,retryPointScopeTotal,pointCountsError,collectorCountRefreshError,refreshCollectorCounts,pointQuery,freezePointQuery,pointPageLoading:pointPaging.loading,pointPageError:computed(()=>pointPaging.error.value ? describe(pointPaging.error.value) : ''),pointHasMore:pointPaging.hasMore,loadNextPointPage,retryPointPage,search,pointSearch,collectorMatch,pointMatch,updateSearch,pointState,collectorState,pointSort,collectorSort,stateCounts,loadStateCounts,initialize,loadCollectors,loadPoints,refreshPointsAfterWrite,applyObject,applyPoint,addPointDraft,removePointDraft,select,trial,filterPoints,filterCollectors,setVisiblePoints}
+  return {pointScope,pointOwner,pointsById,savedObject,parentChannel,objectRuntimeState,applyObjectEnablement,favorites,togglePointFavorite,pointFavoriteOrderKey,historyPointId,historyPaused,historyRevision,historyCache,pointTrial,trialState:pointTrial.state,stopTrial:pointTrial.stop,collectors,filteredCollectors,scopedCollectors,channels,providers,points,filteredPoints,locatedPoint,anchorPoint,locatePoint,cancelPointLocation,unsavedPoints,observation,recording,recordingTarget,collector,channel,selectedChannelId,selectedPointId,selectedPoint,selectedLoading,selectedError,loadPointDetails,initializing,loading,pointLoading,ordering,orderHeld,indexTime,error,valueError,retryObservation,paused,total,pointTotal,ordinaryPoints,pointScopeTotal,pointScopeTotalError,retryPointScopeTotal,pointCountsError,collectorCountRefreshError,refreshCollectorCounts,pointQuery,freezePointQuery,pointPageLoading:pointPaging.loading,pointPageError:computed(()=>pointPaging.error.value ? describe(pointPaging.error.value) : ''),pointHasMore:pointPaging.hasMore,loadNextPointPage,retryPointPage,search,pointSearch,collectorMatch,pointMatch,updateSearch,pointState,collectorState,pointSort,collectorSort,stateCounts,loadStateCounts,initialize,loadCollectors,loadPoints,refreshPointsAfterWrite,applyObject,applyPoint,addPointDraft,removePointDraft,select,trial,filterPoints,filterCollectors,setVisiblePoints}
 }

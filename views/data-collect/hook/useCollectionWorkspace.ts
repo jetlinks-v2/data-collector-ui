@@ -16,7 +16,7 @@ interface ObjectEditorTarget { kind:'channel'|'collector'; object:CollectorObjec
 interface ObjectEditorHandle { dirty:boolean; saving:boolean; prepared:boolean; snapshot:()=>ObjectConfigurationDraft }
 
 /** Layout and selection have one owner; Teleport moves the existing plugin form. */
-export function useCollectionWorkspace(options: { pagedPoints?: boolean } = {}) {
+export function useCollectionWorkspace(options: Parameters<typeof useWorkspaceData>[0] = {}) {
   const data = useWorkspaceData(options), runtime = useWorkspaceRuntime(data.collector, data.paused, data.observation, data.recording, data.recordingTarget, data)
   const draft = usePointDraft(data.selectedPoint, data.collector, async (oldId, value, sourceChanged) => {
     if (value.id) {
@@ -25,7 +25,8 @@ export function useCollectionWorkspace(options: { pagedPoints?: boolean } = {}) 
     }
     if (oldId.startsWith('_new:')) await data.refreshPointsAfterWrite()
   })
-  const batch = useWorkspaceActions(data, draft.hasCurrentChanges)
+  const objectStateBusy = ref(false)
+  const batch = useWorkspaceActions(data, draft.hasCurrentChanges, objectStateBusy)
   const root = ref<HTMLElement>(), main = ref<HTMLElement>(), content = ref<HTMLElement>()
   const navigation = ref<InstanceType<typeof ResponsiveSplitter>>()
   const editorTarget = ref<HTMLElement>()
@@ -45,6 +46,10 @@ export function useCollectionWorkspace(options: { pagedPoints?: boolean } = {}) 
   })
   const objectDraft = computed(() => objectDrafts.get(objectKey.value))
   const sharedCount = computed(() => objectTarget.value?.kind === 'channel' ? objectValue.value?.collectorNumber ?? data.collectors.value.filter(item=>item.channelId === objectTarget.value?.object.id).length : 0)
+  function hasObjectDraft(kind: 'channel' | 'collector', id: string) {
+    const key = `${kind}:${id}`
+    return objectKey.value === key ? !!objectEditor.value?.dirty || objectDrafts.has(key) : objectDrafts.has(key)
+  }
   const configurationDirty = computed(() => !!configurationEditor.value?.dirty || !!objectEditor.value?.dirty || objectDrafts.size > 0)
   const configurationSaving = computed(() => !!configurationEditor.value?.saving || !!objectEditor.value?.saving)
   function stashObject() {
@@ -61,7 +66,7 @@ export function useCollectionWorkspace(options: { pagedPoints?: boolean } = {}) 
   provide('filter-value', reactive({ channel: false, collector: false, point: false, provider: [], runningState: [], state: [], collectorState: [] }))
   provide(REFRESH_HANDLER, { refreshAll: refresh, refreshLeft: data.initialize, refreshRight: data.loadPoints })
   const diagnosticState = computed(() => ({ snapshot: runtime.snapshot.value, recording: runtime.recording.value, definitions: runtime.definitions.value, loading: runtime.loading.value, error: runtime.error.value || data.valueError.value }))
-  async function refresh() { if (batch.busy.value) return; await data.initialize() }
+  async function refresh() { if (batch.busy.value || objectStateBusy.value) return; await data.initialize() }
   watch(advanced, open => { if (!open) void refresh() })
   async function confirmConfiguration() {
     if (configurationSaving.value) return false
@@ -73,11 +78,11 @@ export function useCollectionWorkspace(options: { pagedPoints?: boolean } = {}) 
     return new Promise<boolean>(resolve => Modal.confirm({ title: t('collectorWorkspace.leaveDraft'), okText: t('collectorWorkspace.leave'), cancelText: t('collectorWorkspace.continueEditing'), onOk: () => resolve(true), onCancel: () => resolve(false) }))
   }
   const listPositions = new Map<string, { scroll: number; search: typeof data.search.value; state: string; sort: typeof data.collectorSort.value }>()
-  const navigate = useWorkspaceRoute(data, applySelection, () => !batch.busy.value && confirmConfiguration())
+  const navigate = useWorkspaceRoute(data, applySelection, () => !batch.busy.value && !objectStateBusy.value && confirmConfiguration())
   const returnChannel = computed(() => navigate.parentScope.value.scopeType === 'channel' ? data.channels.value.find(item => item.id === navigate.parentScope.value.scopeId) : undefined)
   function returnToList() { return select(undefined, data.collector.value ? returnChannel.value : undefined) }
   function select(value?: CollectorObject, selectedChannel?:CollectorObject) {
-    if (batch.busy.value || configurationSaving.value) return
+    if (batch.busy.value || configurationSaving.value || objectStateBusy.value) return
     navigation.value?.close(main.value)
     if (value && value.id === data.collector.value?.id) return
     return navigate.select(value, selectedChannel)
@@ -165,12 +170,12 @@ export function useCollectionWorkspace(options: { pagedPoints?: boolean } = {}) 
   })
   watch(data.selectedPointId, id => { if (editingId.value && editingId.value !== id) editingId.value = '' })
   onBeforeRouteLeave(() => {
-    if (configurationSaving.value) return false
+    if (configurationSaving.value || objectStateBusy.value) return false
     return draft.hasChanges.value || configurationDirty.value ? confirmDiscard() : true
   })
   const preventLoss = (event: BeforeUnloadEvent) => { if (configurationDirty.value) { event.preventDefault(); event.returnValue = '' } }
   window.addEventListener('beforeunload', preventLoss)
   onBeforeUnmount(() => { observer?.disconnect(); window.removeEventListener('beforeunload', preventLoss) })
   function visiblePoints(ids:string[]) { data.setVisiblePoints(ids) }
-  return { data, runtime, draft, batch, root, main, content, navigation, editorTarget, configurationEditor, objectTarget, objectKey, objectValue, objectDraft, objectEditor, sharedCount, objectSaved, folded, inline, view, editingId, advanced, objectForm, choosingProvider, setupProvider, startCollection, diagnosticId, diagnosticState, refresh, select, returnChannel, returnToList, cancelSetup, editObject, selectPoint, startBatch, closePoint, addPoint, cancelNew, diagnose, diagnosticVisibility, closeDiagnostic, visiblePoints }
+  return { data, runtime, draft, batch, objectStateBusy, hasObjectDraft, root, main, content, navigation, editorTarget, configurationEditor, objectTarget, objectKey, objectValue, objectDraft, objectEditor, sharedCount, objectSaved, folded, inline, view, editingId, advanced, objectForm, choosingProvider, setupProvider, startCollection, diagnosticId, diagnosticState, refresh, select, returnChannel, returnToList, cancelSetup, editObject, selectPoint, startBatch, closePoint, addPoint, cancelNew, diagnose, diagnosticVisibility, closeDiagnostic, visiblePoints }
 }

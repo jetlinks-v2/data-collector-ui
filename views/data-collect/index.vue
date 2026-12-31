@@ -15,7 +15,7 @@
             :loading="initializing || loading && !collectors.length"
             :drawer="compact"
             :controls="navigation?.startId"
-            :change-state="navigationStateDisabled ? undefined : changeNavigationState"
+            :state-action-for="objectState.action"
             @select="select"
             @select-channel="value => select(undefined, value)"
             @collapse="folded = true"
@@ -27,11 +27,29 @@
         <header v-if="!setupProvider" class="cw-head">
           <div class="cw-row cw-head-identity">
             <PanelCollapseButton v-if="collapsed" class="cw-nav-trigger" collapsed :aria-controls="startId" :label="$t('collectorWorkspace.expandNavigation')" @toggle="toggle" />
-            <div v-if="headingObject" ref="headingAnchor" class="cw-object-anchor"><ObjectIdentity :object="headingObject" surface="header"><template #name><h1 :title="headingObject.name">{{ headingObject.name }}</h1><small v-if="collector && !pointLoading" class="cw-heading-count">{{ pointCountLabel }}</small></template><template #status><RuntimeCardMetrics :object="headingObject" :kind="collector ? 'collector' : 'channel'" variant="status" /></template>
+            <div v-if="headingObject" ref="headingAnchor" class="cw-object-anchor"><ObjectIdentity :object="headingObject" surface="header"><template #name><h1 :title="headingObject.name">{{ headingObject.name }}</h1><small v-if="collector && !pointLoading" class="cw-heading-count">{{ pointCountLabel }}</small></template><template #status><ObjectStateButton :action="headingStateAction" :label="objectState.presentation(collector ? 'collector' : 'channel', headingObject).configuration" /><RuntimeCardMetrics :object="headingObject" :kind="collector ? 'collector' : 'channel'" variant="status" :show-configuration="false" /></template>
             <template v-if="headingObject && !batchEditor.open.value"><j-permission-button class="cw-icon-button" type="text" size="small" hasPermission="data-collect:update" :aria-label="$t(collector ? 'collectorWorkspace.collectorSettings' : 'collectorWorkspace.connection')" :title="$t(collector ? 'collectorWorkspace.collectorSettings' : 'collectorWorkspace.connection')" :aria-expanded="objectForm === (collector ? 'collector' : 'channel')" @click="openSettings(collector ? 'collector' : 'channel', $event)"><AIcon :type="objectForm === (collector ? 'collector' : 'channel') && !objectEditor?.prepared ? 'LoadingOutlined' : 'SettingOutlined'" /></j-permission-button></template>
-            <a-popover v-if="collector && channel" v-model:open="channelPreviewOpen" :trigger="['hover', 'focus', 'click']" placement="bottomLeft" :mouse-enter-delay="0.15" :destroy-tooltip-on-hide="true" overlay-class-name="cw-workspace-popover">
-              <button ref="channelAnchor" class="cw-related-channel" type="button" :aria-label="`${$t('collectorWorkspace.channel')} · ${channel.name}`" :title="`${$t('collectorWorkspace.channel')} · ${channel.name}`" :aria-expanded="channelPreviewOpen">{{ $t('collectorWorkspace.channel') }}<AIcon type="DownOutlined" /></button>
-              <template #content><div class="collection-workspace cw-related-channel-panel"><ObjectIdentity :object="channel" surface="channel"><template #name><button class="cw-channel-label cw-channel-link" :title="channel.name" @click="channelPreviewOpen = false; select(undefined, channel)">{{ channel.name }}</button></template></ObjectIdentity><div class="cw-related-channel-actions"><RuntimeCardMetrics :object="channel" kind="channel" /><j-permission-button type="text" size="small" hasPermission="data-collect:update" @click="channelPreviewOpen = false; openSettings('channel', $event)"><AIcon type="SettingOutlined" />{{ $t('collectorWorkspace.connection') }}</j-permission-button></div></div></template>
+            <a-popover v-if="collector && channel" v-model:open="channelPreviewOpen" :trigger="['click']" placement="bottomLeft" :mouse-enter-delay="0.15" :destroy-tooltip-on-hide="true" overlay-class-name="cw-workspace-popover">
+              <button ref="channelAnchor" class="cw-related-channel" type="button" @keydown.esc.stop="closeChannelPreview" :aria-label="`${$t('collectorWorkspace.channel')} · ${channel.name}`" :title="`${$t('collectorWorkspace.channel')} · ${channel.name}`" :aria-expanded="channelPreviewOpen">{{ $t('collectorWorkspace.channel') }}<AIcon type="DownOutlined" /></button>
+              <template #content>
+                <div ref="channelPanel" class="collection-workspace cw-related-channel-panel" role="group"
+                  :aria-label="channel.name" @keydown.esc.stop="closeChannelPreview" @keydown.tab="tabChannelPreview">
+                  <ObjectIdentity :object="channel" surface="channel">
+                    <template #name>
+                      <button class="cw-channel-label cw-channel-link" :title="channel.name" @click="channelPreviewOpen = false; select(undefined, channel)">{{ channel.name }}</button>
+                    </template>
+                    <template #status>
+                      <ObjectStateButton :action="channelStateAction" :before="prepareChannelConfirm" :label="objectState.presentation('channel', channel).configuration" />
+                    </template>
+                  </ObjectIdentity>
+                  <div class="cw-related-channel-actions">
+                    <RuntimeCardMetrics :object="channel" kind="channel" />
+                    <j-permission-button type="text" size="small" hasPermission="data-collect:update" @click="channelPreviewOpen = false; openSettings('channel', $event)">
+                      <AIcon type="SettingOutlined" />{{ $t('collectorWorkspace.connection') }}
+                    </j-permission-button>
+                  </div>
+                </div>
+              </template>
             </a-popover>
             </ObjectIdentity></div>
             <template v-if="!headingObject"><WorkspaceIcon class="cw-heading-icon" name="grid" :size="25" /><h1>{{ choosingProvider || setupProvider ? $t('collectorWorkspace.newCollection') : $t('PointWorkspace.allPoints') }}</h1><small v-if="!choosingProvider && !initializing && !pointLoading && !error" class="cw-heading-count">{{ pointCountLabel }}</small></template>
@@ -50,7 +68,7 @@
               :label="$t('collectorWorkspace.diagnostics')"
               @visibility="visible => visible ? diagnose(collector ? 'collector' : 'channel', headingObject!) : closeDiagnostic()"
             >
-              <DiagnosticContent :state="diagnosticState" @close="closeDiagnostic" />
+              <DiagnosticContent :state="diagnosticState" :context="diagnosticContext" @close="closeDiagnostic" />
             </DiagnosticTrigger>
             <a-button v-else-if="pointScope && collectors.length && !choosingProvider && !batchEditor.open.value"
               type="text" size="small" class="cw-diagnostic-trigger" :disabled="batchBusy || saving"
@@ -61,11 +79,11 @@
               <button ref="moreTrigger" type="button" class="cw-icon-button" :aria-label="$t('collectorWorkspace.more')" :title="$t('collectorWorkspace.more')" :aria-expanded="moreOpen" @keydown.tab="focusMore" @keydown.down="focusMore" @keydown.esc.stop="closeMore"><AIcon type="MoreOutlined" /></button>
               <template #content><div ref="moreActions" class="cw-overflow-actions" role="group" :aria-label="$t('collectorWorkspace.more')" @click="moreOpen = false" @keydown.tab="focusMore" @keydown.esc.stop="closeMore">
                 <div v-if="headingObject" class="cw-overflow-context" @click.stop>
-                  <a-popconfirm v-if="headingObject && objectState.available.value && !batchEditor.open.value" :title="$t('Channel.index.290640-14', [objectState.label.value])" :description="collector ? headingObject.name : `${headingObject.name} · ${$t('collectorEditing.sharedCount', {count:data.scopedCollectors.value.length})}`" :disabled="objectState.busy.value || batchBusy || saving" @confirm="objectState.toggle">
-                    <j-permission-button hasPermission="data-collect:update" type="text" :aria-label="objectState.label.value" :title="objectState.label.value" :loading="objectState.busy.value" :disabled="batchBusy || saving">
-                      <SelectOption :icon="objectState.busy.value ? undefined : objectState.state.value === 'enabled' ? 'StopOutlined' : 'PlayCircleOutlined'" :label="objectState.label.value" />
-                    </j-permission-button>
-                  </a-popconfirm>
+                  <j-permission-button v-if="headingStateAction" hasPermission="data-collect:update" type="text"
+                    :aria-label="headingStateAction.title" :title="headingStateAction.title"
+                    :pop-confirm-before="() => { closeMore(); headingStateAction?.before() }" :pop-confirm="headingStateAction.confirm">
+                    <SelectOption :icon="headingStateAction.icon" :label="headingStateAction.label" />
+                  </j-permission-button>
                   <j-permission-button
                     v-if="objectDeleteAction"
                     hasPermission="data-collect:delete"
@@ -122,7 +140,6 @@
             </a-popover>
           </div>
         </header>
-        <a-alert v-if="objectState.error.value" type="error" show-icon :message="objectState.error.value" />
         <div v-if="choosingProvider" class="cw-toolbar cw-between cw-provider-heading">
           <h2>{{ $t('collectorWorkspace.selectPlugin') }}</h2>
           <a-button type="text" size="small" @click="choosingProvider = false"><AIcon type="ArrowLeftOutlined" />{{ $t('collectorWorkspace.back') }}</a-button>
@@ -162,7 +179,7 @@
           <PointBatchToolbar v-if="pointScope" :state="selection" @start="startBatch" @all="batch.all" @clear="batch.clear" @run="batch.run" />
           <div v-if="!selection.selecting" class="cw-toolbar-view">
             <WorkspaceListControl v-if="pointScope" v-model:value="pointSort" :label="$t('collectorControls.sort')" icon="SortAscendingOutlined" :disabled="batchBusy" :options="sortOptions" @change="data.filterPoints" />
-            <WorkspaceListControl v-else v-model:value="collectorSort" :label="$t('collectorControls.sort')" icon="SortAscendingOutlined" :options="sortOptions.filter(option => !['pointKey', 'gap'].includes(option.value))" @change="data.filterCollectors" />
+            <WorkspaceListControl v-else v-model:value="collectorSort" :label="$t('collectorControls.sort')" icon="SortAscendingOutlined" :options="sortOptions.filter(option => !['pointKey', 'gap', 'favorite'].includes(option.value))" @change="data.filterCollectors" />
             <a-tooltip v-if="indexTime && (runtimeSort(pointScope ? pointSort : collectorSort) || runtimeFilter(pointScope ? pointState : collectorState))" :title="$t('collectorList.snapshotHint', { time: new Date(indexTime).toLocaleTimeString() })"><a-button type="text" size="small" :aria-label="$t('collectorList.refreshOrder')" :loading="ordering" @click="pointScope ? data.filterPoints() : data.filterCollectors()"><AIcon type="ReloadOutlined" /></a-button></a-tooltip>
             <template v-if="pointScope">
               <button class="cw-icon-button" :aria-label="$t(paused ? 'collectorWorkspace.resume' : 'collectorWorkspace.pause')" :title="$t(paused ? 'collectorWorkspace.resume' : 'collectorWorkspace.pause')" :aria-pressed="paused" @click="paused = !paused"><AIcon :type="paused ? 'PlayCircleOutlined' : 'PauseCircleOutlined'" /></button>
@@ -185,7 +202,7 @@
         <WorkspaceSkeleton v-else-if="pointScope ? (initializing || pointLoading || (data.ordinaryPoints.value && data.pointPageLoading.value)) && !points.length : (loading || initializing) && !collectors.length" :kind="pointScope ? view === 'table' && !inline ? 'table' : 'points' : 'collectors'" />
         <a-spin v-else :spinning="loading || ordering">
           <template v-if="pointScope">
-            <PointCollection ref="pointCollection" v-bind="pointPageProps" :owner-name="collector ? undefined : ownerName" :points="filteredPoints" :has-draft="draft.hasPointDraft" :point-draft="draft.pointDraft" :selected="objectForm ? undefined : editingId" :editor="{ready: mountedEditor === model && !selectedLoading ? model?.id : undefined, error: selectedError}" :inline="inline" :view="view" :selection="selection" @reach-bottom="data.loadNextPointPage" @retry-page="data.retryPointPage" @check="batch.toggle" @checks="batch.check" @select="selectPoint" @diagnostic-visibility="diagnosticVisibility" @visible="visiblePoints" @editor-target="editorTarget = $event" @close-editor="closePoint">
+            <PointCollection ref="pointCollection" v-bind="pointPageProps" :owner-name="collector ? undefined : ownerName" :points="selection.selecting && data.ordinaryPoints.value ? points : filteredPoints" :configuration-hint="pointConfigurationHint" :has-draft="draft.hasPointDraft" :point-draft="draft.pointDraft" :selected="objectForm ? undefined : editingId" :editor="{ready: mountedEditor === model && !selectedLoading ? model?.id : undefined, error: selectedError}" :inline="inline" :view="view" :selection="selection" @reach-bottom="data.loadNextPointPage" @retry-page="data.retryPointPage" @check="batch.toggle" @checks="batch.check" @select="selectPoint" @diagnostic-visibility="diagnosticVisibility" @visible="visiblePoints" @editor-target="editorTarget = $event" @close-editor="closePoint">
               <template #diagnostic><DiagnosticContent :state="diagnosticState" embedded /></template>
               <template #favorite="{ point }">
                 <a-button v-if="!selection.selecting && !point.id.startsWith('_new:')" type="text" size="small"
@@ -201,6 +218,7 @@
                   v-if="!point.id.startsWith('_new:')"
                   :point="point"
                   :parent-enabled="stateValue(data.pointOwner(point.id)?.state) === 'enabled'"
+                  :configuration-hint="pointConfigurationHint(point)"
                   :selecting="selection.selecting"
                   :busy="saving || batchBusy || draft.hasPointDraft(point.id)"
                   :writing="pendingWrite === point.id"
@@ -218,7 +236,7 @@
               </WorkspaceEmpty></template>
             </PointCollection>
           </template>
-          <template v-else><CollectorOverview :collectors="filteredCollectors" :providers="providers" @select="select" @edit="(value, anchor, trigger) => editObject({kind:'collector',object:value,anchor,trigger,surface:'card'})" /><WorkspaceEmpty v-if="!filteredCollectors.length && !loading && !error" kind="collector" :filtered="Boolean(data.scopedCollectors.value.length && collectorFiltered)"><a-button v-if="data.scopedCollectors.value.length && collectorFiltered" @click="clearListFilters">{{ $t('collectorWorkspace.empty.clear') }}</a-button><template v-else><j-permission-button type="primary" hasPermission="data-collect:add" @click="choosingProvider = true"><AIcon type="PlusOutlined" />{{ $t('collectorWorkspace.newCollection') }}</j-permission-button></template></WorkspaceEmpty></template>
+          <template v-else><CollectorOverview :collectors="filteredCollectors" :providers="providers" :state-action-for="objectState.action" :state-for="objectState.presentation" :can-update="auth.hasPermission('data-collect:update')" @select="select" @edit="(value, anchor, trigger) => editObject({kind:'collector',object:value,anchor,trigger,surface:'card'})" /><WorkspaceEmpty v-if="!filteredCollectors.length && !loading && !error" kind="collector" :filtered="Boolean(data.scopedCollectors.value.length && collectorFiltered)"><a-button v-if="data.scopedCollectors.value.length && collectorFiltered" @click="clearListFilters">{{ $t('collectorWorkspace.empty.clear') }}</a-button><template v-else><j-permission-button type="primary" hasPermission="data-collect:add" @click="choosingProvider = true"><AIcon type="PlusOutlined" />{{ $t('collectorWorkspace.newCollection') }}</j-permission-button></template></WorkspaceEmpty></template>
         </a-spin>
         </template>
         </div>
@@ -240,7 +258,7 @@
       @close="writeTarget = undefined"
       @save="writeTarget = undefined"
     />
-    <ObjectEditorOverlay v-if="objectTarget && objectValue" :open="!!objectForm" :ready="!!objectEditor?.prepared" :kind="objectTarget.kind" :identity="objectKey" :anchor="objectTarget.anchor" :trigger="objectTarget.trigger" :viewport="main" :surface="objectTarget.surface" @close="restoreFocus => editObject(undefined, restoreFocus)"><ObjectConfiguration ref="objectEditor" :key="objectKey" :kind="objectTarget.kind" :value="objectValue" :channels="channels" :providers="providers" :surface="objectTarget.surface" :draft="objectDraft" :shared-count="sharedCount" @close="editObject()" @saved="objectSaved" /></ObjectEditorOverlay>
+    <ObjectEditorOverlay v-if="objectTarget && objectValue" :open="!!objectForm" :ready="!!objectEditor?.prepared" :kind="objectTarget.kind" :identity="objectKey" :anchor="objectTarget.anchor" :trigger="objectTarget.trigger" :viewport="main" :surface="objectTarget.surface" @close="restoreFocus => editObject(undefined, restoreFocus)"><ObjectConfiguration ref="objectEditor" :key="objectKey" :kind="objectTarget.kind" :value="objectValue" :channels="channels" :providers="providers" :surface="objectTarget.surface" :draft="objectDraft" :shared-count="sharedCount" :state-changing="objectStateBusy" :state-action="editorStateAction" @close="editObject()" @saved="objectSaved" /></ObjectEditorOverlay>
     <Teleport v-if="editorCollector && (editingId || model)" :to="objectForm ? '#cw-editor-parking' : editorTarget || '#cw-editor-parking'">
       <PointEditorError v-if="selectedError && editingSummary" :point="editingSummary" :error="selectedError" @close="closePoint" @retry="data.loadPointDetails" />
       <PointEditor
@@ -301,24 +319,25 @@
   </FullPage>
 </template>
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onActivated, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useElementSize } from '@vueuse/core'
 import { PanelCollapseButton, ResponsiveSplitter, SelectOption } from '@jetlinks-web-core/components'
 import { useAuthStore } from '@jetlinks-web-core/store'
 import { useCollectionWorkspace } from './hook/useCollectionWorkspace'
-import { loadPointFavorites, pointFavoritesScope, savePointFavorites } from '../../utils/pointFavorites'
+import { pointFavoritesScope } from '../../utils/pointFavorites'
 import { usePointBatchEditor } from './hook/usePointBatchEditor'
 import { useWorkspacePointLookup } from './hook/useWorkspacePointLookup'
 import { usePointHistory } from './hook/usePointHistory'
-import { useObjectState } from './hook/useObjectState'
+import { useObjectState, workspaceObjectStateKey, workspaceStateConfirmingKey } from './hook/useObjectState'
 import ObjectNavigation from './components/workspace/ObjectNavigation.vue'
 import CollectorOverview from './components/workspace/CollectorOverview.vue'
 import RuntimeCardMetrics from './components/workspace/RuntimeCardMetrics.vue'
 import WorkspaceIcon from './components/workspace/WorkspaceIcon.vue'
 import WorkspaceListControl from './components/workspace/WorkspaceListControl.vue'
 import ObjectIdentity from './components/workspace/ObjectIdentity.vue'
+import ObjectStateButton from './components/workspace/ObjectStateButton.vue'
 import ObjectEditorOverlay from './components/workspace/ObjectEditorOverlay.vue'
 import PointCollection from './components/workspace/PointCollection.vue'
 import PointEditorError from './components/workspace/PointEditorError.vue'
@@ -348,7 +367,9 @@ const DiagnosticContent = defineAsyncComponent(() => import('./components/worksp
 const ProviderChooser = defineAsyncComponent(() => import('./components/workspace/ProviderChooser.vue'))
 const PointBatchEditor = defineAsyncComponent(() => import('./components/workspace/PointBatchEditor.vue'))
 const PointHistoryPanel = defineAsyncComponent(() => import('./components/workspace/PointHistoryPanel.vue'))
-const { data, runtime, draft, batch, root, main, content, navigation, editorTarget, configurationEditor, objectTarget, objectKey, objectValue, objectDraft, objectEditor, sharedCount, objectSaved, folded, inline, view, editingId, advanced, objectForm, choosingProvider, setupProvider, startCollection, diagnosticId, diagnosticState, refresh, select, returnChannel, returnToList, cancelSetup, editObject, selectPoint, startBatch, closePoint, addPoint, cancelNew, diagnose, diagnosticVisibility, closeDiagnostic, visiblePoints } = useCollectionWorkspace({ pagedPoints: true })
+const route = useRoute(), router = useRouter(), workspacePath = route.path
+const favoriteScope = () => route.path ? pointFavoritesScope('edge-runtime') : ''
+const { data, runtime, draft, batch, objectStateBusy, hasObjectDraft, root, main, content, navigation, editorTarget, configurationEditor, objectTarget, objectKey, objectValue, objectDraft, objectEditor, sharedCount, objectSaved, folded, inline, view, editingId, advanced, objectForm, choosingProvider, setupProvider, startCollection, diagnosticId, diagnosticState, refresh, select, returnChannel, returnToList, cancelSetup, editObject, selectPoint, startBatch, closePoint, addPoint, cancelNew, diagnose, diagnosticVisibility, closeDiagnostic, visiblePoints } = useCollectionWorkspace({ pagedPoints: true, favoriteScope })
 const navigationContent = ref<InstanceType<typeof ObjectNavigation>>()
 const history = usePointHistory(data, point => selectPoint(point.id))
 const controlsContent = ref<HTMLElement>()
@@ -363,10 +384,25 @@ const pointPageProps = computed(() => data.ordinaryPoints.value ? {
   pageLoading: data.pointPageLoading.value,
   pageError: data.pointPageError.value,
   pageKey: data.pointQuery.value?.key,
-} : {})
+} : { pageKey: data.pointFavoriteOrderKey.value })
 const pointLookup=useWorkspacePointLookup(data,select,pointCollection)
 const headingObject=computed(()=>collector.value || (selectedChannelId.value ? channel.value : undefined))
 const editorCollector = computed(() => data.pointOwner(data.selectedPointId.value))
+function pointConfigurationHint(point: PointRow) {
+  if (point.id.startsWith('_new:')) return ''
+  const owner = data.pointOwner(point.id)
+  const reasons: string[] = []
+  function describe(type: 'point' | 'collector' | 'channel', value?: CollectorObject) {
+    const state = stateValue(value?.state)
+    if (state === 'enabled') return
+    const label = t(state === 'disabled' ? 'collectorWorkspace.disabled' : 'collectorObjectState.unknown')
+    reasons.push(t('collectorObjectState.configuration', { type: t(type === 'point' ? 'collectorObjectState.point' : 'collectorWorkspace.' + type), label }))
+  }
+  describe('point', point)
+  describe('collector', owner)
+  if (owner?.channelId) describe('channel', data.parentChannel(owner))
+  return reasons.join(' · ')
+}
 const ownerName = (point: PointRow, compact = false) => {
   const owner = data.pointOwner(point.id)
   if (!owner) return point.collectorId
@@ -380,22 +416,85 @@ const totalPoints = computed(() => {
   return collectors.value.reduce((sum, item) =>
     sum + (item.pointNumber ?? ((item.pointStateCount?.running || 0) + (item.pointStateCount?.stopped || 0))), 0)
 })
-const objectState=useObjectState(data)
 const auth = useAuthStore()
-const navigationStateDisabled = computed(() => !auth.hasPermission('data-collect:update') ||
-  objectState.busy.value || batchBusy.value || saving.value || batchEditor.open.value ||
-  objectEditor.value?.saving || configurationEditor.value?.saving)
-async function changeNavigationState(kind: 'collector' | 'channel', id: string, next: 'enabled' | 'disabled') {
-  const items = kind === 'collector' ? collectors.value : channels.value
-  const target = items.find(item => item.id === id)
-  if (navigationStateDisabled.value || stateValue(target?.state) !== (next === 'enabled' ? 'disabled' : 'enabled')) return
-  try {
-    await objectState.setState(kind, id, next)
-    onlyMessage(t('DataCollect.index.400150-28'), 'success')
-  } catch (cause) {
-    onlyMessage(cause instanceof Error ? cause.message : String(cause), 'error')
+const objectState = useObjectState(data, {
+  busy: objectStateBusy,
+  canUpdate: () => auth.hasPermission('data-collect:update'),
+  blocked: () => Boolean(initializing.value || loading.value || selection.value.busy || saving.value ||
+    batchEditor.open.value || objectEditor.value?.saving || configurationEditor.value?.saving),
+  context: () => JSON.stringify([route.fullPath, collector.value?.id, selectedChannelId.value]),
+  hasDraft: hasObjectDraft,
+})
+provide(workspaceObjectStateKey, objectState.presentation)
+provide(workspaceStateConfirmingKey, objectState.confirming)
+const diagnosticContext = computed(() => {
+  const target = runtime.target.value
+  if (!target || target.kind === 'point') return
+  const saved = data.savedObject(target.kind, target.id)
+  const snapshot = diagnosticState.value.snapshot
+  if (!saved || (snapshot && snapshot.id !== target.id)) return
+  const object = { ...saved, runtime: snapshot }
+  return {
+    object, status: objectState.presentation(target.kind, object),
+    timestamp: snapshot && snapshot === saved.runtime ? saved.monitoring?.timestamp : snapshot?.metrics?.sampledAt,
+  }
+})
+const channelConfirmOwner = ref('')
+const channelPanel = ref<HTMLElement>()
+watch([channelPreviewOpen, channelPanel], ([open, panel], _, onCleanup) => {
+  if (!open || !panel) return
+  // Popover 首次挂载时仍被 v-show 隐藏，等面板参与布局后再交接一次焦点。
+  const observer = new ResizeObserver(() => {
+    if (!panel.getClientRects().length) return
+    observer.disconnect()
+    if (channelPreviewOpen.value && channelPanel.value === panel && document.activeElement === channelAnchor.value) {
+      panel.querySelector<HTMLButtonElement>('.cw-channel-link')?.focus({ preventScroll: true })
+    }
+  })
+  observer.observe(panel)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
+function tabChannelPreview(event: KeyboardEvent) {
+  const buttons = channelPanel.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled):not([tabindex="-1"])')
+  if (!buttons?.length) return
+  if (event.shiftKey && event.target === buttons[0]) {
+    event.preventDefault()
+    closeChannelPreview()
+  } else if (!event.shiftKey && event.target === buttons[buttons.length - 1]) {
+    // 返回锚点后由浏览器继续向下一个页头操作移动。
+    channelPreviewOpen.value = false
+    channelAnchor.value?.focus({ preventScroll: true })
   }
 }
+function closeChannelPreview() {
+  channelPreviewOpen.value = false
+  void nextTick(() => channelAnchor.value?.focus({ preventScroll: true }))
+}
+function prepareChannelConfirm() { channelConfirmOwner.value = collector.value?.id || '' }
+watch(objectState.confirming, value => {
+  if (value) channelPreviewOpen.value = false
+  else if (channelConfirmOwner.value) {
+    const owner = channelConfirmOwner.value
+    channelConfirmOwner.value = ''
+    if (collector.value?.id === owner) void nextTick(() => channelAnchor.value?.focus({ preventScroll: true }))
+  }
+})
+const channelStateAction = computed(() => {
+  const parent = channel.value, owner = collector.value
+  if (!parent || !owner) return
+  return objectState.action('channel', parent.id, () => channel.value?.id === parent.id && collector.value?.id === owner.id)
+})
+const editorStateAction = computed(() => {
+  const target = objectTarget.value
+  if (!target || !objectForm.value) return
+  return objectState.action(target.kind, target.object.id, () => objectTarget.value === target && !!objectForm.value)
+})
+const headingStateAction = computed(() => {
+  const object = headingObject.value
+  if (!object) return
+  const kind = collector.value ? 'collector' : 'channel'
+  return objectState.action(kind, object.id, () => headingObject.value?.id === object.id)
+})
 function openSettings(kind:'channel'|'collector',event:MouseEvent) {
   const object=kind === 'collector' ? collector.value : channel.value,anchor=kind === 'channel' && collector.value ? channelAnchor.value : headingAnchor.value
   if(!object || !anchor)return
@@ -405,23 +504,19 @@ function openSettings(kind:'channel'|'collector',event:MouseEvent) {
 const mountedEditor = shallowRef<CollectorObject>()
 const editingSummary = computed(() => data.pointsById.value.get(editingId.value))
 watch(() => collector.value?.id, () => { mountedEditor.value=undefined;channelPreviewOpen.value=false })
+watch(() => channel.value?.id, () => { channelPreviewOpen.value = false })
 const { state: selection, busy: batchBusy } = batch
 const listReading = computed(() => data.trialState.value.scope === 'list' && data.trialState.value.running)
 const { t } = useI18n()
-const route = useRoute(), router = useRouter(), workspacePath = route.path
 watch([() => route.path, () => collector.value?.id, data.selectedPointId], () => data.cancelPointLocation('anchor'), {flush:'sync'})
 onScopeDispose(() => data.cancelPointLocation('anchor'))
-const favoriteScope = computed(() => pointFavoritesScope('edge-runtime'))
-const favorites = shallowRef<Set<string>>(new Set())
-function refreshFavorites() { favorites.value = loadPointFavorites(favoriteScope.value) }
-watch(favoriteScope, refreshFavorites, { immediate: true })
-onActivated(refreshFavorites)
+const { favorites } = data
 function toggleFavorite(id: string) {
-  const next = new Set(favorites.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  savePointFavorites(favoriteScope.value, next)
-  favorites.value = next
+  try {
+    data.togglePointFavorite(id)
+  } catch {
+    onlyMessage(t('collectorList.favoriteSaveFailed'), 'error')
+  }
 }
 // 工作台只定位一次。等目录排序和虚拟列表就绪，避免后续刷新把用户拉回原点位。
 watch([() => route.query.pointId, initializing, pointLoading, ordering, pointCollection, data.pointQuery, data.pointPageLoading, data.pointPageError], async ([id], _previous, onCleanup) => {
@@ -592,6 +687,7 @@ const actionOptions = computed(() => {
   }))
 })
 async function pointAction(action: PointAction) {
+  if (objectStateBusy.value && action !== 'diagnose') return
   if (action === 'batch' && data.ordinaryPoints.value) {
     if (batchBusy.value || saving.value || draft.hasCurrentChanges.value) return
     const query=data.pointQuery.value, owner=collector.value?.id, keys=[...selection.value.keys]
@@ -629,7 +725,7 @@ const pendingAction = shallowRef<{ owner: string; action: PointAction; ids: stri
 async function confirmPointAction() {
   const owner = collectors.value.find(item => item.id === actionCollector.value)
   const action = choosingAction.value
-  if (!owner || !action) return
+  if (!owner || !action || (objectStateBusy.value && action !== 'diagnose')) return
   const context=ordinaryBatchContext.value
   if (action === 'batch' && (context || data.ordinaryPoints.value) && (!context || !data.ordinaryPoints.value || data.pointQuery.value !== context.query || context.keys.length !== selection.value.keys.length || context.keys.some((id,index)=>id !== selection.value.keys[index]))) {
     cancelPointAction();onlyMessage(t('collectorWorkspace.loadFailed'),'error');return
@@ -652,7 +748,7 @@ watch([pendingAction, () => collector.value?.id, pointLoading, ordering], () => 
   else pointAction(pending.action)
 }, { flush: 'post' })
 async function enterBatch(ids: string[], scope: string) {
-  if (draft.hasCurrentChanges.value || batchBusy.value || saving.value) return
+  if (objectStateBusy.value || draft.hasCurrentChanges.value || batchBusy.value || saving.value) return
   const ordinary=data.ordinaryPoints.value
   pointScroll = content.value?.scrollTop || 0
   pointPosition = pointCollection.value?.getPosition()
@@ -722,6 +818,7 @@ const objectDeleteAction = computed(() => {
   return getActions({ id: object.id, state: { value: stateValue(object.state) } }, refresh).find(action => action.key === 'delete')
 })
 const sortOptions = computed(() => [
+  { value: 'favorite', label: t('collectorList.favoriteFirst'), icon: 'StarOutlined', description: t('collectorList.favoriteHint') },
   { value: 'attention', label: t('collectorList.attentionFirst'), icon: 'WarningOutlined', description: t('collectorList.attentionHint') },
   { value: 'duration', label: t('collectorList.slowestFirst'), icon: 'FieldTimeOutlined', description: t('collectorList.slowestHint') },
   { value: 'gap', label: t('collectorList.gapFirst'), icon: 'HistoryOutlined', description: t('collectorList.gapHint') },
@@ -741,6 +838,7 @@ const stateOptions = computed(() => [
 ].map(option=>({...option,count:data.stateCounts.value[option.value]})))
 const { model, dirty, saving, error: draftError, revision, currentDrafts } = draft
 async function applyPointDraft(validate: () => Promise<unknown>, isCurrent?: () => boolean) {
+  if (objectStateBusy.value) return
   const position=pointCollection.value?.getPosition(), oldId=data.selectedPointId.value
   const owner=position?.id ? data.pointsById.value.get(position.id)?.collectorId || collector.value?.id : undefined
   const scope=collector.value?.id || ''

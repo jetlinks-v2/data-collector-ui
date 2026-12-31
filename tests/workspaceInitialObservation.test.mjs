@@ -22,6 +22,8 @@ const {objectDisplayState}=loadUtility(fileURLToPath(new URL('../types/workspace
 const {applyObservedValues}=loadUtility(fileURLToPath(new URL('../utils/workspaceObservation.ts',import.meta.url)))
 const runtimeMonitoring=loadUtility(fileURLToPath(new URL('../utils/runtimeMonitoring.ts',import.meta.url)))
 const pointHistoryCache=loadUtility(fileURLToPath(new URL('../utils/pointHistoryCache.ts',import.meta.url)))
+const workspaceObjectStatus=loadUtility(fileURLToPath(new URL('../utils/workspaceObjectStatus.ts',import.meta.url)))
+const workspaceTypes=loadUtility(fileURLToPath(new URL('../types/workspace.ts',import.meta.url)))
 const source = readFileSync(new URL('../views/data-collect/hook/useWorkspaceData.ts', import.meta.url), 'utf8')
 const deferred = () => {
   let resolve
@@ -79,6 +81,9 @@ test('initial queries run together and independent subscriptions paint the first
     if (id.endsWith('/api/data-collect/collector')) return {}
     if (id.endsWith('/utils/workspaceList')) return workspaceList
     if (id.endsWith('/utils/pointHistoryCache')) return pointHistoryCache
+    if (id.endsWith('/utils/pointFavorites')) return {}
+    if (id.endsWith('/utils/workspaceObjectStatus')) return workspaceObjectStatus
+    if (id.endsWith('/types/workspace')) return workspaceTypes
     return require(id)
   }, module, module.exports)
   const oldDocument = globalThis.document
@@ -192,7 +197,7 @@ test('initial queries run together and independent subscriptions paint the first
   }
 })
 
-async function reconnectingWorkspace(sorting = false, realMonitoring = false, paged = false) {
+async function reconnectingWorkspace(sorting = false, realMonitoring = false, paged = false, favoriteFixture) {
   const observations=[],monitors=[],recordings=[],requests=[],retries=[],unmount=[],queries=[],activated=[],deactivated=[]
   let visibility, pagingReset=async()=>{}
   const runtime=id=>({id,serverId:'server',available:true,state:'running'})
@@ -217,17 +222,21 @@ async function reconnectingWorkspace(sorting = false, realMonitoring = false, pa
     if(id.endsWith('/api/data-collect/workspace'))return api
     if(id.endsWith('/utils/runtimeMonitoring'))return realMonitoring ? runtimeMonitoring : {monitoredObjects:(values,round)=>values.map(value=>{const runtime=round.snapshots.find(item=>item.id === value.id);return {...value,runtime,monitoring:runtime?.summary}})}
     if(id.endsWith('/utils/workspaceObservation'))return {applyObservedValues,observedPoints:(values,frame)=>sorting ? values.map(value=>{const runtime=frame.nodes.flatMap(node=>node.points).find(item=>item.id === value.id);return runtime ? {...value,runtime,monitoring:runtime.summary} : value}) : values}
+    if(id === './useWorkspacePointPaging' && favoriteFixture)return favoriteFixture.paging
     if(id === './useWorkspacePointPaging')return {useWorkspacePointPaging:rows=>({rows,total:vue.ref(),loading:vue.ref(false),error:vue.ref(),hasMore:vue.ref(false),cancel(){},reset:(...args)=>pagingReset(...args),next:async()=>{},retry:async()=>{}}),supportsOrdinaryPointSearch:()=>true,ordinaryPointTerms:()=>[]}
     if(id === './usePointTrial')return {usePointTrial:()=>({state:vue.ref({running:false,ids:[],total:0,completed:0,error:'',cancelled:false}),run:async()=>0,reset(){},stop(){}})}
     if(id.endsWith('/api/data-collect/collector'))return {}
     if(id.endsWith('/utils/workspaceList'))return workspaceList
     if(id.endsWith('/utils/pointHistoryCache'))return pointHistoryCache
+    if(id.endsWith('/utils/pointFavorites'))return favoriteFixture?.storage || {}
+    if(id.endsWith('/utils/workspaceObjectStatus'))return workspaceObjectStatus
+    if(id.endsWith('/types/workspace'))return workspaceTypes
     return require(id)
   },module,module.exports)
   const oldDocument=globalThis.document
   globalThis.document={hidden:false,addEventListener:(_,callback)=>{visibility=callback},removeEventListener(){}}
   const scope=vue.effectScope()
-  const data=scope.run(()=>module.exports.useWorkspaceData(paged ? {pagedPoints:true} : {}))
+  const data=scope.run(()=>module.exports.useWorkspaceData(paged ? {pagedPoints:true, favoriteScope:favoriteFixture && (()=>'test')} : {}))
   await data.initialize()
   if (paged) data.pointSort.value='name'
   data.select(data.collectors.value[0]);await new Promise(resolve=>setImmediate(resolve))
@@ -257,7 +266,7 @@ test('same owner complete-directory refresh preserves selected rows after enabli
   try {
     api.listWorkspacePoints=async()=>({success:true,result:['first','second'].map(id=>({id,name:id,state:'disabled',collectorId:'collector'}))})
     await data.loadPoints();data.orderHeld.value=true
-    const batch=scope.run(()=>module.exports.useWorkspaceActions(data,vue.ref(false)))
+    const batch=scope.run(()=>module.exports.useWorkspaceActions(data,vue.ref(false),vue.ref(false)))
     batch.start();batch.check(['first','second']);await batch.run('enable')
     assert.equal(data.filteredPoints.value.length,2)
     batch.check(['first','second']);await batch.run('delete')
@@ -751,4 +760,60 @@ test('offscreen index refresh is bounded, uses no loading mask, and stops on pau
     assert.equal(refresh().signal.observed,true)
   } finally {value.close()}
   assert.equal(refresh().signal.observed,false,'unmount releases the last refresh timer')
+})
+
+test('favorite paging retries the boundary and removes completed lookups only when ordering resumes', async () => {
+  const rows = Array.from({length: 205}, (_, i) => ({id: String(i), state: 'enabled', collectorId: 'collector'}))
+  let stars = new Set(rows.slice(100, 201).map(row => row.id))
+  let failDirectory = false
+  const request = {post: async (path, query) => {
+    const term = query.terms.at(-1)
+    if (!query.paging) {
+      assert.ok(term.value.length <= 100)
+      if (failDirectory) { failDirectory = false; return {success: false, message: 'directory failed'} }
+      return {success: true, result: rows.filter(row => term.value.includes(row.id)).reverse()}
+    }
+    const group = term?.column === 'id' ? rows.filter(row => term.value.includes(row.id) === (term.termType === 'in')) : rows
+    const offset = query.pageIndex * query.pageSize
+    return {success: true, result: {total: group.length, data: group.slice(offset, offset + query.pageSize)}}
+  }}
+  const module = {exports: {}}
+  const source = readFileSync(new URL('../views/data-collect/hook/useWorkspacePointPaging.ts', import.meta.url), 'utf8')
+  const mocks = {
+    vue, '@jetlinks-web/core': {request},
+    '@jetlinks-web-core/components/ConditionFilter': {buildQueryFilter: terms => ({terms})},
+    '../../../api/data-collect/collector': {queryPointCount: async () => ({success: true, result: rows.length})},
+  }
+  new Function('require','module','exports',transformSync(source,{loader:'ts',format:'cjs'}).code)(id=>mocks[id],module,module.exports)
+  const storage = {loadPointFavorites: () => stars, savePointFavorites: (_, ids) => { stars = ids }}
+  const value = await reconnectingWorkspace(false, false, true, {paging: module.exports, storage})
+  const {data} = value
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const ids = () => data.filteredPoints.value.map(row => row.id)
+  try {
+    data.pointSort.value = 'favorite'
+    await settle()
+    assert.deepEqual(ids(), [...stars].slice(0, 100))
+    failDirectory = true
+    await data.loadNextPointPage()
+    assert.ok(data.pointPageError.value)
+    assert.deepEqual(ids(), [...stars].slice(0, 100))
+    await data.retryPointPage()
+    assert.deepEqual(ids().slice(99, 102), ['199', '200', '0'])
+    await data.loadPoints()
+    assert.equal(await data.locatePoint('collector', '200'), 'found')
+    assert.equal(await data.locatePoint('collector', '204', 'anchor'), 'found')
+    data.orderHeld.value = true
+    await vue.nextTick()
+    data.togglePointFavorite('200')
+    assert.deepEqual(ids().slice(0, 2), ['200', '204'])
+    data.orderHeld.value = false
+    await settle()
+    assert.deepEqual(ids(), [...stars])
+    assert.equal(data.pointTotal.value, 205)
+    await data.loadNextPointPage()
+    await data.loadNextPointPage()
+    assert.equal(new Set(ids()).size, 205)
+    assert.deepEqual(ids().slice(-5), ['200', '201', '202', '203', '204'])
+  } finally { value.close() }
 })

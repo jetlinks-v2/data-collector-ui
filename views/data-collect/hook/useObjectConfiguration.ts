@@ -10,7 +10,7 @@ import { queryPointMetadata } from '../../../api/data-collect/collector'
 import type { CollectorObject, EntityKind, PointCapabilities, ProviderDescriptor } from '../../../types/workspace'
 
 export interface ObjectConfigurationDraft { model: CollectorObject; baseline: CollectorObject }
-interface Options { kind: Exclude<EntityKind, 'point'>; value?: CollectorObject; channels: CollectorObject[]; providers: ProviderDescriptor[]; connection?: Partial<CollectorObject>; draft?: ObjectConfigurationDraft }
+interface Options { kind: Exclude<EntityKind, 'point'>; value?: CollectorObject; channels: CollectorObject[]; providers: ProviderDescriptor[]; connection?: Partial<CollectorObject>; draft?: ObjectConfigurationDraft; stateChanging?: boolean }
 const templateKeys = ['accessModes', 'features', 'interval', 'managedConfiguration']
 
 // 采集器运行配置与新点位模板分别持久化。
@@ -93,7 +93,7 @@ export function useObjectConfiguration(props: Options, saved: (value: CollectorO
     void loadPlugin()
   }, { immediate: true })
   async function save(validate: () => Promise<unknown>) {
-    if (saving.value || loading.value || error.value || !pluginReady.value) return
+    if (props.stateChanging || saving.value || loading.value || error.value || !pluginReady.value) return
     saveError.value = ''; saving.value = true
     try {
       await validate()

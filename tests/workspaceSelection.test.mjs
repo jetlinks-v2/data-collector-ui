@@ -14,7 +14,9 @@ function load(name, mocks) {
     '../../../types/workspace': load('../../../types/workspace', {}),
     './useWorkspacePointPaging': { queryWorkspacePointTargets: async () => [] },
     ...mocks,
-  } : mocks
+  } : name === '../../../utils/workspaceList'
+    ? { ...mocks, './workspaceObjectStatus': load('../../../utils/workspaceObjectStatus', mocks) }
+    : mocks
   new Function('require', 'module', 'exports', transformSync(source, { loader: 'ts', format: 'cjs' }).code)(id => id in dependencies ? dependencies[id] : require(id), module, module.exports)
   return module.exports
 }
@@ -32,7 +34,7 @@ test('selection is explicit, stable across telemetry, scoped to filtered points 
   const points = vue.ref([{ id: 'a', state: 'disabled' }, { id: 'b', state: 'disabled' }, { id: '_new:1' }])
   const data = { ordinaryPoints:vue.ref(false), pointQuery:vue.ref(), selectedChannelId:vue.ref(''), trialState:vue.ref({running:false,error:''}), filteredPoints: points, points, collector: vue.ref({ id: 'collector' }), pointSort: vue.ref('name'), pointState: vue.ref(''), pointSearch: vue.ref([]), loadPoints: async () => {} }
   const dirty = vue.ref(false), scope = vue.effectScope()
-  const batch = scope.run(() => useWorkspaceActions(data, dirty))
+  const batch = scope.run(() => useWorkspaceActions(data, dirty, vue.ref(false)))
   try {
     batch.toggle('a')
     assert.deepEqual(batch.state.value.keys, [], 'browsing cannot silently select points')
@@ -166,7 +168,7 @@ test('删除完成后恢复普通工具栏，部分成功时保留剩余点位�
     collector: vue.ref({id:'collector'}), points, filteredPoints: points,
     ordinaryPoints:vue.ref(false), pointQuery:vue.ref(), selectedChannelId:vue.ref(''), trialState: vue.ref({running:false}), pointSort: vue.ref('name'), pointState: vue.ref(''), pointSearch: vue.ref([]),
     loadPoints: async () => { points.value = points.value.slice(1) }
-  }, vue.ref(false)))
+  }, vue.ref(false), vue.ref(false)))
   batch.start()
   batch.check(['a','b'])
   await batch.run('delete')

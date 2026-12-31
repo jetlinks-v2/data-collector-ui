@@ -42,7 +42,7 @@ function environment() {
       if(id==='./useBatchDraftStorage')return {useBatchDraftStorage:()=>({restore:()=>clone(retained),flush(){},failed:vue.ref(false),available:vue.ref(true)})}
       if(id.endsWith('/Config/data'))return load('views/data-collect/components/Config/data.ts')
       const name=id.split('/').at(-1)
-      if(['pointBatchDraft','pointBatchClipboard','pointBatchFilter','workspaceList','pointBatchColumns','pointBatchCell','pointBatchImport','configOptions'].includes(name))return load('utils/'+name+'.ts')
+      if(['pointBatchDraft','pointBatchClipboard','pointBatchFilter','workspaceList','workspaceObjectStatus','pointBatchColumns','pointBatchCell','pointBatchImport','configOptions'].includes(name))return load('utils/'+name+'.ts')
       return require(id)
     }
     new Function('require','module','exports',code)(resolve,module,module.exports)

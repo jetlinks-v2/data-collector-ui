@@ -33,7 +33,8 @@ function loader(overrides={}) {
     if(filename.endsWith('.vue')){const {descriptor}=parse(source,{filename});source=compileScript(descriptor,{id:'batch-dom',inlineTemplate:true}).content}
     const module={exports:{}}
     new Function('require','module','exports',transformSync(source,{loader:'ts',format:'cjs'}).code)(name=>{
-      if(name==='vue')return vue
+      if(name==='vue')return overrides.vue || vue
+      if(filename.endsWith('useObjectState.ts') && (name.startsWith('../../../api/') || name==='@jetlinks-web/utils'))return {}
       if(name==='vue-i18n')return {I18nT:{setup:(_, {slots})=>()=>vue.h('span', slots.value?.())},useI18n:()=>({t,te:key=>t(key)!==key,locale:vue.ref('zh')})}
       if(name==='@jetlinks-web-core/components')return {SelectOption:load('../../jetlinks-web-core/src/components/SelectOption/index.vue').default,AutoFitText:load('../../jetlinks-web-core/src/components/AutoFitText/index.vue').default}
       if(Object.hasOwn(overrides,name))return overrides[name]
@@ -44,10 +45,10 @@ function loader(overrides={}) {
   }
   return load
 }
-function mount(component,components={}) {
+function mount(component,components={},translate=t) {
   const container=document.createElement('div');document.body.append(container)
   const app=vue.createApp(component)
-  app.config.globalProperties.$t=t
+  app.config.globalProperties.$t=translate
   app.component('a-form',Form).component('a-form-item',FormItem).component('a-select',Select).component('a-tag',Tag).component('a-tooltip',passthrough).component('a-checkbox',passthrough).component('a-input',components['a-input'] || passthrough).component('a-button',components['a-button'] || passthrough).component('a-empty',passthrough).component('AIcon',{render:()=>null})
   for(const [name,control] of Object.entries(components))if(app.component(name)!==control)app.component(name,control)
   app.mount(container)
@@ -247,40 +248,55 @@ test('history saving exposes real checkboxes and updates only the selected polic
   } finally {page.close()}
 })
 
-test('navigation keeps attention beside quiet key metrics, including zero, totals and channel traffic',async()=>{
+function runtimeFixture() {
   const stub={__esModule:true,default:passthrough}
-  const load=loader({'./RuntimePointSummary.vue':stub,'./RuntimeDataFlow.vue':stub,'./RuntimeFailureNotice.vue':stub,'../../hook/useRuntimeMetricMetadata':{useRuntimeMetricMetadata:()=>({})}})
+  const load=loader({
+    vue:{...vue,defineAsyncComponent:()=>({render:()=>vue.h('aside',{'data-runtime-details':true})})},
+    './WorkspaceIcon.vue':stub,'./RuntimePointSummary.vue':stub,'./RuntimeDataFlow.vue':stub,'./RuntimeFailureNotice.vue':stub,
+    '../../hook/useRuntimeMetricMetadata':{useRuntimeMetricMetadata:()=>({loading:vue.ref(false),error:vue.ref(''),nodeDefinitions:vue.ref({}),definitions:vue.ref([])})},
+  })
+  const {workspaceObjectStateKey}=load('views/data-collect/hook/useObjectState.ts')
+  const {workspaceObjectRuntime}=load('utils/workspaceObjectStatus.ts')
+  const stateFor=(_,object)=>({
+    configuration:t('collectorWorkspace.'+object.state),state:object.state,runtime:workspaceObjectRuntime(object),
+    parentChannel:object.channelId==='parent' ? {id:'parent',name:'Parent'} : undefined,
+  })
+  function provideStatus(){vue.provide(workspaceObjectStateKey,stateFor)}
+  return {load,stateFor,provideStatus}
+}
+
+test('navigation keeps attention beside quiet key metrics, including zero, totals and channel traffic',async()=>{
+  const {load,provideStatus}=runtimeFixture()
   const Metrics=load('views/data-collect/components/workspace/RuntimeCardMetrics.vue').default
-  const object=vue.ref({id:'c',name:'Collector',runtime:{available:true,state:'running',runtimeState:'running'},monitoring:{collectionRate:12.5,outputRate:0,pointSummary:{states:{collectionError:42}}}}),kind=vue.ref('collector')
+  const object=vue.ref({id:'c',state:'enabled',name:'Collector',runtime:{available:true,state:'running',runtimeState:'running'},monitoring:{collectionRate:12.5,outputRate:0,pointSummary:{states:{collectionError:42}}}}),kind=vue.ref('collector')
   const Icon={props:['type'],setup:props=>()=>vue.h('span',{'data-icon':props.type})}
-  const PermissionButton={props:['popConfirm'],setup:(props,{slots})=>()=>vue.h('button',{onClick:()=>props.popConfirm.onConfirm()},slots.default?.())}
-  let changes=0,selections=0
-  const editable=vue.ref(true)
-  const stateAction={label:'禁用',confirm:{title:'确认禁用?',content:'Collector',onConfirm:()=>changes++}}
-  const page=mount({setup:()=>()=>vue.h('div',{onClick:()=>selections++},[
-    vue.h(Metrics,{object:object.value,kind:kind.value,variant:'navigation',stateAction:editable.value ? stateAction : undefined})
-  ])},{'a-popover':passthrough,'j-permission-button':PermissionButton,AIcon:Icon})
+  let selections=0,changes=0
+  const editable=vue.ref(true),action={label:'Disable',confirm:{onConfirm:()=>changes++}}
+  const Permission={props:['popConfirm'],setup:props=>()=>vue.h('button',{onClick:props.popConfirm.onConfirm})}
+  const page=mount({setup(){
+    provideStatus()
+    return ()=>vue.h('div',{onClick:()=>selections++},[vue.h(Metrics,{object:object.value,kind:kind.value,variant:'navigation',stateAction:editable.value ? action : undefined})])
+  }},{'a-popover':passthrough,AIcon:Icon,'j-permission-button':Permission})
   try {
-    // Vue 会忽略与挂载同毫秒触发的冒泡事件，等到首帧再模拟点击。
     await new Promise(requestAnimationFrame)
     const status=page.container.querySelector('.cw-nav-status')
-    const action=status.querySelector('button')
-    assert.ok(action.getAttribute('aria-label').includes('禁用'))
-    mouse(action,'click')
-    assert.equal(changes,1)
-    assert.equal(selections,0,'the state button leaves the selected object unchanged')
-    mouse(status.querySelector('.cw-nav-metric'),'click')
-    assert.equal(changes,1,'metric clicks never toggle the object')
-    assert.equal(selections,1)
-    assert.equal(page.container.querySelector('.cw-nav-monitor'),null,'navigation has one monitoring entry')
+    const action=status.querySelector('.cw-nav-state-group button')
+    mouse(action,'click');assert.equal(changes,1);assert.equal(selections,0)
+    mouse(status,'click');assert.equal(selections,1)
+    const rates=status.querySelector('button.cw-nav-rates')
+    assert.equal(rates.querySelectorAll('.cw-nav-metric').length,2)
+    mouse(rates.querySelectorAll('b')[1],'click');await settle()
+    assert.equal(selections,1);assert.equal(changes,1)
+    assert.ok(page.container.querySelector('[data-runtime-details]'))
+    editable.value=false;await settle()
+    assert.equal(status.querySelector('.cw-nav-state-group button'),null)
+    assert.equal(status.querySelector('.cw-nav-rates'),rates)
+    assert.equal(status.tabIndex,0)
+    mouse(status.querySelector('.cw-nav-state-group'),'click');assert.equal(selections,1)
+    assert.equal(page.container.querySelectorAll('.cw-nav-status').length,1)
     assert.equal(status.querySelector('.cw-dot'),null)
-    assert.equal(action.querySelector('.cw-nav-attention'), null)
-    editable.value=false
-    await settle()
-    assert.equal(status.querySelector('button'), null)
-    assert.equal(status.getAttribute('tabindex'), '0')
-    assert.equal(status.querySelector('.cw-nav-attention').textContent, '42')
-    const values=()=>[...status.querySelectorAll('.cw-nav-metric b')].map(node=>node.textContent)
+    const values=()=>[...page.container.querySelectorAll('.cw-nav-metric b')].map(node=>node.textContent)
+    assert.equal(status.querySelector('[data-icon="CheckCircleOutlined"]'),null)
     assert.equal(status.querySelectorAll('[data-icon="CloseCircleOutlined"]').length,1)
     assert.equal(status.querySelector('.cw-nav-attention').textContent,'42')
     assert.equal(status.querySelector('.cw-nav-attention').getAttribute('aria-label'),t('collectorMonitoring.attention.errors'))
@@ -302,7 +318,13 @@ test('navigation keeps attention beside quiet key metrics, including zero, total
     assert.deepEqual(values(),['120','0'],'the first snapshot uses cumulative values instead of inventing a rate')
     assert.ok(status.getAttribute('aria-label').includes(`${t('collectorMonitoring.collectionTotal')} 120`))
     assert.equal(status.textContent.includes('/s'),false)
+    object.value.runtime.runtimeState='collectionError';await settle()
+    assert.ok(status.getAttribute('aria-label').includes(t('collectorRuntime.states.collectionError')))
+    assert.equal(status.querySelectorAll('[data-icon="CloseCircleOutlined"]').length,1)
+    assert.equal(status.querySelector('.cw-nav-attention').textContent,'2')
+    assert.deepEqual(values(),['120','0'],'an abnormal runtime can have valid observations')
     object.value.runtime.available=false;await settle()
+    assert.equal(status.querySelector('.cw-nav-rates'),null)
     assert.deepEqual(values(),[],'unavailable nodes do not show stale totals as current data')
     kind.value='channel';object.value={id:'ch',name:'Channel',runtime:{available:true,state:'running',runtimeState:'running'},monitoring:{readRate:0,writeRate:0,activeConnections:0}};await settle()
     assert.equal(status.querySelectorAll('.cw-dot').length,0)
@@ -313,17 +335,20 @@ test('navigation keeps attention beside quiet key metrics, including zero, total
     assert.ok(status.querySelector('.cw-nav-state [data-icon="CheckCircleOutlined"]'))
     assert.equal(status.querySelector('.cw-nav-state').getAttribute('aria-label'),t('collectorRuntime.states.running'),'channel traffic must not replace the accessible running state')
     assert.deepEqual(values(),['0','0'])
+    object.value.monitoring={activeConnections:0,readRate:0};await settle()
+    assert.equal(status.querySelectorAll('button.cw-nav-rates .cw-nav-metric').length,1)
     object.value.monitoring={activeConnections:0};await settle()
+    assert.equal(status.querySelector('.cw-nav-rates'),null)
     assert.equal(status.querySelector('.cw-dot'),null);assert.equal(status.querySelectorAll('[data-icon="DisconnectOutlined"]').length,1)
     assert.deepEqual(values(),[])
     object.value.state='disabled';object.value.runtime.available=false;await settle()
-    assert.ok(status.querySelector('.cw-nav-state [data-icon="PauseCircleOutlined"]'))
+    assert.ok(status.querySelector('[data-icon="PauseCircleOutlined"]'))
     assert.ok(status.getAttribute('aria-label').includes(t('collectorWorkspace.disabled')),'the icon and monitoring entry agree for inactive objects without a live instance')
   } finally {page.close()}
 })
 
 test('channel navigation lists channels once, counts all linked collectors and keeps mode queries separate',async()=>{
-  const Icon={__esModule:true,default:{render:()=>vue.h('span')}},Metrics={__esModule:true,default:{props:['kind'],setup:props=>()=>vue.h('span',{'data-runtime-kind':props.kind})}}
+  const Icon={__esModule:true,default:{render:()=>vue.h('span')}},Metrics={__esModule:true,default:{props:['kind','stateAction'],setup:props=>()=>vue.h('span',{'data-runtime-kind':props.kind,'data-action':props.stateAction?.title})}}
   let column='name'
   const Filter={props:['modelValue','placeholder'],emits:['update:modelValue'],setup(props,{emit}){
     return ()=>vue.h('input',{placeholder:props.placeholder,value:props.modelValue[0]?.value || '',onInput:event=>emit('update:modelValue',[{column,termType:'like',value:event.target.value}])})
@@ -333,7 +358,9 @@ test('channel navigation lists channels once, counts all linked collectors and k
   const Segmented={props:['options'],emits:['update:value'],setup(props,{emit}){return ()=>vue.h('div',props.options.map(option=>vue.h('button',{'data-mode':option.value,onClick:()=>emit('update:value',option.value)},option.payload.title)))}}
   const collectors=[{id:'c1',name:'Pump A',channelId:'a',pointNumber:2},{id:'c2',name:'Pump B',channelId:'a',pointNumber:3},{id:'c3',name:'Other',channelId:'missing',pointNumber:1}],channels=[{id:'a',name:'Line A'},{id:'b',name:'Line B'}]
   const selected=vue.ref('c1'),selectedChannel=vue.ref(),events=[]
-  const page=mount({setup:()=>()=>vue.h(Navigation,{collectors,channels,selected:selected.value,selectedChannel:selectedChannel.value,drawer:true,onSelectChannel:channel=>events.push(channel.id)})},{'a-input':Input,'a-segmented':Segmented})
+  const editable=vue.ref(true)
+  const stateActionFor=(kind,id)=>editable.value ? {title:'禁用 '+id,confirm:{}} : undefined
+  const page=mount({setup:()=>()=>vue.h(Navigation,{collectors,channels,stateActionFor,selected:selected.value,selectedChannel:selectedChannel.value,drawer:true,onSelectChannel:channel=>events.push(channel.id)})},{'a-input':Input,'a-segmented':Segmented})
   const names=()=>[...page.container.querySelectorAll('.cw-nav-name')].map(node=>node.textContent)
   function search(value,field='name'){column=field;const input=page.container.querySelector('.cw-navigation-search input');input.value=value;input.dispatchEvent(new dom.window.Event('input',{bubbles:true}))}
   try {
@@ -347,6 +374,11 @@ test('channel navigation lists channels once, counts all linked collectors and k
     assert.equal(page.container.querySelector('.cw-nav-group-heading'),null)
     assert.equal(page.container.querySelector('.cw-nav-child.selected .cw-nav-name').textContent,'Line A')
     assert.ok([...page.container.querySelectorAll('[data-runtime-kind]')].every(node=>node.dataset.runtimeKind==='channel'))
+    const row=page.container.querySelectorAll('.cw-nav-child')[1]
+    assert.equal(row.querySelector('[data-runtime-kind]').dataset.runtimeKind,'channel')
+    assert.equal(row.querySelector('[data-runtime-kind]').dataset.action,'禁用 b')
+    editable.value=false;await settle()
+    assert.equal(row.querySelector('[data-runtime-kind]').dataset.action,undefined)
     mouse(page.container.querySelectorAll('.cw-nav-select')[1],'click');await settle();assert.deepEqual(events,['b'])
     assert.equal(page.container.querySelector('.cw-nav-child.selected .cw-nav-name').textContent,'Line A','the route owner must accept navigation before selection changes')
     selected.value=undefined;selectedChannel.value='b';await settle()
@@ -390,28 +422,56 @@ test('point status keeps its accessible state while removing the redundant chart
   } finally {page.close()}
 })
 
-test('collector cards combine state and counts in one entry that selects the collector',async()=>{
-  const stub={__esModule:true,default:passthrough}
-  const load=loader({'./RuntimeDataFlow.vue':stub,'./WorkspaceIcon.vue':stub,'../../hook/useRuntimeMetricMetadata':{useRuntimeMetricMetadata:()=>({loading:vue.ref(false),error:vue.ref(''),nodeDefinitions:vue.ref({})})}})
+test('collector cards isolate settings, runtime, enablement and point navigation',async()=>{
+  const {load,provideStatus,stateFor}=runtimeFixture()
   const Overview=load('views/data-collect/components/workspace/CollectorOverview.vue').default
   const Icon={props:['type'],setup:props=>()=>vue.h('span',{'data-icon':props.type})}
-  const Popover={setup:(_,{slots})=>()=>slots.default?.()}
-  const object=vue.ref({id:'collector',name:'Collector',provider:'test',runtime:{available:true,runtimeState:'collectionError'},monitoring:{pointSummary:{states:{collectionError:3}}}})
-  const selected=[]
-  const page=mount({setup:()=>()=>vue.h(Overview,{collectors:[object.value],providers:[],onSelect:value=>selected.push(value.id)})},{AIcon:Icon,'a-popover':Popover,'j-permission-button':passthrough})
+  const Permission={props:['popConfirm','popConfirmBefore'],setup:(props,{slots})=>()=>vue.h('button',{
+    onClick:props.popConfirm ? ()=>{props.popConfirmBefore();props.popConfirm.onConfirm()} : undefined,
+  },slots.default?.())}
+  const object=vue.ref({id:'collector',state:'enabled',channelId:'parent',name:'Collector',provider:'test',pointNumber:0,runtime:{available:true,runtimeState:'collectionError'},monitoring:{pointSummary:{states:{collectionError:3}}}})
+  const selected=[],edited=[],changes=[],editable=vue.ref(true)
+  const stateActionFor=(kind,id)=>editable.value ? {title:'禁用采集器',before(){},confirm:{onConfirm:()=>changes.push([kind,id])}} : undefined
+  const page=mount({setup(){
+    provideStatus()
+    return ()=>vue.h(Overview,{collectors:[object.value],providers:[],stateActionFor,stateFor,canUpdate:editable.value,
+      onSelect:value=>selected.push(value.id),onEdit:(value,anchor,trigger)=>edited.push([value.id,anchor,trigger])})
+  }},{AIcon:Icon,'a-popover':passthrough,'j-permission-button':Permission},
+  (key,params)=>key === 'collectorWorkspace.pointCount' ? t(key).replace('{count}',String(params.count)) : t(key))
   try {
+    await new Promise(requestAnimationFrame)
     const card=page.container.querySelector('.cw-collector-card')
-    const status=card.querySelector('.cw-runtime-entry')
-    assert.equal(card.querySelectorAll('.cw-runtime-entry').length,1)
+    const status=card.querySelector('button.cw-runtime-status')
+    assert.equal(card.querySelectorAll('.cw-runtime-status').length,1)
     assert.equal(status.querySelectorAll('[data-icon="CloseCircleOutlined"]').length,1)
-    assert.equal(status.textContent,'3')
-    assert.equal(card.querySelector('[data-icon="LineChartOutlined"]'),null)
-    assert.equal(card.querySelector('.cw-badge'),null,'the error count replaces the duplicate state badge')
+    assert.ok(status.getAttribute('aria-label').includes(t('collectorMonitoring.attention.errors')))
+    assert.equal(status.querySelector('[data-icon="LineChartOutlined"]'),null)
+    assert.equal(card.querySelector('.cw-card-channel').title,'Parent')
+    const count=card.querySelector('.cw-collector-point-count')
+    assert.equal(count.textContent.trim(),t('collectorWorkspace.pointCount').replace('{count}','0'))
+    assert.equal(count.tabIndex,-1)
+    assert.equal(card.querySelector('.cw-collector-points').textContent.trim(),t('collectorWorkspace.viewPoints'))
+    mouse(count,'click');mouse(card,'click');mouse(card.querySelector('footer'),'click');mouse(card.querySelector('.cw-collector-summary'),'click')
+    const name=card.querySelector('.cw-collector-name')
+    mouse(name,'click');assert.deepEqual(edited,[['collector',card,name]])
+    mouse(card.querySelector('.cw-state-button'),'click')
+    assert.deepEqual(changes,[['collector','collector']])
     mouse(status,'click');await settle()
-    assert.deepEqual(selected,['collector'],'the status follows the same card selection handler exactly once')
-    assert.equal(status.hasAttribute('aria-expanded'),false)
+    assert.ok(card.querySelector('[data-runtime-details]'))
+    assert.equal(status.getAttribute('aria-expanded'),'true')
+    assert.deepEqual(selected,[])
+    assert.equal(edited.length,1)
+    assert.equal(changes.length,1)
+    mouse(card.querySelector('.cw-collector-points'),'click')
+    assert.deepEqual(selected,['collector'])
+    editable.value=false
+    object.value.pointNumber=undefined
     object.value.runtime.runtimeState='running';object.value.monitoring.pointSummary.states={running:3};await settle()
-    assert.equal(status.textContent,'')
+    assert.equal(count.textContent.trim(),'—')
+    mouse(card.querySelector('.cw-collector-points'),'click')
+    assert.deepEqual(selected,['collector','collector'])
+    assert.equal(card.querySelector('.cw-state-button'),null)
+    assert.equal(card.querySelector('.cw-collector-name'),null)
     assert.ok(status.querySelector('[data-icon="CheckCircleOutlined"]'))
     assert.ok(status.getAttribute('aria-label').includes(t('collectorRuntime.states.running')))
   } finally {page.close()}

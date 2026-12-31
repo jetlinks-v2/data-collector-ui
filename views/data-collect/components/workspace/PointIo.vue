@@ -21,7 +21,7 @@
       size="small"
       hasPermission="data-collect:view"
       :aria-label="`${$t('collectorOptions.read')} ${point.name}`"
-      :title="reason || $t('collectorWorkspace.savedOnly')"
+      :title="reason || configurationHint || $t('collectorWorkspace.savedOnly')"
       :disabled="!!reason || trial?.running"
       @click="$emit('read')"
     >
@@ -37,7 +37,7 @@
       :aria-label="`${$t('WritePoint.index.769007-0')} ${point.name}`"
       :disabled="!!reason || writing"
       :loading="writing"
-      :title="reason || $t('WritePoint.index.769007-0')"
+      :title="reason || configurationHint || $t('WritePoint.index.769007-0')"
       @click="$emit('write')"
     >
       <AIcon
@@ -66,6 +66,7 @@ import type { PointTrialState } from '../../hook/usePointTrial'
 const props = defineProps<{
   point: PointRow
   parentEnabled?: boolean
+  configurationHint?: string
   busy?: boolean
   selecting?: boolean
   writing?: boolean
@@ -83,7 +84,7 @@ const reason = computed(() =>
     : props.point.id.startsWith('_new:') || props.busy
     ? t('collectorList.applyDraft')
     : !props.parentEnabled || stateValue(props.point.state) !== 'enabled'
-    ? t('collectorWorkspace.disabled')
+    ? props.configurationHint || t('collectorWorkspace.disabled')
     : ''
 )
 </script>
