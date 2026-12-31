@@ -8,6 +8,10 @@ export interface WorkspaceRuntimeIndex { state: string; priority: number; attent
 const filterMetrics = ['filteredOutlierSamples', 'filteredUnchangedSamples', 'filteredDeadbandSamples', 'filteredConversionSamples']
 export const pointAttentionMetrics = ['lastDataTime', 'scheduledHere', 'scheduledSamples', 'expectedIntervalMillis', 'scheduledAgeNanos']
 export const pointIndexMetrics = ['lastCollectionTimeNanos', 'receivedAgeNanos', 'lastReceivedIntervalNanos', ...pointAttentionMetrics, ...filterMetrics]
+// 详情与同批可视行共用一次投影。列表只取根指标，避免加载每个点位的子视图。
+export const pointRootMetrics = [...pointIndexMetrics, 'collectionAttempts', 'lastCollectionIntervalNanos', 'lastScheduledIntervalNanos',
+  'nextRetryTime', 'outputAgeNanos', 'lastOutputIntervalNanos', 'receivedSamples', 'outputSamples', 'processingSamples',
+  'cancelledSamples', 'discardedOutOfOrderSamples', 'failedSamples', 'outputFailures', 'rejectedSamples']
 export const collectorIndexMetrics = ['lastTaskTimeNanos', 'pending', ...filterMetrics]
 
 /** 首帧到达前只识别已停用的点位。全量索引只取最后一次有效采样时间，不下载点值。 */

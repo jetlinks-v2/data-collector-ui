@@ -111,13 +111,17 @@ export interface CollectorObservation {
   nodes:Array<{ serverId:string; collector?:RuntimeSnapshot|null; channel?:RuntimeSnapshot|null; points:Array<{id:string;runtime:RuntimeSnapshot;lastData?:PointValueData}> }>
 }
 export interface PointRow extends CollectorObject {
+  /** 目录只返回输入类型标识，详情 metadata.dataType 描述数据源，dataType 描述处理结果。 */
+  inputType?: string
+  dataType?: PointDataType
   latest?: PointValueData
   inheritBreaker?: boolean
   circuitBreaker?: Record<string, unknown>
   priority?: number
 }
 export interface PointDataType {
-  id?: string; type?: string; unit?: string
+  id?: string; type?: string; unit?: string | MetricUnit
+  properties?: Array<{ id: string; name?: string; valueType: PointDataType }>
   elements?: Array<{ value: unknown; text?: string }>
   elementType?: PointDataType
   trueText?: string; falseText?: string
@@ -128,6 +132,8 @@ export interface PointCapabilities {
 }
 export const stateValue = (state?: StateValue): string => typeof state === 'string' ? state : state?.value || ''
 export const accessValues = (point: CollectorObject): string[] => (point.accessModes || []).map(stateValue)
+export const pointTypeId = (type?: PointDataType) => type?.type || type?.id
+export const isSignalType = (type?: PointDataType) => pointTypeId(type) === 'signal'
 
 /** 保护状态与当前故障独立于生命周期；历史故障不能冒充仍在失败。 */
 export function objectDisplayState(object: CollectorObject): StateValue | undefined {

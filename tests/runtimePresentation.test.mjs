@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { formatMetricQuantity, formatRuntimeMetric, metricPriority, actionTone, recordingChoices, runtimeMetricRows, runtimeFailureNotice, runtimeFailureReason, pointRecording } from '../utils/runtimePresentation.ts'
 
 const time = value => `time:${value}`
 const t = value => value.split('.').at(-1)
+
+test('signal window failures have distinct translated reasons in every locale', () => {
+  for (const locale of ['zh', 'zh-TW', 'en', 'ja', 'ko']) {
+    const { errors } = JSON.parse(readFileSync(new URL(`../locales/lang/${locale}.json`, import.meta.url), 'utf8')).collectorRuntime
+    const messages = ['SignalMissingSamples', 'SignalBadQuality', 'SignalConfigurationChanged', 'SignalProcessingFailed'].map(reason => {
+      const message = runtimeFailureReason(reason, key => errors[t(key)], key => !!errors[t(key)])
+      assert.ok(message && message !== reason && message !== errors.Bad_DecoderError, `${locale} ${reason}`)
+      return message
+    })
+    assert.equal(new Set(messages).size, 4)
+  }
+})
 
 test('failure descriptions translate public codes, preserve human messages and explain missing reasons',()=>{
   const words={'collectorRuntime.errors.Bad_ConnectionRefused':'设备拒绝连接','collectorRuntime.errors.unknown':'请结合状态码排查','plugin.failure':'设备暂时无法读取'}

@@ -34,7 +34,7 @@ function fixture() {
     },module,module.exports)
     modules.set(path,module.exports);return module.exports
   }
-  const data={collector:vue.ref({id:'collector'}),selectedPoint:vue.ref(),points:vue.ref([]),historyRevision:vue.ref(0),historyPointId:vue.ref(''),historyPaused:vue.ref(false),paused:vue.ref(false),valueError:vue.ref(''),historyCache:load(resolve(root,'utils/pointHistoryCache.ts')).createPointHistoryCache()}
+  const data={collector:vue.ref({id:'collector'}),selectedPointId:vue.ref(''),selectedPoint:vue.ref(),points:vue.ref([]),historyRevision:vue.ref(0),historyPointId:vue.ref(''),historyPaused:vue.ref(false),paused:vue.ref(false),valueError:vue.ref(''),historyCache:load(resolve(root,'utils/pointHistoryCache.ts')).createPointHistoryCache()}
   const scope=vue.effectScope(),history=scope.run(()=>load(resolve(root,'views/data-collect/hook/usePointHistory.ts')).usePointHistory(data,point=>edited.push(point)))
   return {history,data,details,queries,aggregates,edited,deactivated,close(){unmount.forEach(callback=>callback());scope.stop()}}
 }
@@ -165,6 +165,45 @@ test('numeric aggregation uses the numeric column and explicit timezone/range; a
 
 const batch=(from,count,total)=>({success:true,result:{total,data:Array.from({length:count},(_,i)=>({id:`r${from+i}`,timestamp:10000-from-i,value:from+i}))}})
 
+test('only a partial signal preview clips the stored axis to its loaded page, then expansion restores the query range', async () => {
+  for (const [input, total] of [['signal', 201], ['signal', 200], ['object', 201]]) {
+    const f = fixture(), h = f.history
+    try {
+      const opening = h.show(point('wave'), undefined, true)
+      const response = full('wave', input)
+      response.result[0].dataType = { type: 'object', properties: [{ id: 'rms', valueType: { type: 'double' } }] }
+      f.details[0].resolve(response)
+      await opening
+      await settle()
+      const [min, max] = f.queries[0].query.terms[1].value
+      const page = (offset, count) => {
+        const result = batch(offset, count, total)
+        for (const row of result.result.data) {
+          row.timestamp = max - (row.value + 1) * 1000
+          row.value = { rms: row.value }
+        }
+        return result
+      }
+      f.queries[0].resolve(page(0, 200))
+      await settle()
+      assert.equal(f.queries.length, 1)
+      const axis = () => [h.chartData.value.xAxis.min, h.chartData.value.xAxis.max]
+      assert.deepEqual(axis(), input === 'signal' && total > 200 ? [max - 200000, max - 1000] : [min, max])
+      h.expand()
+      await settle()
+      assert.deepEqual(axis(), [min, max])
+      if (total > 200) {
+        assert.equal(f.queries[1].query.pageIndex, 1)
+        assert.deepEqual(f.queries[1].query.terms[1].value, [min, max])
+        f.queries[1].resolve(page(200, 1))
+        await settle()
+      }
+      assert.equal(h.samples.value.length, total)
+      assert.equal(h.hasMore.value, false)
+    } finally { f.close() }
+  }
+})
+
 test('scrolling appends one batch at a time with a frozen range, deduplicates rows and retains them on failure',async()=>{
   const f=fixture(),h=f.history
   try {
@@ -216,4 +255,231 @@ test('chart batches stop at the plotting budget while the virtual detail list ca
     h.view.value='table';await settle();h.loadMore();f.queries[10].resolve(batch(2000,200,5000));await settle()
     assert.equal(h.samples.value.length,2200);assert.equal(h.chartData.value.series[0].data.length,2000)
   } finally {f.close()}
+})
+
+test('opening history during creation waits for the selected result definition before plotting stored and live values', async () => {
+  const f = fixture(), h = f.history, {data} = f
+  try {
+    const request = deferred()
+    const saved = { ...point('wave'),features:['storageData'],managedConfiguration:{signal:{outputs:['rms']}} }
+    data.selectedPointId.value = saved.id
+    data.selectedPoint.value = saved
+    data.selectedLoading = vue.ref(true)
+    data.selectedError = vue.ref('')
+    data.loadPointDetails = () => request.promise
+    const opening = h.show(saved)
+    await settle()
+    assert.equal(h.detailsLoading.value,true)
+    assert.equal(f.queries.length,0)
+    data.selectedPoint.value = { ...saved, metadata:{dataType:{type:'signal'}},
+      dataType:{type:'object',properties:[{id:'rms',valueType:{type:'double',unit:'g'}}]} }
+    data.selectedLoading.value = false
+    request.resolve()
+    await opening
+    await settle()
+    assert.equal(f.details.length,0)
+    f.queries[0].resolve(result('{"rms":"3.54"}'))
+    await settle()
+    assert.equal(h.kind.value,'object-number')
+    assert.equal(h.chartData.value.series[0].data[0].value[1],3.54)
+    data.historyCache.start('collector','wave')
+    data.historyCache.append({collectorId:'collector',pointId:'wave',data:{timestamp:2000,parsedData:{rms:0}},origin:'node'})
+    data.historyRevision.value++
+    h.source.value='live'
+    await settle()
+    assert.equal(h.kind.value,'object-number')
+    assert.equal(h.chartData.value.series[0].data[0].value[1],0)
+  } finally { f.close() }
+})
+
+test('the signal history title uses the output unit and never assigns the input unit to a ratio', async () => {
+  for (const [id, unit] of [['crestFactor', undefined], ['mean', 'g']]) {
+    const f = fixture(), h = f.history
+    try {
+      const opening = h.show({ ...point('window'), inputType: 'signal', unit: 'g' })
+      f.details[0].resolve({ success: true, result: [{
+        ...point('window'), metadata: { dataType: { type: 'signal', unit: 'g' } },
+        dataType: { type: 'object', properties: [{ id, valueType: { type: 'double', unit } }] }
+      }] })
+      await opening
+      await settle()
+      assert.equal(h.summary.value, unit ? 'window · object · g' : 'window · object')
+    } finally { f.close() }
+  }
+})
+
+test('missing amplitude units do not mix signal ratios into a physical axis or split ordinary objects', async () => {
+  for (const input of ['signal', 'object']) {
+    const f = fixture(), h = f.history
+    try {
+      const opening = h.show(point('wave'))
+      const response = full('wave', input)
+      const properties = ['rms', 'crestFactor', 'peak'].map(id => ({ id, valueType: { type: 'double' } }))
+      response.result[0].dataType = { type: 'object', properties }
+      f.details[0].resolve(response)
+      await opening
+      await settle()
+      f.queries[0].resolve(result({ rms: 2, peak: 3, crestFactor: 1.5 }))
+      await settle()
+      const series = () => h.chartData.value.series.map(item => item.id)
+      if (input === 'object') {
+        assert.equal(h.groupOptions.value.length, 1)
+        assert.deepEqual(series(), ['rms', 'crestFactor', 'peak'])
+      } else {
+        assert.deepEqual(h.groupOptions.value.map(item => item.label), ['collectorWaveEdit.rms +1', 'collectorWaveEdit.crestFactor'])
+        assert.deepEqual(series(), ['rms', 'peak'])
+        h.groupIndex.value = 1
+        await settle()
+        assert.deepEqual(series(), ['crestFactor'])
+        assert.equal(h.chartOption.value.yAxis.name, '')
+      }
+    } finally { f.close() }
+  }
+})
+
+test('signal table and chart share the declared fields and local choices without a second query', async () => {
+  const f = fixture(), h = f.history
+  try {
+    const opening = h.show({ ...point('wave'), inputType: 'signal' }, undefined, true)
+    const response = full('wave', 'signal')
+    const properties = ['rms', 'peak', 'mean', 'crestFactor'].map(id => ({
+      id, name: id.toUpperCase(), valueType: { type: 'double', unit: id === 'crestFactor' ? undefined : 'g' },
+    }))
+    response.result[0].dataType = { type: 'object', properties }
+    f.details[0].resolve(response)
+    await opening
+    await settle()
+    const value = { mean: -0.5, rms: 3.5355339059327378, peak: 4, crestFactor: 1.131370849898476 }
+    f.queries[0].resolve(result(value))
+    await settle()
+    const columns = () => h.signalColumns.value.map(field => field.id)
+    const series = () => h.chartData.value.series.map(field => field.id)
+    assert.deepEqual(columns(), ['rms', 'peak'])
+    assert.deepEqual(series(), columns())
+    assert.deepEqual(h.groupOptions.value.map(group => group.label), ['g', 'collectorWaveEdit.crestFactor'])
+    assert.equal(h.chartOption.value.series[0].name, 'collectorWaveEdit.rms')
+    h.expand()
+    h.selectedFields.value = ['mean', 'rms']
+    h.view.value = 'table'
+    await settle()
+    assert.deepEqual(columns(), ['rms', 'mean'])
+    assert.deepEqual(series(), columns())
+    assert.deepEqual(h.tableRows.value[0].value, value)
+    h.selectedFields.value = []
+    assert.deepEqual(columns(), ['rms', 'mean'])
+    h.groupIndex.value = 1
+    await settle()
+    assert.deepEqual(columns(), ['crestFactor'])
+    assert.deepEqual(series(), columns())
+    assert.equal(h.chartOption.value.yAxis.name, '')
+    h.groupIndex.value = 0
+    h.view.value = 'chart'
+    await settle()
+    assert.deepEqual(series(), ['rms', 'mean'])
+    assert.equal(f.queries.length, 1)
+    const next = h.show(point('ordinary'))
+    const ordinary = full('ordinary', 'object')
+    ordinary.result[0].dataType = { type: 'object', properties }
+    f.details[1].resolve(ordinary)
+    await next
+    await settle()
+    assert.deepEqual(columns(), [])
+    assert.deepEqual(series(), ['rms', 'peak', 'mean'])
+    assert.equal(h.chartOption.value.series[0].name, 'RMS (rms)')
+  } finally { f.close() }
+})
+
+test('only normal result storage enables signal history, without hiding old records or changing scalar storage', async () => {
+  const f = fixture(), h = f.history
+  try {
+    const retained = ['storageOutlier', 'storageDeadband']
+    const opening = h.show(point('wave'))
+    f.details[0].resolve(full('wave', 'signal', retained))
+    await opening
+    await settle()
+    assert.equal(h.stored.value, false)
+    assert.equal(h.source.value, 'live')
+    assert.equal(f.queries.length, 0)
+    h.source.value = 'stored'
+    await settle()
+    assert.equal(f.queries.length, 1)
+    f.queries[0].resolve(result('{"rms":3}'))
+    await settle()
+    assert.equal(h.samples.value.length, 1)
+
+    const scalar = h.show(point('scalar'))
+    f.details[1].resolve(full('scalar', 'long', retained))
+    await scalar
+    await settle()
+    assert.equal(h.stored.value, true)
+    assert.equal(h.source.value, 'stored')
+  } finally { f.close() }
+})
+
+test('a failed conversion never reuses the submitted point as a result definition', async () => {
+  const f = fixture(), h = f.history, { data } = f
+  try {
+    const saved = { ...point('wave'),inputType:'signal',features:['storageData'] }
+    data.selectedPointId.value = saved.id
+    data.selectedPoint.value = saved
+    data.selectedLoading = vue.ref(false)
+    data.selectedError = vue.ref('first attempt failed')
+    data.loadPointDetails = async () => {
+      data.selectedPoint.value = undefined
+      data.selectedError.value = 'metadata unavailable'
+    }
+    await h.show(saved)
+    await settle()
+    assert.equal(h.detailsError.value,'metadata unavailable')
+    assert.equal(f.details.length,0)
+    assert.equal(f.queries.length,0)
+  } finally { f.close() }
+})
+
+test('object output metadata takes precedence over codec and input, and the chart checks page boundaries', async () => {
+  const f = fixture(), h = f.history
+  try {
+    const opening = h.show({ ...point('x'), inputType: 'signal' })
+    const response = full('x', 'signal')
+    response.result[0].managedConfiguration = { codec: { id: 'legacy' } }
+    response.result[0].dataType = { type: 'object', properties: [{ id: 'feature', valueType: { type: 'double', unit: 'g' } }] }
+    f.details[0].resolve(response)
+    await opening
+    await settle()
+    assert.equal(h.kind.value, 'object-number')
+    assert.equal(h.signal.value, true)
+    const data = Array.from({ length: 200 }, (_, i) => ({
+      id: String(i), timestamp: (202 - i) * 1000, value: '{"feature":"1.0000000000000001"}',
+    }))
+    f.queries[0].resolve({ success: true, result: { total: 201, data } })
+    await settle()
+    assert.equal(f.queries.length, 2)
+    f.queries[1].resolve({ success: true, result: { total: 201, data: [{ id: 'old', timestamp: 1000, value: '{"feature":0}' }] } })
+    await settle()
+    const chart = h.chartData.value.series[0].data
+    assert.deepEqual(chart.slice(0, 3).map(point => point.value[1]), [0,null,1])
+    assert.equal(chart[2].exactValue, '1.0000000000000001')
+    assert.equal(h.tableRows.value.length, 201)
+    h.aggregation.value = 'avg'
+    await settle()
+    assert.equal(h.effectiveAggregation.value, 'raw')
+    assert.equal(f.aggregates.length, 0)
+  } finally { f.close() }
+})
+
+test('signal inputs without a result definition retain object details without guessing a chart', async () => {
+  const f = fixture(), h = f.history
+  try {
+    const opening = h.show(point('x'))
+    const response = full('x', 'signal')
+    response.result[0].managedConfiguration = { codec: { id: 'legacy' } }
+    f.details[0].resolve(response)
+    await opening
+    await settle()
+    f.queries[0].resolve(result('{"value":"0"}'))
+    await settle()
+    assert.deepEqual(h.tableRows.value[0].value, { value: '0' })
+    assert.equal(h.kind.value, 'table')
+    assert.equal(f.aggregates.length, 0)
+  } finally { f.close() }
 })

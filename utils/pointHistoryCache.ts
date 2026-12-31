@@ -68,6 +68,16 @@ export function createPointHistoryCache() {
   }
   return {
     start, append, read,
+    invalidate(collectorId: string, pointId: string) {
+      const id = key(collectorId, pointId)
+      if (!entries.has(id)) return
+      removeEntry(id)
+      if (active === id) {
+        const wasPaused = paused
+        start(collectorId, pointId)
+        paused = wasPaused
+      } else ++revision
+    },
     stop() { active = ''; ++segment; ++revision },
     pause(value: boolean) { paused = value; ++segment; ++revision },
     interrupt() { ++segment; ++revision },

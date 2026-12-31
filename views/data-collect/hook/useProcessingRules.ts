@@ -1,13 +1,14 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Modal } from 'ant-design-vue'
-import type { CollectorObject, PointCapabilities } from '../../../types/workspace'
+import { accessValues, isSignalType, type CollectorObject, type PointCapabilities } from '../../../types/workspace'
 import { getPointDataType } from '../../../api/data-collect/collector'
 import { useProcessingFormula } from './useProcessingFormula'
 import { currentValue, expression } from '../../../utils/processingExpression'
 import { pointCleaning, pointMappings, validPointCleaning, validPointMapping } from '../../../utils/pointProcessing'
 import { processingDraft } from '../../../utils/processingDraft'
 import { pointStorageFeatures as storageFeatures } from '../../../utils/pointStorage'
+import { signalFeatureIds, validSignalOutputs } from '../../../utils/signalFeatures'
 import { createAlarmConfiguration, useProcessingAlarm } from './useProcessingAlarm'
 import { signalAlgorithms,cleaningSignalAlgorithms,signalDefaults,validSignal,validDecimal,supportsSignalInput,type SignalAlgorithm } from '../../../utils/signalProcessing'
 
@@ -31,9 +32,29 @@ export function useProcessingRules(
 ) {
   const { t } = useI18n()
   const managed = computed(() => getModel().managedConfiguration || {})
+  const waveInput = computed(() => isSignalType(getCapabilities().dataType))
+  const waveOutputs = computed<string[]>({
+    get: () => Array.isArray(managed.value.signal?.outputs) ? managed.value.signal.outputs : [],
+    set: outputs => {
+      const model = getModel()
+      model.managedConfiguration ||= {}
+      model.managedConfiguration.signal = { ...managed.value.signal, outputs }
+    }
+  })
+  const waveError = computed(() => {
+    if (!waveInput.value) return managed.value.signal != null ? t('collectorWaveEdit.incomplete') : ''
+    const modes = accessValues(getModel())
+    if (modes.length !== 1 || modes[0] !== 'subscribe') {
+      return t('collectorWaveEdit.subscribeOnly')
+    }
+    const outputs = waveOutputs.value
+    if (validSignalOutputs(outputs)) return ''
+    const unknown = outputs.filter(id => !signalFeatureIds.includes(id))
+    return unknown.length ? t('collectorWaveEdit.unknownOutputs', { ids: unknown.join(', ') }) : t('collectorWaveEdit.required')
+  })
   const decodedType = ref<string>()
   let typeRevision = 0
-  watch(() => managed.value.codec, async codec => {
+  watch(() => waveInput.value ? undefined : managed.value.codec, async codec => {
     const revision = ++typeRevision
     decodedType.value = undefined
     if (!codec) return
@@ -198,7 +219,7 @@ export function useProcessingRules(
     ]
     // 旧配置只交换清洗与换算，后续滤波仍在清洗后；展示顺序不改写已保存的配置。
     if (convertedCleaning) [stages[0],stages[1]]=[stages[1],stages[0]]
-    return stages
+    return waveInput.value ? stages.filter(stage => stage.key === 'destination' || stage.key === 'actions') : stages
   })
   const visibleGroups = computed(() => groups.value.map(group => ({ ...group, rules:group.rules.filter(rule => enabled(rule.key)) })).filter(group => group.rules.length))
   function add(key: ProcessingRuleKey) {
@@ -242,6 +263,11 @@ export function useProcessingRules(
     ? { type:'boolean' } : mapping.value ? { type:signalType.value } : schema()
   const formulas = Object.fromEntries((['outlier','converter','deadband'] as const).map(key => [key,useProcessingFormula(key,()=>managed.value[key],value=>{ getModel().managedConfiguration![key]=value },key === 'deadband' ? outputSchema : schema,()=>processingDraft(getModel())[key])])) as Record<'outlier'|'converter'|'deadband',ReturnType<typeof useProcessingFormula>>
   const writeFormula = useProcessingFormula('converter',()=>managed.value.converter,value=>{ getModel().managedConfiguration!.converter=value },schema,()=>processingDraft(getModel()).writeExpression,'writeExpression')
+  watch(waveInput, active => {
+    if (!active) return
+    Object.values(formulas).forEach(formula => formula.cancel())
+    writeFormula.cancel()
+  }, { immediate: true })
   const simpleConversion = computed(() => managed.value.converter?.provider === 'scale' || formulas.converter.simple.value)
   const conversion = computed(() => {
     const mode = formulas.converter.editing.value ? 'formula' : mapping.value || (simpleConversion.value ? 'simple' : 'formula')
@@ -275,6 +301,11 @@ export function useProcessingRules(
   const alarm = useProcessingAlarm(() => managed.value.handler?.configuration || {}, value => configure('handler', value), () => enabled('handler') && managed.value.handler.provider === 'alarm')
   const errors = computed<Partial<Record<ProcessingRuleKey,string>>>(() => {
     const result: Partial<Record<ProcessingRuleKey,string>> = {}, { outlier, converter, deadband, handler } = managed.value
+    if (handler?.enabled && handler.provider === 'alarm' && alarm.limit.value.enabled) {
+      const { time, threshold } = alarm.limit.value
+      if (!alarm.trigger.value || time == null || !Number.isFinite(time) || time < 0 || (time > 0 && (threshold == null || !Number.isInteger(threshold) || threshold < 1))) result.handler = t('collectorProcessing.incompleteAlarm')
+    }
+    if (waveInput.value) return result
     if (outlier?.enabled && outlier.provider === 'point-cleaning' && !validPointCleaning(outlier.configuration, numeric.value)) {
       result.outlier = t('collectorSignal.invalid')
     }
@@ -318,17 +349,15 @@ export function useProcessingRules(
       if (enabled(key) && !formulas[key].editing.value && (formulas[key].invalid.value || managed.value[key]?.provider === 'expression' && !formulas[key].value.value)) result[key] = t('collectorProcessing.finishFormula')
     }
     if (converter?.enabled && converter.provider === 'expression' && writable.value && !writeFormula.editing.value && (!converter.configuration?.writeExpression || writeFormula.invalid.value)) result.converter=t('collectorProcessing.writeFormulaRequired')
-    if (handler?.enabled && handler.provider === 'alarm' && alarm.limit.value.enabled) {
-      const { time, threshold } = alarm.limit.value
-      if (!alarm.trigger.value || time == null || !Number.isFinite(time) || time < 0 || (time > 0 && (threshold == null || !Number.isInteger(threshold) || threshold < 1))) result.handler = t('collectorProcessing.incompleteAlarm')
-    }
     return result
   })
   const error = computed(() => {
+    if (waveError.value) return waveError.value
     const editing = Object.values(formulas).some(formula => formula.editing.value) ||
       (writable.value && writeFormula.editing.value)
     return Object.values(errors.value)[0] || (editing ? t('collectorProcessing.finishFormula') : '')
   })
   return { managed, rules, groups, visibleGroups, enabled, add, remove, numeric, inputType, signalAlgorithm, signalOptions, pushMode, pushModes, storageValues, storageOptions, cleaningAction, cleaningOptions, conversionModes, conversion, simpleConversion, changeConversionMode, formulas, writeFormula,writable,alarm, errors, error,
+    waveInput, waveOutputs, waveError,
     validate:async () => { if (error.value) throw new Error(error.value) } }
 }

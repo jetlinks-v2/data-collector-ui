@@ -9,7 +9,7 @@
           <span v-if="selection.selecting" role="columnheader" />
           <span role="columnheader" class="cw-table-name">{{ $t('collectorWorkspace.name') }}</span>
           <span role="columnheader">{{ $t('collectorWorkspace.state') }}</span>
-          <span role="columnheader">{{ $t('PointWorkspace.realtimeValue') }}</span>
+          <span role="columnheader">{{ $t(hasSignal ? 'collectorWaveView.latest' : 'PointWorkspace.realtimeValue') }}</span>
           <span role="columnheader">{{ $t('collectorPointView.raw') }}</span>
           <span role="columnheader">{{ $t('collectorWorkspace.updated') }}</span>
           <span role="columnheader">{{ $t('collectorMonitoring.scheduledInterval') }}</span>
@@ -113,6 +113,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
+import { pointUnit } from '../../../../utils/pointValueView'
+import { isSignalPoint } from '../../../../utils/signalObservation'
 import type { PointRow } from '../../../../types/workspace'
 import type { PointSelection } from '../../../../utils/workspaceList'
 import { objectDisplayState, stateValue } from '../../../../types/workspace'
@@ -131,6 +133,7 @@ const cardMinWidth = 300
 const cardGap = 12
 const width=ref(cardMinWidth),height=ref(400)
 const cards=computed(()=>props.view === 'cards' || props.inline)
+const hasSignal = computed(() => props.points.some(isSignalPoint))
 const editorReady=computed(()=>!!props.selected && (props.editor.ready === props.selected || !!props.editor.error))
 const { open:editorOpen, placement:editorPlacement, position:editorPosition, anchorStyle:editorAnchorStyle, target:editorTarget, popupContainer, update:updateEditor }=usePointEditorOverlay({root,selected:toRef(props,'selected'),width,cards,ready:editorReady})
 useEditorDismiss({ active: computed(() => !!props.selected), panel: editorTarget, anchor: () => Array.from(root.value?.querySelectorAll<HTMLElement>('[data-point-id]') || []).find(element => element.dataset.pointId === props.selected), dismiss: restoreFocus => emit('closeEditor', restoreFocus) })
@@ -239,6 +242,6 @@ const reading = (point: PointRow) => {
     ? t(state === 'disabled' ? 'collectorWorkspace.disabled' : 'collectorRuntime.states.'+state)
     : state === 'collectionError' ? t('collectorRuntime.states.collectionError') : t('collectorWorkspace.noData')
 }
-const unit = (point: PointRow) => point.latest ? point.unit || point.metadata?.dataType?.unit || '' : ''
+const unit = (point: PointRow) => point.latest ? point.unit || pointUnit(point.metadata?.dataType?.unit) || '' : ''
 const timestamp = (point: PointRow) => point.latest?.timestamp ? dayjs(point.latest.timestamp).format('HH:mm:ss') : ''
 </script>

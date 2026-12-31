@@ -56,12 +56,35 @@ function mount(component,components={}) {
 function mouse(target,type){target.dispatchEvent(new dom.window.MouseEvent(type,{bubbles:true,composed:true}))}
 const settle=async()=>{await Promise.resolve();await vue.nextTick()}
 
+test('signal history columns keep real zero, missing fields and exact expanded values distinct', async () => {
+  const load = loader(), Table = load('views/data-collect/components/workspace/PointHistoryTable.vue').default
+  const Scroll = load('../../jetlinks-web-core/src/components/VirtualScroll/index.vue').default
+  const value = { peak: 0, rms: 3.5355339059327378, other: '18446744073709551615' }
+  const rows = vue.ref([{ id: 'x', timestamp: 1000, rowIndex: 2, value, reason: 'normal' }])
+  const state = {
+    tableRows: rows, samples: rows, source: vue.ref('stored'), effectiveAggregation: vue.ref('raw'),
+    total: vue.ref(1), expandedId: vue.ref(), formatTime: String, formatClock: String, formatDate: () => '2026-12-29',
+    signalColumns: vue.ref([{ id: 'rms', name: 'RMS' }, { id: 'peak', name: 'Peak' }, { id: 'mean', name: 'Mean' }]),
+  }
+  const page = mount({ setup: () => () => vue.h(Table, { state }) }, { VirtualScroll: Scroll, 'a-button': require('ant-design-vue/lib/button').default })
+  try {
+    await settle()
+    const cells = role => [...page.container.querySelectorAll(`[role="${role}"].cw-history-number`)]
+    assert.deepEqual(cells('columnheader').map(cell => cell.textContent), ['RMS', 'Peak', 'Mean'])
+    assert.deepEqual(cells('cell').map(cell => cell.textContent), ['3.5355', '0', '—'])
+    assert.equal(cells('cell')[0].title, String(value.rms))
+    mouse(page.container.querySelector('[aria-expanded]'), 'click')
+    await settle()
+    assert.deepEqual(JSON.parse(page.container.querySelector('pre').textContent), value)
+  } finally { page.close() }
+})
+
 test('history details virtualize rows, expand structured values and request more only at the bottom',async()=>{
   const load=loader(),Table=load('views/data-collect/components/workspace/PointHistoryTable.vue').default
   const Scroll=load('../../jetlinks-web-core/src/components/VirtualScroll/index.vue').default
   const rows=Array.from({length:1000},(_,i)=>({id:String(i),rowIndex:i+2,timestamp:i,value:i===1?[0,false]:i,reason:'normal'}))
   let more=0
-  const state={tableRows:vue.ref(rows),samples:vue.ref(rows),source:vue.ref('stored'),effectiveAggregation:vue.ref('raw'),total:vue.ref(2000),expandedId:vue.ref(),loadMore:()=>more++,formatTime:String,formatClock:String,formatDate:()=> '2026-11-26'}
+  const state={tableRows:vue.ref(rows),samples:vue.ref(rows),signalColumns:vue.ref([]),source:vue.ref('stored'),effectiveAggregation:vue.ref('raw'),total:vue.ref(2000),expandedId:vue.ref(),loadMore:()=>more++,formatTime:String,formatClock:String,formatDate:()=> '2026-11-26'}
   const page=mount({setup:()=>()=>vue.h(Table,{state})},{VirtualScroll:Scroll,'a-button':require('ant-design-vue/lib/button').default})
   try {
     await settle()
@@ -641,6 +664,107 @@ test('the actual workspace heading keeps the same plugin tools and adapter while
     assert.notEqual(page.container.querySelector('.cw-head-actions').style.display,'none')
     assert.equal(pointTools.value,instance);assert.equal(pointTools.value.batchAdapter,adapter);assert.equal(mounts,1);assert.equal(unmounts,0)
   }finally{page.close()}
+})
+
+test('window feature checkboxes share the validated feature list and preview field units', async () => {
+  const load = loader()
+  const Settings = load('views/data-collect/components/workspace/PointSignalSettings.vue').default
+  const { signalFeatureIds, validSignalOutputs } = load('utils/signalFeatures.ts')
+  const outputs = vue.ref([]), storage = vue.ref(['storageOutlier', 'storageDeadband'])
+  const page = mount({ setup: () => () => vue.h(Settings, {
+    outputs: outputs.value, storage: storage.value, unit: 'm/s²',
+    'onUpdate:outputs': next => { outputs.value = next }, 'onUpdate:storage': next => { storage.value = next }
+  }) }, { 'a-checkbox': require('ant-design-vue/lib/checkbox').default })
+  try {
+    const inputs = [...page.container.querySelectorAll('.cw-wave-options input[type=checkbox]')]
+    assert.equal(inputs.length, 8)
+    for (const input of [...inputs].reverse()) {
+      input.click()
+      await settle()
+      assert.equal(validSignalOutputs(outputs.value), true)
+    }
+    assert.deepEqual(outputs.value, [...signalFeatureIds].reverse())
+    assert.equal(page.container.querySelector('details').open, false)
+    assert.ok(page.container.querySelector('.cw-wave-title').textContent.includes('8/8'))
+    assert.equal(page.container.querySelectorAll('details .cw-wave-field').length, 8)
+    const fields = [...page.container.querySelectorAll('.cw-wave-field')]
+    assert.equal(fields.length, 8)
+    for (const field of fields) {
+      const id = field.querySelector('code').textContent
+      assert.equal(field.textContent.includes('m/s²'), id !== 'crestFactor')
+    }
+    assert.ok(page.container.textContent.includes(words.collectorWaveEdit.zeroWindow))
+    inputs[signalFeatureIds.indexOf('crestFactor')].click()
+    await settle()
+    assert.equal(page.container.textContent.includes(words.collectorWaveEdit.zeroWindow), false)
+    outputs.value = ['max', 'futureFeature', 'peak', 'rms']
+    await settle()
+    inputs[signalFeatureIds.indexOf('mean')].click()
+    await settle()
+    assert.deepEqual(outputs.value, ['max', 'futureFeature', 'peak', 'rms', 'mean'])
+    inputs[signalFeatureIds.indexOf('peak')].click()
+    await settle()
+    assert.deepEqual(outputs.value, ['max', 'futureFeature', 'rms', 'mean'])
+    assert.equal(validSignalOutputs(outputs.value), false)
+    const store = [...page.container.querySelectorAll('input[type=checkbox]')].at(-1)
+    store.click()
+    await settle()
+    assert.deepEqual(storage.value, ['storageOutlier', 'storageDeadband', 'storageData'])
+    store.click()
+    await settle()
+    assert.deepEqual(storage.value, ['storageOutlier', 'storageDeadband'])
+  } finally { page.close() }
+})
+
+test('signal directory values show units per field without interpreting ordinary object keys as signal features', async () => {
+  const load = loader({
+    './PointHistoryPreview.vue': { __esModule: true, default: passthrough },
+    '../../../api/data-collect/workspace': { observePointValues: () => ({ subscribe: () => ({ unsubscribe() {} }) }) }
+  })
+  const Value = load('views/data-collect/components/workspace/PointValueDisplay.vue').default
+  const point = vue.ref({ id: 'sample', name: 'Measurement', inputType: 'signal', latest: { parsedData: { mean: 3, crestFactor: 1.25 } } })
+  const page = mount({ setup: () => () => vue.h(Value, { point: point.value, unit: 'g', emptyText: 'empty' }) }, { 'a-popover': passthrough })
+  try {
+    const reading = () => page.container.querySelector('.cw-reading').textContent.trim()
+    assert.equal(reading(), '均值 3 g · 波峰因子 1.25')
+    point.value.latest.parsedData = { mean: 0 }
+    await settle()
+    assert.equal(reading(), '均值 0 g')
+    point.value.latest.parsedData = { crestFactor: 1.5 }
+    await settle()
+    assert.equal(reading(), '波峰因子 1.5')
+    point.value.inputType = 'object'
+    point.value.dataType = { type: 'object', properties: [{ id: 'crestFactor', name: 'Reading', valueType: { type: 'double', unit: 'V' } }] }
+    await settle()
+    assert.equal(reading(), 'Reading 1.5 V')
+  } finally { page.close() }
+})
+
+test('signal summaries mark the last valid window and show ordered, precise details on demand',async()=>{
+  const load = loader({
+    './PointHistoryPreview.vue': { __esModule: true, default: passthrough },
+    '../../../api/data-collect/workspace': { observePointValues: () => { throw Error('no additional sampling') } }
+  })
+  const Value = load('views/data-collect/components/workspace/PointValueDisplay.vue').default
+  const Popover = { props:['open'], setup(props,{slots}) { return () => vue.h('div', [slots.default?.(),props.open ? slots.content?.() : null]) } }
+  const latest = { timestamp: 1000, parsedData: { min:-4, acRms:3.5, max:3, mean:-0.5, rms:3.5355339059327378, peak:4, peakToPeak:7, crestFactor:1.131370849898476 } }
+  const point = vue.ref({ id:'p', name:'Wave', inputType:'signal', latest })
+  const page = mount({setup:()=>()=>vue.h(Value,{point:point.value,previewBytes:'inline',emptyText:'—',unit:'g'})},{'a-popover':Popover})
+  try {
+    const find = selector => page.container.querySelector(selector)
+    assert.equal(find('.cw-signal-label').textContent, words.collectorWaveView.lastValid)
+    assert.equal(find('.cw-reading').textContent.trim(), 'RMS 3.5355 · 绝对峰值 4 g')
+    assert.equal(find('.cw-value-count').textContent, '+6')
+    mouse(find('.cw-value-trigger'),'click')
+    await settle()
+    assert.equal(page.container.querySelectorAll('.cw-signal-fields dd').length, 8)
+    assert.equal(find('.cw-signal-fields dd').title, String(latest.parsedData.rms))
+    assert.equal(find('.cw-signal-fields div:last-child small'), null)
+    point.value.latest = {timestamp: 2000,parsedData: { crestFactor:1.25 }}
+    await settle()
+    assert.equal(find('.cw-reading').textContent.trim(), '波峰因子 1.25')
+    assert.equal(find('.cw-value-count'), null)
+  } finally { page.close() }
 })
 
 test('hover displays the trend before clicking, and expanding preserves the active history session',async()=>{

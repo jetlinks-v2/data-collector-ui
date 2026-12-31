@@ -9,19 +9,20 @@ import { DATA_COLLECTOR_SAVE_TYPE } from '../data'
 import { queryPointMetadata } from '../../../api/data-collect/collector'
 import type { CollectorObject, EntityKind, PointCapabilities, ProviderDescriptor } from '../../../types/workspace'
 
-export interface ObjectConfigurationDraft { model: CollectorObject; baseline: CollectorObject }
+type ObjectForm = CollectorObject & { collectorManagedConfiguration?: CollectorObject['managedConfiguration'] }
+export interface ObjectConfigurationDraft { model: ObjectForm; baseline: ObjectForm }
 interface Options { kind: Exclude<EntityKind, 'point'>; value?: CollectorObject; channels: CollectorObject[]; providers: ProviderDescriptor[]; connection?: Partial<CollectorObject>; draft?: ObjectConfigurationDraft }
 const templateKeys = ['accessModes', 'features', 'interval', 'managedConfiguration']
 
 // 采集器运行配置与新点位模板分别持久化。
 export function collectorPayload(
-  model: CollectorObject,
-  managedConfiguration?: CollectorObject['managedConfiguration']
+  model: ObjectForm,
+  unchangedConfiguration?: CollectorObject['configuration']
 ) {
   return {
-    ...omit(model, templateKeys),
-    managedConfiguration,
-    configuration: {
+    ...omit(model, [...templateKeys, 'collectorManagedConfiguration']),
+    managedConfiguration: model.collectorManagedConfiguration,
+    configuration: unchangedConfiguration ?? {
       ...model.configuration,
       template: { ...model.configuration.template, ...pick(model, templateKeys) }
     }
@@ -31,7 +32,7 @@ export function collectorPayload(
 /** Host the existing plugin Vue form; dependent fields and validation stay with the plugin. */
 export function useObjectConfiguration(props: Options, saved: (value: CollectorObject) => void) {
   const { t } = useI18n()
-  const model = reactive(Object.assign({ configuration: {}, managedConfiguration: {}, features: [], accessModes: ['read'], interval: 1000 }, cloneDeep(props.draft?.model || omit(props.value, ['runtime', 'monitoring'])))) as CollectorObject
+  const model = reactive(Object.assign({ configuration: {}, managedConfiguration: {}, features: [], accessModes: ['read'], interval: 1000 }, cloneDeep(props.draft?.model || omit(props.value, ['runtime', 'monitoring'])))) as ObjectForm
   const channel = reactive<Partial<CollectorObject>>({})
   const capabilities = ref<PointCapabilities>({}), source = ref(''), loading = ref(false), saving = ref(false), error = ref(''), saveError = ref(''), formRevision = ref(0), pluginReady = ref(false), prepared = ref(false)
   let revision = 0, metadataRevision = 0
@@ -44,7 +45,10 @@ export function useObjectConfiguration(props: Options, saved: (value: CollectorO
   const selectedChannel = computed(() => props.channels.find(item => item.id === model.channelId))
   const providerLabel = computed(() => props.providers.find(item => item.id === model.provider)?.name || model.provider)
   if (props.kind === 'collector' && !props.draft) {
+    const collectorSettings = model.managedConfiguration
+    model.managedConfiguration = {}
     Object.assign(model, cloneDeep(omit(model.configuration.template, 'configuration')))
+    model.collectorManagedConfiguration = collectorSettings
   }
   const baseline = ref(cloneDeep(props.draft?.baseline || model))
   const dirty = computed(() => !isEqual(omit(model, ['channelName']), omit(baseline.value, ['channelName'])))
@@ -100,8 +104,12 @@ export function useObjectConfiguration(props: Options, saved: (value: CollectorO
       const value = cloneDeep(model)
       // Enablement is owned by lifecycle actions, not the configuration draft's opening snapshot.
       const settings = omit(value, ['state', 'runningState'])
-      const payload =
-        props.kind === 'collector' ? collectorPayload(settings, props.value?.managedConfiguration) : settings
+      // 表单可能补齐默认值，未编辑协议和模板时保留原文，避免触发运行配置重载。
+      const keys = ['configuration', ...templateKeys]
+      const payload = props.kind === 'collector'
+        ? collectorPayload(settings, value.id && isEqual(pick(value, keys), pick(baseline.value, keys))
+          ? props.value?.configuration : undefined)
+        : settings
       const response = props.kind === 'channel'
         ? value.id ? await updateChannel(value.id, payload) : await saveChannel(payload)
         : value.id ? await updateCollector(value.id, payload) : await saveCollector(payload)

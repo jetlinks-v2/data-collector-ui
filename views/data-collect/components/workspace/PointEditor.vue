@@ -52,11 +52,11 @@
       </div>
       <div class="cw-editor-reading cw-point-reading">
         <template v-if="!isNew">
-          <small>{{ $t('collectorTrial.latest') }}</small>
+          <small v-if="!isSignalPoint(resolved)">{{ $t('collectorTrial.latest') }}</small>
           <PointValueDisplay
             :point="resolved || model"
             :empty-text="$t('collectorWorkspace.noData')"
-            :unit="resolved?.unit || resolved?.metadata?.dataType?.unit || ''"
+            :unit="resolved?.unit || pointUnit(resolved?.metadata?.dataType?.unit) || ''"
           />
           <RuntimeCardMetrics
             v-if="resolved"
@@ -84,6 +84,7 @@
           </button>
         </a-tooltip>
       </div>
+      <SignalObservation v-if="!isNew && resolved && isSignalPoint(resolved)" :point="resolved" :paused="observationPaused" />
       <a-form-item v-show="noteExpanded" name="description" class="cw-point-remark"><div class="cw-row"><AIcon type="FileTextOutlined" /><a-textarea ref="noteInput" v-model:value="model.description" :bordered="false" :auto-size="{ minRows: 1, maxRows: 3 }" :maxlength="255" :aria-label="$t('collectorNotes.label')" :placeholder="$t('collectorNotes.placeholder')" /></div></a-form-item>
       <section
         class="cw-point-source"
@@ -99,12 +100,21 @@
         <a-alert v-if="plugin.error.value" type="error" :message="plugin.error.value" show-icon><template #action><a-button size="small" @click="plugin.retry">{{ $t('collectorWorkspace.retry') }}</a-button></template></a-alert>
         <div class="cw-content-fields cw-source-fields"><RenderComponents v-if="plugin.source.value" :value="plugin.source.value" @ready="ready" @error="onPluginError" /><a-skeleton v-else-if="plugin.loading.value" active :paragraph="{rows:2}" /></div>
       </a-spin>
+      <a-alert v-if="sourceChange" type="warning" show-icon :message="changeHint">
+        <template #description>
+          <div class="cw-row">
+            <a-button v-if="sourceChange.canCancel" size="small" @click="plugin.cancelChange">{{ $t('collectorWaveEdit.cancel') }}</a-button>
+            <a-button type="primary" size="small" @click="plugin.confirmChange">{{ $t('collectorWaveEdit.confirm') }}</a-button>
+          </div>
+        </template>
+      </a-alert>
+      <small v-else-if="plugin.inputState?.incomplete" class="cw-muted" role="status">{{ $t('collectorWaveEdit.incomplete') }}</small>
       </section>
-      <section class="cw-point-settings" :aria-label="$t('collectorWorkspace.acquisitionSettings')">
+      <section v-if="!sourceBlocked" class="cw-point-settings" :aria-label="$t('collectorWorkspace.acquisitionSettings')">
         <h2 class="cw-settings-title"><AIcon type="ClockCircleOutlined" />{{ $t('collectorWorkspace.acquisitionSettings') }}</h2>
         <AcquisitionSettings :model="model" :capabilities="plugin.capabilities.value" decoding />
       </section>
-      <ProcessingRules ref="rules" :model="model" :capabilities="plugin.capabilities.value" />
+      <ProcessingRules v-if="!sourceBlocked" ref="rules" :model="model" :capabilities="plugin.capabilities.value" />
       <div v-if="error || pluginError" class="cw-error" role="alert">{{ error || pluginError }}</div>
       <div class="cw-editor-footer">
         <div v-if="!isNew" class="cw-row">
@@ -140,7 +150,7 @@
           type="primary"
           :hasPermission="isNew ? 'data-collect:add' : 'data-collect:update'"
           :loading="saving"
-          :disabled="!dirty || !!rules?.error || !!pluginError || !!plugin.error.value || plugin.metadataLoading.value"
+          :disabled="!dirty || !!rules?.error || sourceBlocked"
           @click="apply"
         >
           <AIcon :type="isNew ? 'CheckOutlined' : 'ReloadOutlined'" />
@@ -163,6 +173,9 @@ import AcquisitionSettings from './AcquisitionSettings.vue'
 import ProcessingRules from './ProcessingRules.vue'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import PointValueDisplay from './PointValueDisplay.vue'
+import SignalObservation from './SignalObservation.vue'
+import { pointUnit } from '../../../../utils/pointValueView'
+import { isSignalPoint } from '../../../../utils/signalObservation'
 import PointIdentity from './PointIdentity.vue'
 import RuntimeCardMetrics from './RuntimeCardMetrics.vue'
 import { useI18n } from 'vue-i18n'
@@ -172,6 +185,7 @@ const props = defineProps<{
   model: CollectorObject
   collector: CollectorObject
   resolved?: PointRow
+  observationPaused?: boolean
   dirty: boolean
   saving: boolean
   error?: string
@@ -188,8 +202,18 @@ const emit = defineEmits<{
 const form = ref<FormInstance>(), rules = ref<InstanceType<typeof ProcessingRules>>(), pluginError = ref('')
 const noteExpanded = ref(!!props.model.description), noteInput = ref<{ focus: () => void }>()
 function toggleNote() { noteExpanded.value = !noteExpanded.value; if (noteExpanded.value) void nextTick(() => noteInput.value?.focus()) }
-const plugin = usePointPlugin(props.model, props.collector, props.resolved)
-function ready() { emit('ready', props.model) }
+const plugin = usePointPlugin(props.model, props.collector, props.resolved, true)
+const sourceChange = computed(() => plugin.inputState?.change)
+const changeHint = computed(() => {
+  if (!sourceChange.value?.toSignal) return t('collectorWaveEdit.leaveSignal')
+  return t(sourceChange.value.removeRules ? 'collectorWaveEdit.removeRules' : 'collectorWaveEdit.changeAccess')
+})
+const sourceBlocked = computed(() => !!(plugin.loading.value || plugin.awaitingForm?.value || plugin.metadataLoading.value || pluginError.value ||
+  plugin.error.value || plugin.inputState?.incomplete || sourceChange.value))
+function ready() {
+  if (!pluginError.value && !plugin.error.value) plugin.formReady?.()
+  emit('ready', props.model)
+}
 function onPluginError(cause: Error) { pluginError.value = cause.message; ready() }
 watch(plugin.error, error => { if (error) ready() })
 async function validateKey() {
@@ -229,20 +253,21 @@ watch(() => props.model, () => {
   pendingEdit = true
   saveEdit()
 }, { deep: true, flush: 'post' })
-watch([plugin.loading, plugin.metadataLoading, formulaPending], saveEdit, { flush: 'post' })
+watch([sourceBlocked, formulaPending], saveEdit, { flush: 'post' })
 function saveEdit() {
-  if (!pendingEdit || typing || plugin.loading.value || plugin.metadataLoading.value || formulaPending.value) return
+  if (!pendingEdit || typing || sourceBlocked.value || formulaPending.value) return
   pendingEdit = false
   if (props.dirty || props.saving) apply()
 }
 function apply() {
   if (!isNew.value && !auth.hasPermission('data-collect:update')) return
-  if (!form.value || !rules.value || rules.value.error || pluginError.value || plugin.error.value || plugin.loading.value) return
+  if (!form.value || !rules.value || rules.value.error || sourceBlocked.value) return
   const editor = form.value
   const processing = rules.value
   emit('apply', async () => {
     await processing.validate()
     await editor.validate()
+    if (sourceBlocked.value || rules.value !== processing) throw new Error(t('collectorWaveEdit.incomplete'))
   })
 }
 </script>

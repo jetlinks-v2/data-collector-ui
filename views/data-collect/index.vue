@@ -204,6 +204,7 @@
         :model="model"
         :collector="editorCollector"
         :resolved="selectedPoint"
+        :observation-paused="paused"
         :dirty="dirty"
         :saving="saving"
         :error="draftError"

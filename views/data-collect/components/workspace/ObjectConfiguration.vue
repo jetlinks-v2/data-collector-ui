@@ -54,7 +54,10 @@ const props = withDefaults(defineProps<{ kind: 'channel' | 'collector'; value?: 
 const emit = defineEmits<{ close: []; saved: [value: CollectorObject] }>()
 const form = ref<FormInstance>(), rules = ref<InstanceType<typeof ProcessingRules>>()
 const { model, capabilities, source, loading, saving, error, saveError, dirty, ready, loadPlugin, save, restore, formRevision, providerLabel, snapshot, pluginReady, prepared, connectionChanged } = useObjectConfiguration(props, value => emit('saved', value))
-const diagnosticsEnabled=computed({get:()=>model.managedConfiguration?.diagnosticsEnabled !== false,set:(value:boolean)=>{model.managedConfiguration ||= {};model.managedConfiguration.diagnosticsEnabled=value}})
+const diagnosticsEnabled = computed({
+  get: () => model.collectorManagedConfiguration?.diagnosticsEnabled !== false,
+  set: (value: boolean) => { (model.collectorManagedConfiguration ??= {}).diagnosticsEnabled = value }
+})
 const validate = async () => { if (!source.value || loading.value || error.value) throw new Error(error.value); await form.value?.validate(); await rules.value?.validate() }
 function onPluginError(cause: Error) { error.value = cause.message }
 defineExpose({ model, validate, dirty, saving, snapshot, prepared })

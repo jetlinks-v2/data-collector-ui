@@ -5,9 +5,12 @@ import { debounce, isEqual } from 'lodash-es'
 import { parseJsonWithPrecision } from '@jetlinks-web-core/utils/json'
 import { getPointDataType, queryPointAggregation, queryPointHistory } from '../../../api/data-collect/collector'
 import { loadWorkspacePoint } from '../../../api/data-collect/workspace'
-import { pointHistoryChart, pointHistoryKind, storedPointSamples } from '../../../utils/pointHistoryView'
+import { pointHistoryChart, pointHistoryGroups, pointHistoryKind, storedPointSamples } from '../../../utils/pointHistoryView'
 import type { PointHistorySample, StoredPointData } from '../../../types/pointHistory'
 import type { PointDataType, PointRow } from '../../../types/workspace'
+import { pointUnit } from '../../../utils/pointValueView'
+import { isSignalPoint } from '../../../utils/signalObservation'
+import { signalFeatureIds } from '../../../utils/signalFeatures'
 import { hasPointHistoryStorage } from '../../../utils/pointStorage'
 import type { useWorkspaceData } from './useWorkspaceData'
 import { POINT_HISTORY } from './context'
@@ -36,11 +39,36 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
     const live = data.points.value.find(row => row.id === target.value!.id)
     return { ...target.value, ...details.value, ...(live ? { latest: live.latest, runtime: live.runtime } : {}) }
   })
-  const dataType = computed(() => decodedType.value || point.value?.metadata?.dataType)
-  const stored = computed(() => details.value ? hasPointHistoryStorage(details.value) : undefined)
+  const signal = computed(() => isSignalPoint(point.value))
+  const dataType = computed<PointDataType | undefined>(() => point.value?.dataType || (signal.value ? { type: 'object' } : decodedType.value || point.value?.metadata?.dataType))
+  const groupIndex = ref(0)
+  const fieldGroups = computed(() => {
+    const groups = pointHistoryGroups(dataType.value, signal.value)
+    if (!signal.value) return groups
+    return groups.map(fields => fields.map(field => ({
+      ...field, name: signalFeatureIds.includes(field.id) ? t(`collectorWaveEdit.${field.id}`) : field.name || field.id,
+    })))
+  })
+  const groupOptions = computed(() => fieldGroups.value.map((fields, value) => {
+    const unit = pointUnit(fields[0].valueType.unit)
+    if (signal.value && !unit && fields.length > 1) {
+      return { value, label: `${fields[0].name || fields[0].id} +${fields.length - 1}` }
+    }
+    const names = fields.map(field => field.name || field.id).join(', ')
+    return { value, label: signal.value ? unit || names : [unit, names].filter(Boolean).join(' · ') }
+  }))
+  const stored = computed(() => details.value ? hasPointHistoryStorage(details.value, signal.value) : undefined)
   const buffer = computed(() => { data.historyRevision.value; return target.value ? data.historyCache.read(target.value.collectorId!, target.value.id) : undefined })
   const samples = computed(() => source.value === 'live' ? buffer.value?.samples || [] : rows.value)
   const kind = computed(() => pointHistoryKind(dataType.value, samples.value))
+  // 同一单位组内，趋势和明细共享选择。沿用结果定义顺序，不依赖单窗对象键序或勾选次序。
+  const signalFields = computed(() => signal.value && kind.value === 'object-number' ? fieldGroups.value[groupIndex.value] || [] : [])
+  const selections = ref<Record<number, string[]>>({})
+  const selectedFields = computed({
+    get: () => selections.value[groupIndex.value] || signalFields.value.slice(0, 2).map(field => field.id),
+    set: (ids: string[]) => { if (ids.length) selections.value[groupIndex.value] = ids },
+  })
+  const signalColumns = computed(() => signalFields.value.filter(field => selectedFields.value.includes(field.id)))
   const effectiveAggregation = computed(() => kind.value === 'number' ? aggregation.value : 'raw')
   const isArray = computed(() => kind.value.startsWith('array-'))
   const maxIndex = computed(() => Math.max(0, ...samples.value.map(sample => Array.isArray(sample.value) ? sample.value.length - 1 : 0)))
@@ -48,11 +76,14 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   const hasMore = computed(() => source.value === 'stored' && effectiveAggregation.value === 'raw' && !ended.value && rows.value.length < total.value)
   const chartLimited = computed(() => effectiveAggregation.value === 'raw' && samples.value.length >= chartLimit && (hasMore.value || samples.value.length > chartLimit))
   const chartSamples = computed(() => samples.value.slice(-chartLimit))
-  const chart = computed(() => pointHistoryChart(chartSamples.value, dataType.value, indices.value, t('collectorWorkspace.noData')))
-  // 倒序查询达到上限后，先展示已加载的时间段，滑块仍保留整个查询范围。
+  const chart = computed(() => pointHistoryChart(chartSamples.value, dataType.value, indices.value, t('collectorWorkspace.noData'), {
+    group: groupIndex.value, signal: signal.value, signalColumns: signalColumns.value,
+  }))
+  // 悬浮只请求一页，未加载的时段不当作信号空档。展开后的滑块仍保留整个查询范围。
+  const partialPreview = computed(() => preview.value && signal.value && hasMore.value)
   const chartWindow = computed(() => {
     if (selectedRange.value) return selectedRange.value
-    if (!chartLimited.value) return extent.value
+    if (!chartLimited.value && !partialPreview.value) return extent.value
     const start = chartSamples.value[0].timestamp
     const end = chartSamples.value[chartSamples.value.length - 1].timestamp
     return start < end ? [start, end] : extent.value
@@ -83,12 +114,22 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
       feature: { dataZoom: { yAxisIndex: 'none', title: { zoom: t('collectorHistory.selectRange'), back: t('collectorHistory.resetRange') } } },
     },
   }))
-  const chartOption = shallowRef(chartConfiguration.value), chartData = computed(() => ({ ...chart.value.data, xAxis: { id: 'time', min: source.value === 'stored' ? extent.value?.[0] : undefined, max: source.value === 'stored' ? extent.value?.[1] : undefined } }))
+  const chartOption = shallowRef(chartConfiguration.value)
+  const chartData = computed(() => {
+    const axis = partialPreview.value ? chartWindow.value : source.value === 'stored' ? extent.value : undefined
+    return { ...chart.value.data, xAxis: { id: 'time', min: axis?.[0], max: axis?.[1] } }
+  })
   watch(chartConfiguration, value => { if (!isEqual(chartOption.value, value)) chartOption.value = value })
   const tableRows = computed(() => samples.value.slice().reverse().map((row, index) => ({ ...row, rowIndex: index + 2 })))
   const chartActive = computed(() => open.value && !preview.value && view.value === 'chart' && kind.value !== 'table' && source.value === 'stored')
   const recording = computed(() => open.value && !data.historyPaused.value && !data.paused.value && !data.valueError.value)
-  const summary = computed(() => [point.value?.pointKey || point.value?.id, dataType.value?.type || dataType.value?.id, dataType.value?.unit || point.value?.unit].filter(Boolean).join(' · '))
+  const summary = computed(() => {
+    // 信号点的目录单位描述输入。结果可能包含无量纲字段，标题只取唯一输出组的单位。
+    const unit = signal.value
+      ? fieldGroups.value.length === 1 ? pointUnit(fieldGroups.value[0][0].valueType.unit) : undefined
+      : pointUnit(dataType.value?.unit) || (groupOptions.value.length > 1 ? undefined : point.value?.unit)
+    return [point.value?.pointKey || point.value?.id, dataType.value?.type || dataType.value?.id, unit].filter(Boolean).join(' · ')
+  })
   const sourceOptions = computed(() => [{ value: 'live', label: t('collectorHistory.live') }, { value: 'stored', label: t('collectorHistory.stored') }])
   const periodOptions = computed(() => ['1m','5m','15m','1h','24h','custom'].map(value => ({ value, label: t(`collectorHistory.period.${value}`) })))
   const aggregateOptions = computed(() => ['raw','avg','min','max'].map(value => ({ value, label: t(`collectorHistory.aggregate.${value}`) })))
@@ -106,7 +147,7 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
     if (asPreview && open.value && !preview.value) return
     if (trigger) returnFocus = trigger
     remember(); cancel(); target.value = { ...value, collectorId }; details.value = undefined; decodedType.value = undefined
-    preview.value = asPreview
+    preview.value = asPreview; groupIndex.value = 0; selections.value = {}
     rows.value = []; total.value = 0; error.value = ''; detailsError.value = ''; nextPage = 0; indexInput.value = 0; extent.value = selectedRange.value = undefined; expandedId.value = undefined
     const saved = preferences.get(key())
     source.value = saved?.source || 'live'; view.value = saved?.view || 'chart'; period.value = saved?.period || (asPreview ? '15m' : '1h'); range.value = saved?.range
@@ -114,6 +155,11 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
     open.value = true; detailsLoading.value = true; data.historyPointId.value = value.id
     const request = new AbortController(), current = revision; detailRequest = request
     try {
+      if (data.selectedPointId.value === value.id && (data.selectedLoading.value || data.selectedError.value)) {
+        await data.loadPointDetails()
+        if (current !== revision || request.signal.aborted) return
+        if (data.selectedPointId.value === value.id && data.selectedError.value) throw new Error(data.selectedError.value)
+      }
       const existing = data.selectedPoint.value
       if (existing?.id === value.id) details.value = existing
       else {
@@ -122,7 +168,7 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
         if (!response.success || !response.result?.[0]) throw new Error(t('collectorWorkspace.loadFailed'))
         details.value = response.result[0]
       }
-      if (details.value.managedConfiguration?.codec) {
+      if (!details.value.dataType && !signal.value && details.value.managedConfiguration?.codec) {
         const response = await getPointDataType(details.value.managedConfiguration.codec, request.signal)
         if (current !== revision || request.signal.aborted) return
         if (!response.success) throw new Error(t('collectorWorkspace.loadFailed'))
@@ -217,7 +263,7 @@ export function usePointHistory(data: ReturnType<typeof useWorkspaceData>, editP
   watch(data.historyPointId, id => { if (!id && open.value) close() })
   onDeactivated(() => { pendingSettings = undefined; close(); preferences.clear() })
   onBeforeUnmount(() => { cancel(); data.historyPointId.value = ''; preferences.clear() })
-  const state = { open, preview, point, summary, stored, source, sourceOptions, view, period, periodOptions, range, aggregation, effectiveAggregation, aggregateOptions, interval, intervalOptions, detailsLoading, detailsError, loading, loadingMore, error, samples, tableRows, total, hasMore, loadMore, chartLimit, chartLimited, selectedRange, resetZoom, chartEvents, expandedId, kind, isArray, indices, indexInput, maxIndex, canAddIndex, addIndex, removeIndex, chartOption, chartData, buffer, recording, paused: data.historyPaused, streamError: data.valueError, pagePaused: data.paused, show, close, hidePreview, expand, configure, afterOpenChange, refresh, formatTime: (value: number) => dayjs(value).format('YYYY-MM-DD HH:mm:ss.SSS'), formatClock: (value: number) => dayjs(value).format('HH:mm:ss.SSS'), formatDate: (value: number) => dayjs(value).format('YYYY-MM-DD') }
+  const state = { open, preview, point, dataType, summary, stored, source, sourceOptions, view, period, periodOptions, range, aggregation, effectiveAggregation, aggregateOptions, interval, intervalOptions, detailsLoading, detailsError, loading, loadingMore, error, samples, tableRows, total, hasMore, loadMore, chartLimit, chartLimited, selectedRange, resetZoom, chartEvents, expandedId, kind, signal, groupIndex, groupOptions, signalFields, selectedFields, signalColumns, isArray, indices, indexInput, maxIndex, canAddIndex, addIndex, removeIndex, chartOption, chartData, buffer, recording, paused: data.historyPaused, streamError: data.valueError, pagePaused: data.paused, show, close, hidePreview, expand, configure, afterOpenChange, refresh, formatTime: (value: number) => dayjs(value).format('YYYY-MM-DD HH:mm:ss.SSS'), formatClock: (value: number) => dayjs(value).format('HH:mm:ss.SSS'), formatDate: (value: number) => dayjs(value).format('YYYY-MM-DD') }
   provide(POINT_HISTORY, state)
   return state
 }

@@ -8,6 +8,8 @@ import { monitoredObjects } from '../../../utils/runtimeMonitoring'
 import { applyObservedValues, observedPoints } from '../../../utils/workspaceObservation'
 import { usePointTrial } from './usePointTrial'
 import { createPointHistoryCache } from '../../../utils/pointHistoryCache'
+import { isSignalPoint, pointObservationMetrics } from '../../../utils/signalObservation'
+import { newerPointSample, compareOwnerEpoch } from '../../../utils/pointValue'
 import { runtimeFilter, runtimeSort, workspaceSearch, workspaceOrder, workspaceStateCounts, workspaceRuntimeIndex, type WorkspaceRuntimeIndex, type WorkspaceSort } from '../../../utils/workspaceList'
 import type { CollectorObject, CollectorObservation, CollectorWorkspaceQuery, PointRow, ProviderDescriptor, RecordingSnapshot, WorkspaceRecordingTarget } from '../../../types/workspace'
 
@@ -142,27 +144,42 @@ export function useWorkspaceData() {
   }
   let previousObservation:CollectorObservation|undefined
   let visibleIds:string[] = []
-  let firstRange = true, pointOwnerId: string | undefined, configurationRequest:AbortController|undefined
+  let firstRange = true, pointOwnerId: string | undefined
+  let configurationRequest: { id: string; controller: AbortController; done: Promise<void> } | undefined
   function cancelPointDetails() {
-    configurationRequest?.abort();configurationRequest=undefined
+    configurationRequest?.controller.abort();configurationRequest=undefined
     pointDetails.value=undefined;selectedLoading.value=false;selectedError.value=''
   }
-  async function loadPointDetails() {
+  function loadPointDetails(refresh = false) {
     const id=selectedPointId.value,current=pointOwner(id)
-    if (pointDetails.value?.id === id) return
-    cancelPointDetails()
+    if (!refresh && configurationRequest && configurationRequest.id === id) return configurationRequest.done
+    if (!refresh && pointDetails.value?.id === id && !selectedError.value) return
+    if (refresh) configurationRequest?.controller.abort()
+    else cancelPointDetails()
     if(!id || !current || id.startsWith('_new:'))return
-    const request=new AbortController()
-    configurationRequest=request;selectedLoading.value=true
+    const controller = new AbortController()
+    selectedLoading.value=true;selectedError.value=''
+    const done = fetchPointDetails(current.id, id, controller)
+    configurationRequest = { id, controller, done }
+    return done
+  }
+  async function fetchPointDetails(collectorId: string, id: string, request: AbortController) {
     try {
-      const response=await loadWorkspacePoint(current.id,id,request.signal)
-      if(request.signal.aborted || pointOwner(id)?.id !== current.id || selectedPointId.value !== id)return
+      const response=await loadWorkspacePoint(collectorId,id,request.signal)
+      if(request.signal.aborted || pointOwner(id)?.id !== collectorId || selectedPointId.value !== id)return
       if(!response.success || !response.result?.[0])throw new Error(t('collectorWorkspace.loadFailed'))
-      pointDetails.value=response.result[0]
+      const detail = response.result[0]
+      const row = pointsById.value.get(id)
+      const needsSignal = row && !isSignalPoint(row) && isSignalPoint(detail)
+      pointDetails.value=detail
+      if (needsSignal) {
+        row.inputType = 'signal'
+        subscribe()
+      }
     } catch(cause) {
-      if(!request.signal.aborted && pointOwner(id)?.id === current.id)selectedError.value=describe(cause)
+      if(!request.signal.aborted && pointOwner(id)?.id === collectorId)selectedError.value=describe(cause)
     } finally {
-      if(configurationRequest === request){configurationRequest=undefined;selectedLoading.value=false}
+      if(configurationRequest?.controller === request){configurationRequest=undefined;selectedLoading.value=false}
     }
   }
   function describe(cause: unknown) {
@@ -203,13 +220,18 @@ export function useWorkspaceData() {
       if(!value)continue
       const sample = 'lastData' in value ? value.lastData : value
       const id = value.pointId || sample?.pointId || value.id
+      if (!sample || !retained.has(id)) continue
+      const runtime = pointsById.value.get(id)?.runtime
+      const currentEpoch = runtime?.execution?.ownerEpoch
+      if (sample.ownerEpoch != null && compareOwnerEpoch(sample.ownerEpoch, currentEpoch) < 0) continue
       const historyOwner = id === historyPointId.value && pointOwner(id)
-      if (sample && historyOwner) {
-        const runtime = pointsById.value.get(id)?.runtime
-        historyCache.append({ collectorId: historyOwner.id, pointId: id, data: sample, origin: `${runtime?.serverId || ''}/${runtime?.metrics?.instanceId || ''}` })
+      if (historyOwner) {
+        const instance = runtime?.metrics?.observations?.signal?.instanceId || runtime?.metrics?.instanceId
+        historyCache.append({ collectorId: historyOwner.id, pointId: id, data: sample,
+          origin: `${sample.serverId || runtime?.serverId || ''}/${sample.ownerEpoch ?? currentEpoch ?? ''}/${instance || ''}` })
       }
       // 同一刷新窗口也按采集时间保留最新值，避免晚到的旧样本覆盖待显示的新值。
-      if(sample && retained.has(id) && Number(sample.timestamp || 0) >= Number(pending.get(id)?.timestamp || 0))pending.set(id,{...sample,pointId:id})
+      if(newerPointSample(sample,pending.get(id)))pending.set(id,{...sample,pointId:id})
     }
     flush()
   }
@@ -312,7 +334,7 @@ export function useWorkspaceData() {
       const pointIds = group.map(row => row.id)
       const query: CollectorWorkspaceQuery = { monitoring: [], observation: {
         id: owner, pointIds, interval: 2000,
-        pointMetrics: null, metrics: [], channelMetrics: [],
+        pointMetrics: pointObservationMetrics(group.find(row => row.id === selectedPointId.value)), metrics: [], channelMetrics: [],
         includeData: true, includeRawData: true, includeObjects: false,
       }}
       // 每个采集器独立保留上一帧，速率和断线状态只作用于该组。
@@ -484,18 +506,32 @@ export function useWorkspaceData() {
   async function applyPoint(oldId: string, value: PointRow, sourceChanged = false) {
     if(value.collectorId !== pointOwner(oldId)?.id)return
     const previous=pointsById.value.get(oldId)
+    const resetSignal = sourceChanged && (isSignalPoint(previous) || !!value.managedConfiguration?.signal?.outputs?.length)
     const saved={...previous,...value,latest:previous?.latest,runtime:previous?.runtime,monitoring:previous?.monitoring}
+    if (resetSignal) {
+      stopDetail()
+      historyCache.invalidate(value.collectorId!, oldId)
+      historyRevision.value = historyCache.revision
+      if (historyPointId.value === oldId) historyPointId.value = ''
+      previousObservation = undefined
+      Object.assign(saved, { latest: undefined, runtime: undefined, monitoring: undefined,
+        unit: undefined, dataType: undefined, metadata: undefined, inputType: undefined })
+    }
     if(selectedPointId.value === oldId) {
       const details=pointDetails.value
       cancelPointDetails()
       pointDetails.value={...details,...saved}
       selectedPointId.value=value.id
     }
-    const {configuration,managedConfiguration,metadata,...summary}=saved
+    const {configuration,managedConfiguration,metadata,dataType,...summary}=saved
     points.value=points.value.map(point=>point.id === oldId ? shallowReactive(summary) as PointRow : point)
     unsavedPoints.value=unsavedPoints.value.filter(point=>point.id !== oldId)
     visibleIds=visibleIds.map(id=>id === oldId ? value.id : id)
     setOrder(pointOrder,pointOrder.value.map(id=>id === oldId ? value.id : id))
+    // 新建提交体没有转换后的输出定义。目录刷新和立即打开的历史共用这次详情查询。
+    if (oldId.startsWith('_new:') && selectedPointId.value === value.id && value.managedConfiguration?.signal?.outputs?.length) {
+      return loadPointDetails(true)
+    }
     if (!sourceChanged) return
     // 地址由协议插件解析。修改数据源后只取当前点位的目录信息，保留可视点位的观测订阅。
     const revision = pointGeneration
@@ -509,9 +545,16 @@ export function useWorkspaceData() {
       const updated = response.result?.find(item => item.id === value.id)
       if (!response.success || !updated) throw new Error(t('collectorWorkspace.loadFailed'))
       row.address = updated.address
+      row.inputType = updated.inputType
+      row.unit = updated.unit
       if (!orderHeld.value) applyPointOrder()
     } catch (cause) {
       if (revision === pointGeneration) error.value = describe(cause)
+    } finally {
+      if (resetSignal && revision === pointGeneration) {
+        subscribe()
+        if (selectedPointId.value === value.id) await loadPointDetails(true)
+      }
     }
   }
   function addPointDraft(point: PointRow) {
