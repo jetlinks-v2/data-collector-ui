@@ -3,9 +3,18 @@
     <div v-if="!embedded" class="cw-between"><strong>{{ $t('collectorWorkspace.diagnostics') }}</strong><button class="cw-icon-button" :aria-label="$t('collectorWorkspace.close')" @click="$emit('close')"><AIcon type="CloseOutlined" /></button></div>
     <a-spin :spinning="state.loading">
       <a-alert v-if="state.error" type="warning" :message="/^(network error|failed to fetch|load failed)$/i.test(state.error) ? $t('collectorWorkspace.streamDisconnected') : state.error" show-icon />
+      <template v-if="context && !embedded">
+        <div class="cw-runtime-meta">
+          <span>{{ context.status.configuration }}</span>
+          <WorkspaceStatus v-if="context.status.runtime !== 'disabled'" :object="context.object" :runtime-state="context.status.runtime" />
+          <time v-if="context.timestamp">{{ time(context.timestamp) }}</time>
+        </div>
+        <p v-if="context.status.hint" class="cw-monitoring-empty">{{ context.status.hint }}</p>
+        <p v-if="state.snapshot" class="cw-muted">{{ $t('collectorObjectState.nodeReport') }} · {{ state.snapshot.serverId }} · {{ [state.snapshot.execution?.role, state.snapshot.state, state.snapshot.runtimeState].map(value => value || '—').join(' / ') }}</p>
+      </template>
       <p v-if="state.snapshot && !state.snapshot.available" class="cw-muted">{{ $t('collectorWorkspace.unavailable') }}</p>
       <template v-else-if="state.snapshot && !embedded">
-        <div class="cw-runtime-meta"><WorkspaceStatus :object="runtimeObject" /><small>{{ state.snapshot.serverId }}</small></div>
+        <div v-if="!context" class="cw-runtime-meta"><WorkspaceStatus :object="runtimeObject" /><small>{{ state.snapshot.serverId }}</small></div>
         <div v-if="metrics.length" class="cw-diagnostic-metrics"><div v-for="metric in metrics.slice(0,6)" :key="metric.id" :title="metric.description"><span><AIcon :type="metric.icon" />{{ metric.name || metric.id }}</span><strong>{{ metric.text }}</strong></div></div>
         <a-collapse v-if="metrics.length > 6" ghost><a-collapse-panel key="metrics" :header="$t('collectorWorkspace.moreMetrics')"><div class="cw-diagnostic-metrics"><div v-for="metric in metrics.slice(6)" :key="metric.id" :title="metric.description"><span>{{ metric.name || metric.id }}</span><strong>{{ metric.text }}</strong></div></div></a-collapse-panel></a-collapse>
         <div v-if="failure" class="cw-failure-summary">
@@ -49,8 +58,8 @@ import dayjs from 'dayjs'
 import WorkspaceStatus from './WorkspaceStatus.vue'
 import { actionTone, formatMetricQuantity, runtimeMetricRows, recordingChoices, runtimeFailureReason } from '../../../../utils/runtimePresentation'
 import { recordingTimeline, timelineNumber } from '../../../../utils/recordingTimeline'
-import type { MetricDefinition, RecordedAction, RecordingSnapshot, RuntimeSnapshot } from '../../../../types/workspace'
-const props = defineProps<{ state: { loading: boolean; error: string; snapshot?: RuntimeSnapshot; definitions: MetricDefinition[]; recording?: RecordingSnapshot }; embedded?: boolean }>()
+import type { CollectorObject, MetricDefinition, RecordedAction, RecordingSnapshot, RuntimeSnapshot } from '../../../../types/workspace'
+const props = defineProps<{ context?: { object: CollectorObject; status: { configuration: string; runtime: string; hint: string }; timestamp?: number }; state: { loading: boolean; error: string; snapshot?: RuntimeSnapshot; definitions: MetricDefinition[]; recording?: RecordingSnapshot }; embedded?: boolean }>()
 defineEmits<{ close: [] }>()
 const { t, te } = useI18n()
 const failureReason = (value?: string) => runtimeFailureReason(value, t, te)
@@ -60,6 +69,13 @@ const runtimeObject = computed(() => ({id:props.state.snapshot?.id || '',name:''
 const failure = computed(() => props.state.snapshot?.currentFailure || props.state.snapshot?.lastFailure)
 const translated = (group: string, value: string) => te(`collectorRuntime.${group}.${value}`) ? t(`collectorRuntime.${group}.${value}`) : reason(value)
 const actionIcons = { ok: 'CheckCircleOutlined', warn: 'ClockCircleOutlined', bad: 'CloseCircleOutlined', gray: 'MinusCircleOutlined' }
+const cleaningReasons: Record<string, string> = {
+  rangeFixed: 'pointProcessing.rangeFixedReason',
+  rangePrevious: 'pointProcessing.rangePreviousReason',
+  rangeNoPrevious: 'pointProcessing.rangeNoPreviousReason',
+  rangeExpired: 'pointProcessing.rangeExpiredReason',
+  rangeInvalid: 'pointProcessing.rangeInvalidReason',
+}
 const time = (value: number) => dayjs(value).format('HH:mm:ss')
 const recordingView = ref<'latest'|'failed'>()
 const choices = computed(() => recordingChoices(props.state.recording?.executions || []))
@@ -80,7 +96,11 @@ function timingHint(row: ReturnType<typeof recordingTimeline>['rows'][number]) {
 watch(()=>props.state.recording?.sessionId,()=>{recordingView.value=undefined})
 function actionSummary(action: RecordedAction) {
   const data = action.attributes || {}, parts: string[] = []
-  if (data.decision) parts.push(translated('decisions', String(data.decision)))
+  const cleaningReason = action.action === 'outlier' && typeof data.reason === 'string'
+    && Object.hasOwn(cleaningReasons, data.reason)
+    ? t(cleaningReasons[data.reason]) : undefined
+  if (cleaningReason) parts.push(cleaningReason)
+  else if (data.decision) parts.push(translated('decisions', String(data.decision)))
   if (data.input != null && data.output != null) parts.push(`${data.input} → ${data.output}`)
   else if (data.output != null) parts.push(`→ ${data.output}`)
   if (data.code != null && Number(data.code) !== 0) parts.push(`0x${(Number(data.code) >>> 0).toString(16).toUpperCase()}`)

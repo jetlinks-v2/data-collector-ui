@@ -5,7 +5,7 @@ import type { CollectorObject, PointCapabilities } from '../../../types/workspac
 import { getPointDataType } from '../../../api/data-collect/collector'
 import { useProcessingFormula } from './useProcessingFormula'
 import { currentValue, expression } from '../../../utils/processingExpression'
-import { pointCleaning, pointMappings, validPointCleaning, validPointMapping } from '../../../utils/pointProcessing'
+import { invalidPointCleaningField, pointCleaning, pointMappings, validPointCleaning, validPointMapping } from '../../../utils/pointProcessing'
 import { processingDraft } from '../../../utils/processingDraft'
 import { pointStorageFeatures as storageFeatures } from '../../../utils/pointStorage'
 import { createAlarmConfiguration, useProcessingAlarm } from './useProcessingAlarm'
@@ -32,17 +32,26 @@ export function useProcessingRules(
   const { t } = useI18n()
   const managed = computed(() => getModel().managedConfiguration || {})
   const decodedType = ref<string>()
+  const codecTypeLoading = ref(false)
   let typeRevision = 0
-  watch(() => managed.value.codec, async codec => {
+  let typeRequest: Promise<void> | undefined
+  watch(() => managed.value.codec, codec => {
     const revision = ++typeRevision
     decodedType.value = undefined
-    if (!codec) return
+    codecTypeLoading.value = !!codec
+    typeRequest = codec ? loadDecodedType(codec, revision) : undefined
+  }, { immediate:true, flush:'sync' })
+  onScopeDispose(() => { ++typeRevision })
+
+  async function loadDecodedType(codec: string, revision: number) {
     try {
       const response = await getPointDataType(codec)
       if (revision === typeRevision && response.success) decodedType.value = response.result?.dataType?.id || response.result?.dataType?.type
     } catch { /* 未知类型保留已有配置，不按解码器名字猜测能力。 */ }
-  }, { immediate:true })
-  onScopeDispose(() => { ++typeRevision })
+    finally {
+      if (revision === typeRevision) codecTypeLoading.value = false
+    }
+  }
   const numeric = computed(() => {
     const type = managed.value.codec ? decodedType.value : getCapabilities().dataType?.id || getCapabilities().dataType?.type
     return !type || ['number','byte','short','int','long','float','double','decimal'].includes(type)
@@ -276,7 +285,18 @@ export function useProcessingRules(
   const errors = computed<Partial<Record<ProcessingRuleKey,string>>>(() => {
     const result: Partial<Record<ProcessingRuleKey,string>> = {}, { outlier, converter, deadband, handler } = managed.value
     if (outlier?.enabled && outlier.provider === 'point-cleaning' && !validPointCleaning(outlier.configuration, numeric.value)) {
-      result.outlier = t('collectorSignal.invalid')
+      const invalidField = invalidPointCleaningField(outlier.configuration, numeric.value)
+      result.outlier = invalidField === 'min'
+        ? t('pointProcessing.invalidMin')
+        : invalidField === 'max'
+        ? t('pointProcessing.invalidMax')
+        : invalidField === 'range'
+        ? t('pointProcessing.invalidRange')
+        : invalidField === 'value'
+        ? t('pointProcessing.invalidReplacementValue')
+        : invalidField === 'maxAgeMillis'
+        ? t('pointProcessing.invalidMaxAge')
+        : t('collectorSignal.invalid')
     }
     if (converter?.enabled && converter.provider === 'point-mapping') {
       if (writable.value) result.converter = t('pointProcessing.readOnly')
@@ -329,6 +349,17 @@ export function useProcessingRules(
       (writable.value && writeFormula.editing.value)
     return Object.values(errors.value)[0] || (editing ? t('collectorProcessing.finishFormula') : '')
   })
-  return { managed, rules, groups, visibleGroups, enabled, add, remove, numeric, inputType, signalAlgorithm, signalOptions, pushMode, pushModes, storageValues, storageOptions, cleaningAction, cleaningOptions, conversionModes, conversion, simpleConversion, changeConversionMode, formulas, writeFormula,writable,alarm, errors, error,
-    validate:async () => { if (error.value) throw new Error(error.value) } }
+  function prepareValidation() {
+    const revision = typeRevision
+    const request = typeRequest
+    const isCurrent = () => revision === typeRevision
+    async function validate() {
+      await request
+      if (!isCurrent()) throw new Error(t('collectorPointDraft.unsaved'))
+      if (error.value) throw new Error(error.value)
+    }
+    return { validate, isCurrent }
+  }
+  const validate = () => prepareValidation().validate()
+  return { managed, rules, groups, visibleGroups, enabled, add, remove, numeric, inputType, signalAlgorithm, signalOptions, pushMode, pushModes, storageValues, storageOptions, cleaningAction, cleaningOptions, conversionModes, conversion, simpleConversion, changeConversionMode, formulas, writeFormula,writable,alarm, errors, error, codecTypeLoading, validate, prepareValidation }
 }

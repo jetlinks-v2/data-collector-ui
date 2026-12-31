@@ -37,6 +37,12 @@
   .cw-object-collapse>.anticon { font-size:14px; }
   .cw-object-collapse>.anticon+span { margin-inline-start:0; }
   .cw-object-edit-heading .cw-object-title { flex:0 1 var(--cw-object-name-width,auto); width:var(--cw-object-name-width,auto); }
+  &.cw-object-editor-channel .cw-object-edit-heading .cw-object-title { flex:1 1 auto; width:auto; }
+  @container (max-width:450px) {
+    .cw-object-edit-heading .cw-object-identity { flex-wrap:wrap; }
+    .cw-object-edit-heading .cw-object-title { flex:1 1 calc(100% - 40px); width:auto; }
+    .cw-object-edit-heading .cw-object-collapse { margin-left:auto; }
+  }
   .cw-object-edit-summary { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; min-height:22px; padding-left:32px; color:var(--cw-sub); }
   .cw-object-edit-summary>small { font-size:11px; }
   .cw-object-edit-summary>.cw-runtime-indicators { margin-left:auto; }

@@ -1,33 +1,33 @@
 <template>
   <section class="point-overview">
-    <a-spin :spinning="loading">
+    <a-spin :spinning="loading || (loadingMore && !points.length)">
       <section class="summary">
         <article class="surface total">
           <div class="metric">
             <span>{{ t('collectorGatewayWorkbench.totalPointsLabel') }}</span>
-            <strong>{{ points.length }}</strong>
+            <strong>{{ total ?? '—' }}</strong>
           </div>
-          <div class="counts">
-            <div><span><i class="dot" />{{ t('collectorGatewayWorkbench.normalPoints') }}</span><b>{{ healthyCount }}</b></div>
-            <a-button type="text" :disabled="!issues.length" @click="openPoints('attention')">
-              <span><i class="dot" :class="{ stale: issues.length }" />{{ t('collectorGatewayWorkbench.attentionPoints') }}</span>
-              <b>{{ issues.length }}</b>
+          <div class="counts" :title="t('collectorGatewayWorkbench.attentionHint')">
+            <div><span><i class="dot" />{{ t('collectorGatewayWorkbench.normalPoints') }}</span><b>{{ total != null && attentionCount != null ? total - attentionCount : '—' }}</b></div>
+            <a-button type="text" @click="openPoints('attention')">
+              <span><i class="dot" :class="{ stale: attentionCount }" />{{ t('collectorList.needsAttention') }}</span>
+              <b>{{ attentionCount ?? '—' }}</b>
             </a-button>
           </div>
         </article>
-        <article class="surface concurrency">
+        <article class="surface concurrency" data-metric="collection-concurrency">
           <div class="metric">
             <span>
               {{ t('collectorGatewayWorkbench.collectorRate') }}
-              <a-tooltip :title="t('collectorGatewayWorkbench.runningHint')"><InfoCircleOutlined /></a-tooltip>
+              <a-tooltip :title="t('collectorGatewayWorkbench.concurrencyHint')"><InfoCircleOutlined /></a-tooltip>
             </span>
-            <strong>{{ runningHistory.at(-1) ?? '—' }}<small>{{ t('collectorGatewayWorkbench.taskUnit') }}</small></strong>
+            <strong>{{ formatConcurrency(concurrencyHistory.at(-1)) }}</strong>
           </div>
-          <div class="bars" :aria-label="t('collectorGatewayWorkbench.runningHint')" role="img">
-            <i v-for="(value, index) in runningHistory" :key="index" :style="{
-              gridColumn: 13 - runningHistory.length + index,
+          <div class="bars" :aria-label="t('collectorGatewayWorkbench.concurrencyHint')" role="img">
+            <i v-for="(value, index) in concurrencyHistory" :key="index" :style="{
+              gridColumn: 13 - concurrencyHistory.length + index,
               height: value == null ? '0' : Math.max(5, value / peak * 100) + '%',
-            }" :title="String(value ?? '—')" />
+            }" :title="formatConcurrency(value)" />
           </div>
         </article>
         <article class="surface rates">
@@ -38,10 +38,9 @@
         </article>
       </section>
 
-      <div ref="grid" class="dashboard" :class="{ 'side-by-side': sideBySide }"
-        :style="{ '--card-height': cardHeight + 'px', '--columns': columns, '--rows': rows, '--issue-width': issueWidth + 'px' }">
+      <div class="dashboard" :class="{ 'with-issues': issues.length }">
         <section class="live">
-          <div ref="toolbar" class="section-head">
+          <div class="section-head">
             <h3>{{ t('collectorGatewayWorkbench.realtimePoints') }}</h3>
             <a-segmented v-model:value="scope" :options="scopeOptions" />
             <ConditionFilter v-model="searchTerms" class="point-search" :fields="searchFields"
@@ -50,60 +49,68 @@
               {{ t('collectorGatewayWorkbench.allPointList') }}<RightOutlined />
             </a-button>
           </div>
-          <div class="point-grid">
-            <article v-for="point in pagedPoints" :key="point.id" class="surface point-card"
-              :class="{ stale: needsAttention(point) }" @click="openPoint(point)">
-              <div class="card-title">
-                <a-button type="text" class="point-link" :title="point.name">
-                  {{ point.name }}
-                </a-button>
-                <a-button type="text" size="small" class="favorite" :class="{ saved: favorites.has(point.id) }"
-                  :aria-pressed="favorites.has(point.id)"
-                  :aria-label="t(favorites.has(point.id) ? 'collectorGatewayWorkbench.unfavorite' : 'collectorGatewayWorkbench.favorite') + ' ' + point.name"
-                  @click.stop="$emit('toggle-favorite', point.id)">
-                  <StarFilled v-if="favorites.has(point.id)" /><StarOutlined v-else />
-                </a-button>
-              </div>
-              <div class="owner">
-                <span v-if="needsAttention(point)" class="warning">{{ issueLabel(point) }}</span>
-                <span class="ellipsis" :title="owner(point)">{{ owner(point) }}</span>
-              </div>
-              <div class="sample">
-                <PointValueDisplay :point="point" :unit="point.unit" empty-text="—" preview-bytes="inline" />
-              </div>
-              <div class="meta">
-                <i class="dot" :class="{ pending: !point.runtime, stale: needsAttention(point) }" />
-                <time :title="sampleTime(point, true)">{{ sampleTime(point) }}</time>
-                <span>{{ period(point) }}</span>
-              </div>
-              <PointIo :point="point" :parent-enabled="parentEnabled(point)"
-                :writing="pendingWrite === point.id" :trial="pointTrial.singles.get(point.id)?.state.value"
-                @stop="pointTrial.singles.get(point.id)?.stop()"
-                @read="$emit('read', point)" @write="$emit('write', point)" @history="$emit('history', point)" />
-            </article>
-            <a-empty v-if="!loading && !pagedPoints.length" class="empty-points" :description="t('collectorGatewayWorkbench.emptyPoint')" />
+          <div ref="pointArea" class="point-area" :style="{ '--columns': columns }">
+            <VirtualScroll v-if="pointRows.length" ref="pointScroll" class="point-scroll"
+              :data="pointRows" :item-height="rowHeight"
+              @range-change="updateRange" @scroll.passive="onScroll">
+              <template #renderItem="{ points: row }">
+                <div class="point-grid">
+                  <article v-for="point in row" :key="point.id" class="surface point-card"
+                    :class="{ stale: !!issueLabel(point) }" @click="openPoint(point)">
+                    <div class="card-title">
+                      <a-button type="text" class="point-link" :title="point.name">
+                        {{ point.name }}
+                      </a-button>
+                      <a-button type="text" size="small" class="favorite" :class="{ saved: favorites.has(point.id) }"
+                        :aria-pressed="favorites.has(point.id)"
+                        :aria-label="t(favorites.has(point.id) ? 'collectorGatewayWorkbench.unfavorite' : 'collectorGatewayWorkbench.favorite') + ' ' + point.name"
+                        @click.stop="$emit('toggle-favorite', point.id)">
+                        <StarFilled v-if="favorites.has(point.id)" /><StarOutlined v-else />
+                      </a-button>
+                    </div>
+                    <div class="owner">
+                      <span v-if="!!issueLabel(point)" class="warning">{{ issueLabel(point) }}</span>
+                      <span class="ellipsis" :title="owner(point)">{{ owner(point) }}</span>
+                    </div>
+                    <div class="sample">
+                      <PointValueDisplay :point="point" :unit="point.unit || point.metadata?.dataType?.unit" empty-text="—" preview-bytes="inline" />
+                    </div>
+                    <div class="meta">
+                      <i class="dot" :class="{ pending: !point.runtime, stale: !!issueLabel(point) }" />
+                      <time :title="sampleTime(point, true)">{{ sampleTime(point) }}</time>
+                      <span>{{ period(point) }}</span>
+                    </div>
+                    <PointIo :point="point" :parent-enabled="parentEnabled(point)"
+                      :writing="pendingWrite === point.id" :trial="pointTrial.singles.get(point.id)?.state.value"
+                      @stop="pointTrial.singles.get(point.id)?.stop()"
+                      @read="$emit('read', point)" @write="$emit('write', point)" @history="$emit('history', point)" />
+                  </article>
+                </div>
+              </template>
+            </VirtualScroll>
+            <a-button v-if="pageError" class="page-retry" @click="emit('more')">{{ t('PointTable.scroll.retry') }}</a-button>
+            <a-spin v-else-if="loadingMore && points.length" class="page-loading" size="small" />
+            <a-empty v-else-if="!loading && !loadingMore && !points.length" :description="t('collectorGatewayWorkbench.emptyPoint')" />
           </div>
-          <CorePagination v-if="filteredPoints.length > pageSize" v-model:current="page"
-            :page-size="pageSize" :total="filteredPoints.length" :show-size-changer="false" />
         </section>
 
         <aside v-if="issues.length" class="surface issues">
           <header class="issue-head">
-            <h3>{{ t('collectorGatewayWorkbench.issues') }}</h3>
-            <span class="badge">{{ issues.length }}</span>
+            <h3>{{ t('collectorList.needsAttention') }}</h3>
+            <span class="badge">{{ attentionCount ?? '—' }}</span>
             <a-button type="link" @click="openPoints('attention')">
               {{ t('collectorGatewayWorkbench.viewAll') }}<RightOutlined />
             </a-button>
           </header>
           <div class="incidents">
-            <a-button v-for="point in issues.slice(0, 12)" :key="point.id" type="text" class="incident"
-              :title="point.runtime?.currentFailure?.reason || point.name" @click="openPoint(point)">
+            <a-button v-for="point in issues" :key="point.id" type="text" class="incident"
+              :title="point.runtime?.currentFailure?.reason || owner(point)" @click="openPoint(point)">
               <span class="incident-icon"><WarningOutlined /></span>
               <span class="identity">
                 <b class="ellipsis">{{ point.name }}</b>
-                <small class="ellipsis" :title="owner(point)">{{ owner(point) }}</small>
+                <small class="ellipsis">{{ owner(point) }}</small>
               </span>
-              <span class="warning">{{ issueAge(point) }}</span>
+              <span class="warning">{{ issueLabel(point) }}</span>
               <RightOutlined />
             </a-button>
           </div>
@@ -114,19 +121,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useElementBounding, useElementSize, useWindowSize } from '@vueuse/core'
+import { useElementSize } from '@vueuse/core'
+import { chunk } from 'lodash-es'
 import {
   DownloadOutlined, ExportOutlined, FilterOutlined, InfoCircleOutlined, WarningOutlined,
   RightOutlined, StarFilled, StarOutlined,
 } from '@ant-design/icons-vue'
-import ConditionFilter, { type ConditionFilterField, type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
-import CorePagination from '@jetlinks-web-core/components/CorePagination'
+import ConditionFilter, { buildQueryFilter, type ConditionFilterField, type ConditionFilterTerm } from '@jetlinks-web-core/components/ConditionFilter'
 import { useMenuStore } from '@jetlinks-web-core/store/menu'
 import { onlyMessage } from '@jetlinks-web-core/utils/comm'
-import { pointAddress, stateValue, type CollectorObject, type PointRow } from '../../../types/workspace'
-import { pointNeedsAttention as needsAttention, workspaceSearch } from '../../../utils/workspaceList'
+import { objectStateText, objectTone, pointAddress, stateValue, type CollectorObject, type PointRow } from '../../../types/workspace'
+import { pointNeedsAttention } from '../../../utils/workspaceList'
 import PointValueDisplay from '../../data-collect/components/workspace/PointValueDisplay.vue'
 import PointIo from '../../data-collect/components/workspace/PointIo.vue'
 import type { usePointTrial } from '../../data-collect/hook/usePointTrial'
@@ -135,48 +142,61 @@ const props = defineProps<{
   points: PointRow[]
   pointTrial: ReturnType<typeof usePointTrial>
   collectors: CollectorObject[]
-  channels: CollectorObject[]
+  total?: number
+  attentionCount?: number
+  issues: PointRow[]
+  pageError: boolean
+  loadingMore: boolean
   favorites: Set<string>
   loading: boolean
-  runningHistory: Array<number | undefined>
+  concurrencyHistory: Array<number | undefined>
   rateStats: { received?: number; filtered?: number; output?: number }
   pendingWrite: string
 }>()
-defineEmits<{
+const emit = defineEmits<{
+  filter: [terms: ConditionFilterTerm[], favorite: boolean]
+  more: []
+  range: [start: number, end: number]
   'toggle-favorite': [id: string]
   read: [point: PointRow]
   write: [point: PointRow]
   history: [point: PointRow]
 }>()
 
-const { t } = useI18n()
+const { t, te, locale } = useI18n()
 const menu = useMenuStore()
 const rates = [
   { key: 'received', label: 'collectorGatewayWorkbench.receivedRate', icon: DownloadOutlined },
   { key: 'filtered', label: 'collectorGatewayWorkbench.filteredRate', icon: FilterOutlined },
   { key: 'output', label: 'collectorGatewayWorkbench.outputRate', icon: ExportOutlined },
 ] as const
-const peak = computed(() => Math.max(1, ...props.runningHistory.map(value => value ?? 0)))
+const concurrencyFormat = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 0 }))
+const formatConcurrency = (value?: number) => value == null ? '—' : concurrencyFormat.value.format(value)
+const peak = computed(() => Math.max(1, ...props.concurrencyHistory.map(value => value ?? 0)))
 const formatRate = (value?: number) => value == null ? '—' : String(Number(value.toFixed(2)))
 
 const searchTerms = ref<ConditionFilterTerm[]>([])
 const searchFields = computed<ConditionFilterField[]>(() => [
   { dataIndex: 'name', title: t('collectorGatewayWorkbench.points'), search: { type: 'string', termTypeOptions: ['like', 'eq'] } },
   { dataIndex: 'pointKey', title: t('collectorWorkspace.identifier'), search: { type: 'string', termTypeOptions: ['like', 'eq'] } },
-  { dataIndex: 'address', title: t('collectorGatewayWorkbench.collectorAddress'), search: { type: 'string', termTypeOptions: ['like'] } },
+  { dataIndex: 'collectorName', title: t('collectorGatewayWorkbench.collectorAddress'), search: {
+    type: 'string', termTypeOptions: ['like'],
+    handleTerms: term => ({
+      type: term.type,
+      terms: ['collectorName', 'channelName', 'pointKey'].map(column => ({ ...term, column, type: 'or' })),
+    }),
+  } },
 ])
 const scope = ref<'all' | 'favorite'>('all')
-const page = ref(1)
 const byCollector = computed(() => new Map(props.collectors.map(item => [item.id, item])))
-const byChannel = computed(() => new Map(props.channels.map(item => [item.id, item.name])))
-const favoriteCount = computed(() => props.points.filter(point => props.favorites.has(point.id)).length)
+const favoriteCount = computed(() => props.favorites.size)
 const scopeOptions = computed(() => [
   { label: t('collectorGatewayWorkbench.allPoints'), value: 'all' },
   { label: t('collectorGatewayWorkbench.onlyFavorites') + ' ' + favoriteCount.value, value: 'favorite', disabled: !favoriteCount.value },
 ])
 
 function collectorName(point: PointRow) {
-  return byCollector.value.get(point.collectorId || '')?.name || byChannel.value.get(point.channelId || '') || '—'
+  return byCollector.value.get(point.collectorId || '')?.name || point.channelName || '—'
 }
 function owner(point: PointRow) {
   return collectorName(point) + ' · ' + pointAddress(point)
@@ -185,21 +205,21 @@ function parentEnabled(point: PointRow) {
   return stateValue(byCollector.value.get(point.collectorId || '')?.state) === 'enabled'
 }
 function issueLabel(point: PointRow) {
-  if (['disabled', 'paused', 'stopped'].includes(stateValue(point.state))) return t('collectorGatewayWorkbench.disabled')
-  if (point.runtime?.currentFailure || point.runtime?.available === false) return t('collectorGatewayWorkbench.attentionPoints')
-  if (point.latest && point.monitoring?.cadence?.count !== 0) return t('collectorGatewayWorkbench.attentionPoints')
-  return t('collectorGatewayWorkbench.waiting')
-}
-function issueAge(point: PointRow) {
-  const timestamp = point.latest?.timestamp
-  const now = byCollector.value.get(point.collectorId || '')?.monitoring?.timestamp
+  if (!pointNeedsAttention(point)) return ''
+  if (stateValue(point.state) === 'disabled') return t('collectorGatewayWorkbench.disabled')
+  if (point.runtime?.available === false) return t('collectorWorkspace.unavailable')
+  if (objectTone(point) !== 'ok') {
+    return objectStateText(point, state => {
+      const key = 'collectorRuntime.states.' + state
+      return te(key) ? t(key) : t('collectorRuntime.states.unknown')
+    })
+  }
   const cadence = point.monitoring?.cadence
-  if (cadence?.count === 0) return t('collectorGatewayWorkbench.waiting')
-  if (!timestamp || !now) return issueLabel(point)
-  const age = cadence?.ageNanos == null ? now - timestamp : cadence.ageNanos / 1_000_000
-  const seconds = Math.max(0, Math.floor(age / 1000))
-  if (seconds < 60) return seconds + ' s'
-  return seconds < 3600 ? Math.floor(seconds / 60) + ' min' : Math.floor(seconds / 3600) + ' h'
+  if (cadence?.count === 0) return t('collectorMonitoring.awaitingFirst')
+  if (cadence?.count && cadence.ageNanos != null && Math.floor(cadence.ageNanos / 2e6) > cadence.expectedMillis) {
+    return t('collectorGatewayWorkbench.delayed')
+  }
+  return t('collectorGatewayWorkbench.waiting')
 }
 function sampleTime(point: PointRow, full = false) {
   if (!point.latest?.timestamp) return '—'
@@ -207,7 +227,7 @@ function sampleTime(point: PointRow, full = false) {
   return full ? time.toLocaleString() : time.toLocaleTimeString()
 }
 function period(point: PointRow) {
-  return point.interval ? t('collectorGatewayWorkbench.everySeconds', { count: point.interval / 1000 }) : t('collectorGatewayWorkbench.realtime')
+  return point.interval && point.interval > 0 ? t('collectorGatewayWorkbench.everySeconds', { count: point.interval / 1000 }) : t('collectorGatewayWorkbench.realtime')
 }
 function openPoints(pointFilter: 'all' | 'attention') {
   return menu.jumpPage('data-collect', { query: { pointFilter } })
@@ -219,43 +239,45 @@ function openPoint(point: PointRow) {
   })
 }
 
-const healthyCount = computed(() => props.points.filter(point => point.runtime && !needsAttention(point)).length)
-const issues = computed(() => props.points.filter(needsAttention))
-const matchPoint = computed(() => workspaceSearch(searchTerms.value))
-const filteredPoints = computed(() => {
-  const pinned: PointRow[] = []
-  const healthy: PointRow[] = []
-  const stale: PointRow[] = []
-  for (const point of props.points) {
-    if (matchPoint.value && !matchPoint.value(point, [owner(point), byChannel.value.get(point.channelId || '')].join(' '))) continue
-    if (props.favorites.has(point.id)) pinned.push(point)
-    else if (scope.value === 'all') (needsAttention(point) ? stale : healthy).push(point)
-  }
-  return pinned.concat(healthy, stale)
-})
-
-// 侧栏、异常栏或窗口尺寸变化时，以首个可见点位为锚点，按完整行分页。
-const grid = ref<HTMLElement>()
-const toolbar = ref<HTMLElement>()
-const { width, top } = useElementBounding(grid, { windowScroll: false })
-const { height: toolbarHeight } = useElementSize(toolbar)
-const { height } = useWindowSize()
+const pointArea = ref<HTMLElement>()
+const pointScroll = ref<{ getScrollTop: () => number; scrollTo: (top: number) => void }>()
+const { width, height } = useElementSize(pointArea)
 const gap = 14
-const issueWidth = 360
-const minCardHeight = 180
-const sideBySide = computed(() => width.value > 1120 && issues.value.length > 0)
-const pointWidth = computed(() => sideBySide.value ? width.value - issueWidth - gap : width.value)
-const columns = computed(() => Math.max(1, Math.floor((pointWidth.value + gap) / (212 + gap))))
-const available = computed(() => height.value - top.value - toolbarHeight.value - gap - 66)
-const rows = computed(() => columns.value === 1 ? 4 : Math.max(2, Math.min(4, Math.floor((available.value + gap) / (minCardHeight + gap)))))
-const cardHeight = computed(() => Math.min(210, Math.max(minCardHeight, Math.floor((available.value + gap) / rows.value) - gap)))
-const pageSize = computed(() => columns.value * rows.value)
-const pagedPoints = computed(() => filteredPoints.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
-watch([searchTerms, scope], () => { page.value = 1 })
+const minRowHeight = 180 + gap
+const maxRowHeight = 210 + gap
+const columns = computed(() => Math.max(1, Math.floor((width.value + gap) / (212 + gap))))
+const rowHeight = computed(() => {
+  const rows = Math.max(1, Math.floor(height.value / minRowHeight))
+  return Math.max(minRowHeight, Math.min(maxRowHeight, Math.ceil(height.value / rows)))
+})
+const pointRows = computed(() => chunk(props.points, columns.value).map(points => ({
+  id: points[0].id, points,
+})))
+function updateRange({ start, end }: { start: number; end: number }) {
+  emit('range', start * columns.value, end * columns.value)
+}
+function onScroll(event: Event) {
+  const el = event.target as HTMLElement
+  if (!props.loadingMore && !props.pageError && el.scrollHeight - el.scrollTop - el.clientHeight < rowHeight.value / 2) emit('more')
+}
+// 首屏或放大后的视口可能覆盖整页，此时没有滚动事件。
+watch([height, rowHeight, () => pointRows.value.length, () => props.loadingMore], () => {
+  if (props.points.length && !props.loadingMore && !props.pageError && height.value >= pointRows.value.length * rowHeight.value) {
+    emit('more')
+  }
+}, { flush: 'post' })
 watch(favoriteCount, count => { if (!count) scope.value = 'all' })
-watch(pageSize, (size, previous) => { page.value = Math.floor((page.value - 1) * previous / size) + 1 })
-watch(() => filteredPoints.value.length, count => {
-  page.value = Math.min(page.value, Math.max(1, Math.ceil(count / pageSize.value)))
+watch([searchTerms, scope], () => {
+  pointScroll.value?.scrollTo(0)
+  emit('filter', buildQueryFilter(searchTerms.value, searchFields.value).terms, scope.value === 'favorite')
+}, { deep: true })
+
+// 窗口或异常栏改变列数时，让原首行的第一个点位仍在视野内。
+watch([columns, rowHeight], ([count, size], [oldCount, oldSize]) => {
+  const top = pointScroll.value?.getScrollTop()
+  if (!top) return
+  const first = Math.floor(top / oldSize) * oldCount
+  void nextTick(() => pointScroll.value?.scrollTo(Math.floor(first / count) * size))
 })
 </script>
 
@@ -269,8 +291,15 @@ watch(() => filteredPoints.value.length, count => {
   --alert: #c55129;
   --gap: 14px;
   container-type: inline-size;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
   min-width: 0;
-  min-height: 100%;
+  > :deep(.ant-spin-nested-loading), > :deep(.ant-spin-nested-loading > .ant-spin-container) {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
   background: transparent;
   border-radius: 18px;
   color: var(--ink);
@@ -320,8 +349,7 @@ watch(() => filteredPoints.value.length, count => {
   }
   span { gap: 7px; }
   b { font-size: 15px; color: #1a3558; }
-  .ant-btn:disabled .dot { background: #a6b6ca; }
-  .ant-btn:not(:disabled):hover { color: var(--accent); background: transparent; }
+  .ant-btn:hover { color: var(--accent); background: transparent; }
 }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #13b687; }
 .dot.pending { background: var(--sub); }
@@ -334,25 +362,49 @@ watch(() => filteredPoints.value.length, count => {
   i:last-child { background: #156ce2; }
 }
 .dashboard {
+  flex: 1 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
+  grid-template-rows: auto minmax(calc(360px + 2 * var(--gap)), 1fr);
+  gap: var(--gap);
   margin-top: clamp(18px, 2.4vh, 28px);
-  .live, .issues { min-width: 0; }
+  .live { display: contents; }
+  .issues { min-width: 0; }
 }
 .section-head {
   --shell-control-bg: color-mix(in srgb, var(--accent) 9%, var(--surface));
   --shell-input-bg: color-mix(in srgb, var(--accent) 5%, var(--surface));
   --shell-input-hover-bg: var(--shell-control-bg);
   --shell-btn-disabled-ink: var(--sub);
+  grid-column: 1 / -1;
   gap: 12px;
-  margin-bottom: var(--gap);
   .ant-segmented, .all-points { flex: none; }
   .point-search { flex: 1 1 0; min-width: 0; width: auto; }
   .ant-segmented :deep(.ant-segmented-item-selected) { color: var(--accent); }
 }
+.point-area {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+.point-area > .point-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.page-retry, .page-loading {
+  position: absolute;
+  bottom: 6px;
+  z-index: 1;
+}
 .point-grid {
   display: grid;
+  height: 100%;
+  box-sizing: border-box;
+  padding-bottom: var(--gap);
   grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
   gap: var(--gap);
 }
@@ -360,8 +412,7 @@ watch(() => filteredPoints.value.length, count => {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  min-height: var(--card-height);
-  height: 100%;
+  min-height: 0;
   padding: 10px 16px 6px;
   cursor: pointer;
   transition: border-color .18s ease, box-shadow .18s ease;
@@ -383,16 +434,20 @@ watch(() => filteredPoints.value.length, count => {
   .sample :deep(.cw-value-anchor) {
     display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%;
   }
-  .sample :deep(.cw-value-trigger) { order: 1; min-height: 30px; }
+  .sample :deep(.cw-value-content) { display: flex; align-items: center; width: 100%; min-width: 0; gap: 5px; }
+  .sample :deep(.cw-value-trigger) { min-height: 30px; }
   .sample :deep(.cw-value-display:not(.cw-long-value) .cw-value-trigger:not(.is-empty) .cw-reading) {
     font-size: 24px; font-weight: 600; line-height: 30px;
   }
   .sample :deep(.cw-reading small) { margin-inline-start: 3px; color: var(--sub); font-size: 12px; font-weight: 400; }
   .sample :deep(.cw-sample-bytes) {
     order: 2; display: flex; align-items: baseline; gap: 4px; padding: 0; border: 0;
+    max-width: 100%; white-space: nowrap;
     line-height: 18px;
   }
-  .sample :deep(.cw-sample-label) { color: var(--sub); font-size: 12px; line-height: 18px; }
+  .sample :deep(.cw-sample-bytes button) { min-width: 0; }
+  .sample :deep(.cw-sample-bytes b) { overflow: hidden; text-overflow: ellipsis; }
+  .sample :deep(.cw-sample-label) { flex: none; color: var(--sub); font-size: 12px; line-height: 18px; }
   .meta { justify-content: flex-start; gap: 5px; min-height: 18px; line-height: 18px; }
   .meta > span { margin-left: auto; }
   > :deep(.cw-point-commands) {
@@ -433,22 +488,18 @@ watch(() => filteredPoints.value.length, count => {
     background: color-mix(in srgb, var(--alert) 8%, var(--surface));
   }
 }
-.dashboard:not(.side-by-side) .incidents { max-height: 340px; }
+@container (min-width: 1121px) {
+  .dashboard.with-issues {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    .issues { grid-area: 2 / 2; contain: size; }
+  }
+}
 @container (max-width: 399px) {
   .incidents .incident { grid-template-columns: 28px minmax(0, 1fr) auto 12px; gap: 8px; }
   .incidents .incident-icon { width: 28px; height: 28px; }
 }
-.dashboard.side-by-side {
-  grid-template-columns: minmax(0, 1fr) var(--issue-width);
-  gap: var(--gap);
-  .live { display: contents; }
-  .section-head { grid-area: 1 / 1 / 2 / -1; margin-bottom: 0; }
-  .point-grid { grid-area: 2 / 1; grid-template-rows: repeat(var(--rows), minmax(var(--card-height), auto)); }
-  .empty-points { grid-area: 1 / 1 / -1 / -1; align-self: center; }
-  .issues { grid-area: 2 / 2; contain: size; }
-  .jtable-pagination { grid-column: 1; margin-top: 0; }
-}
 @container (max-width: 1120px) {
+  .incidents { max-height: 340px; }
   .summary { grid-template-columns: 1fr 1fr; }
   .summary .rates { grid-column: 1 / -1; }
 }

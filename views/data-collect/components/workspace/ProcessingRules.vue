@@ -118,7 +118,9 @@ const {
   alarm,
   errors,
   error,
-  validate
+  codecTypeLoading,
+  validate,
+  prepareValidation
 } = useProcessingRules(
   () => props.model,
   () => props.capabilities || {},
@@ -142,7 +144,7 @@ function guideFor(algorithm: string) {
     error: signalDocumentation.error.value
   }
 }
-defineExpose({ validate, error })
+defineExpose({ validate, error, codecTypeLoading, prepareValidation })
 </script>
 <style scoped lang="less">
 .cw-processing { container:rule-fields / inline-size; }

@@ -32,6 +32,9 @@ function fixture(){
       if(id==='vue')return {...vue,onActivated(){},onDeactivated(){},onBeforeUnmount:fn=>lifecycle.push(fn)}
       if(id==='vue-i18n')return {useI18n:()=>({t:key=>key,locale:vue.ref('zh')})}
       if(id.endsWith('/api/data-collect/workspace'))return api
+      if(id.endsWith('/api/data-collect/collector'))return {}
+      if(id.endsWith('/utils/pointFavorites'))return {}
+      if(id==='./useWorkspacePointPaging')return {useWorkspacePointPaging:rows=>({rows,total:vue.ref(),loading:vue.ref(false),error:vue.ref(),hasMore:vue.ref(false),cancel(){},reset:async()=>{},next:async()=>{},retry:async()=>{}}),supportsOrdinaryPointSearch:()=>true,ordinaryPointTerms:()=>[]}
       if(id==='./usePointTrial')return {usePointTrial:()=>({state:vue.ref({}),reset(){},stop(){},run:async()=>{}})}
       if(id==='./useRuntimeMetricMetadata')return {loadRuntimeMetricMetadata:async()=>[]}
       return id.startsWith('.')?load(resolve(dirname(path),`${id}.ts`)):require(id)

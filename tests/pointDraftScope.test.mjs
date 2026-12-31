@@ -18,7 +18,8 @@ function load(name, mocks) {
 }
 
 const { batchTargets, pointBatchQuery, savedPointIds } = load('utils/workspaceList', {
-  '../types/workspace': workspace
+  '../types/workspace': workspace,
+  './workspaceObjectStatus': load('utils/workspaceObjectStatus', { '../types/workspace': workspace })
 })
 
 function environment() {
@@ -35,11 +36,12 @@ function environment() {
   const { useWorkspaceActions } = load('views/data-collect/hook/useWorkspaceActions', {
     'vue-i18n': translations, '@jetlinks-web/utils': { onlyMessage() {} }, '../../../api/data-collect/collector': api,
     '../../../utils/workspaceList': { batchTargets, pointBatchQuery, savedPointIds },
+    '../../../types/workspace': workspace, './useWorkspacePointPaging': {queryWorkspacePointTargets:async()=>[]},
   })
   const points = new Map(['a', 'b'].map(owner => [owner, { id: `${owner}:point`, collectorId: owner, name: `Point ${owner}`, provider: 'example', configuration: {}, state: 'disabled', accessModes: ['read'] }]))
   const collector = vue.ref({ id: 'a' }), point = vue.ref(points.get('a')), directory = vue.ref([points.get('a')])
   const data = {
-    loadPoints: async () => {},
+    loadPoints: async () => {}, ordinaryPoints:vue.ref(false), selectedChannelId:vue.ref(''), pointQuery:vue.ref(),
     collector,
     points: directory,
     filteredPoints: directory,
@@ -50,7 +52,7 @@ function environment() {
   }
   const scope = vue.effectScope()
   const draft = scope.run(() => usePointDraft(point, collector, async (oldId,value) => {saved.push({oldId,value})}))
-  const batch = scope.run(() => useWorkspaceActions(data, draft.hasCurrentChanges))
+  const batch = scope.run(() => useWorkspaceActions(data, draft.hasCurrentChanges, vue.ref(false)))
   return {
     draft,
     batch,

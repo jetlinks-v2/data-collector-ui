@@ -4,7 +4,10 @@
       <header v-if="!formOnly" class="cw-object-edit-heading"><ObjectIdentity :object="value || model" :surface="surface">
         <template #icon><EditorIconPicker v-model:value="model.icon"><button type="button" class="cw-icon-button cw-object-icon-edit" :disabled="saving || !pluginReady" :aria-label="$t('collectorWorkspace.icon')"><WorkspaceIcon :object="model" :size="surface === 'channel' ? 16 : surface === 'header' ? 25 : 24" /></button></EditorIconPicker></template>
         <template #name><a-form-item name="name" class="cw-name-field" :rules="[{required:true,message:$t('collectorWorkspace.nameRequired')},{max:64}]"><a-input v-model:value="model.name" :bordered="false" :aria-label="$t('collectorWorkspace.name')" /></a-form-item></template>
-        <template v-if="surface === 'header'" #status><RuntimeCardMetrics :object="value || model" :kind="kind" variant="status" /></template>
+        <template v-if="value" #status>
+          <ObjectStateButton v-if="objectStatus" :action="stateAction" :label="objectStatus.configuration" />
+          <RuntimeCardMetrics v-if="surface === 'header'" :object="value" :kind="kind" variant="status" :show-configuration="false" />
+        </template>
         <RuntimeCardMetrics v-if="value && surface === 'card'" :object="value" :kind="kind" />
         <a-button type="text" size="small" class="cw-object-collapse" :class="{ 'cw-channel-action': surface === 'channel' }" :disabled="saving" :aria-label="$t('collectorWorkspace.collapse')" :title="$t('collectorWorkspace.collapse')" :aria-expanded="true" @click="$emit('close')"><AIcon type="SettingOutlined" /><span v-if="surface === 'channel'" class="cw-channel-action-label">{{ $t('collectorWorkspace.connection') }}</span></a-button>
       </ObjectIdentity><div class="cw-object-edit-summary"><small>{{ providerLabel }}</small><small v-if="kind === 'channel'">{{ $t('collectorEditing.sharedCount', { count: sharedCount }) }}</small><small v-else-if="value?.pointNumber != null">{{ $t('collectorWorkspace.pointCount', { count: value.pointNumber }) }}</small></div></header>
@@ -33,25 +36,30 @@
       </a-collapse-panel></a-collapse>
     </a-form>
     <a-alert v-if="saveError" type="error" :message="saveError" show-icon />
-    <footer v-if="!formOnly" class="cw-editor-footer"><small :class="dirty ? 'cw-draft-pending' : 'cw-muted'">{{ $t(dirty ? 'collectorWorkspace.unsaved' : 'collectorWorkspace.applied') }}</small><a-button size="small" :disabled="!dirty || saving" @click="restore(); form?.clearValidate()">{{ $t('collectorWorkspace.restore') }}</a-button><j-permission-button size="small" type="primary" :has-permission="value?.id ? 'data-collect:update' : 'data-collect:add'" :disabled="!pluginReady || loading || !source || !!value?.id && !dirty" :loading="saving" @click="save(validate)"><AIcon type="CheckOutlined" />{{ $t(kind === 'channel' ? 'collectorEditing.applyChannel' : 'collectorEditing.applyCollector') }}</j-permission-button></footer>
+    <footer v-if="!formOnly" class="cw-editor-footer"><small :class="dirty ? 'cw-draft-pending' : 'cw-muted'">{{ $t(dirty ? 'collectorWorkspace.unsaved' : 'collectorWorkspace.applied') }}</small><a-button size="small" :disabled="!dirty || saving" @click="restore(); form?.clearValidate()">{{ $t('collectorWorkspace.restore') }}</a-button><j-permission-button size="small" type="primary" :has-permission="value?.id ? 'data-collect:update' : 'data-collect:add'" :disabled="stateChanging || !pluginReady || loading || !source || !!value?.id && !dirty" :loading="saving" @click="save(validate)"><AIcon type="CheckOutlined" />{{ $t(kind === 'channel' ? 'collectorEditing.applyChannel' : 'collectorEditing.applyCollector') }}</j-permission-button></footer>
   </section>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
 import type { FormInstance } from 'ant-design-vue'
 import EditorIconPicker from './EditorIconPicker.vue'
 import type { CollectorObject, ProviderDescriptor } from '../../../../types/workspace'
 import { useObjectConfiguration, type ObjectConfigurationDraft } from '../../hook/useObjectConfiguration'
+import { workspaceObjectStateKey } from '../../hook/useObjectState'
 import RenderComponents from '../../../../components/RenderComponents'
 import AcquisitionSettings from './AcquisitionSettings.vue'
 import ProcessingRules from './ProcessingRules.vue'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import ObjectIdentity from './ObjectIdentity.vue'
+import ObjectStateButton from './ObjectStateButton.vue'
+import type { WorkspaceStateAction } from '../../hook/useObjectState'
 import RuntimeCardMetrics from './RuntimeCardMetrics.vue'
 import ConfigSelect from '../../../../components/ConfigSelect.vue'
 import ChannelScheduling from './ChannelScheduling.vue'
-const props = withDefaults(defineProps<{ kind: 'channel' | 'collector'; value?: CollectorObject; channels: CollectorObject[]; providers: ProviderDescriptor[]; formOnly?: boolean; connection?: Partial<CollectorObject>; surface?: 'card' | 'header' | 'channel'; sharedCount?: number; draft?: ObjectConfigurationDraft }>(), { surface: 'card', sharedCount: 0 })
+const props = withDefaults(defineProps<{ kind: 'channel' | 'collector'; value?: CollectorObject; channels: CollectorObject[]; providers: ProviderDescriptor[]; formOnly?: boolean; connection?: Partial<CollectorObject>; surface?: 'card' | 'header' | 'channel'; sharedCount?: number; draft?: ObjectConfigurationDraft; stateChanging?: boolean; stateAction?: WorkspaceStateAction }>(), { surface: 'card', sharedCount: 0 })
 const emit = defineEmits<{ close: []; saved: [value: CollectorObject] }>()
+const describeState = inject(workspaceObjectStateKey, undefined)
+const objectStatus = computed(() => props.value ? describeState?.(props.kind, props.value) : undefined)
 const form = ref<FormInstance>(), rules = ref<InstanceType<typeof ProcessingRules>>()
 const { model, capabilities, source, loading, saving, error, saveError, dirty, ready, loadPlugin, save, restore, formRevision, providerLabel, snapshot, pluginReady, prepared, connectionChanged } = useObjectConfiguration(props, value => emit('saved', value))
 const diagnosticsEnabled=computed({get:()=>model.managedConfiguration?.diagnosticsEnabled !== false,set:(value:boolean)=>{model.managedConfiguration ||= {};model.managedConfiguration.diagnosticsEnabled=value}})

@@ -33,7 +33,8 @@ function loader(overrides={}) {
     if(filename.endsWith('.vue')){const {descriptor}=parse(source,{filename});source=compileScript(descriptor,{id:'batch-dom',inlineTemplate:true}).content}
     const module={exports:{}}
     new Function('require','module','exports',transformSync(source,{loader:'ts',format:'cjs'}).code)(name=>{
-      if(name==='vue')return vue
+      if(name==='vue')return overrides.vue || vue
+      if(filename.endsWith('useObjectState.ts') && (name.startsWith('../../../api/') || name==='@jetlinks-web/utils'))return {}
       if(name==='vue-i18n')return {I18nT:{setup:(_, {slots})=>()=>vue.h('span', slots.value?.())},useI18n:()=>({t,te:key=>t(key)!==key,locale:vue.ref('zh')})}
       if(name==='@jetlinks-web-core/components')return {SelectOption:load('../../jetlinks-web-core/src/components/SelectOption/index.vue').default,AutoFitText:load('../../jetlinks-web-core/src/components/AutoFitText/index.vue').default}
       if(Object.hasOwn(overrides,name))return overrides[name]
@@ -44,10 +45,10 @@ function loader(overrides={}) {
   }
   return load
 }
-function mount(component,components={}) {
+function mount(component,components={},translate=t) {
   const container=document.createElement('div');document.body.append(container)
   const app=vue.createApp(component)
-  app.config.globalProperties.$t=t
+  app.config.globalProperties.$t=translate
   app.component('a-form',Form).component('a-form-item',FormItem).component('a-select',Select).component('a-tag',Tag).component('a-tooltip',passthrough).component('a-checkbox',passthrough).component('a-input',components['a-input'] || passthrough).component('a-button',components['a-button'] || passthrough).component('a-empty',passthrough).component('AIcon',{render:()=>null})
   for(const [name,control] of Object.entries(components))if(app.component(name)!==control)app.component(name,control)
   app.mount(container)
@@ -74,6 +75,90 @@ test('history details virtualize rows, expand structured values and request more
     viewport.scrollTop=55700;viewport.dispatchEvent(new dom.window.Event('scroll'));await settle()
     assert.equal(more,1)
     viewport.dispatchEvent(new dom.window.Event('scroll'));await settle();assert.equal(more,1)
+  } finally {page.close()}
+})
+
+test('网关工作台按滚动位置请求下一页，顶部和右侧统一展示需要关注的点位',async()=>{
+  const jumps=[]
+  const stub={__esModule:true,default:passthrough}
+  const load=loader({
+    '@jetlinks-web-core/components/ConditionFilter':stub,
+    '@jetlinks-web-core/store/menu':{useMenuStore:()=>({jumpPage:(name,params)=>jumps.push([name,params.query])})},
+    '@jetlinks-web-core/utils/comm':{},
+    '../../data-collect/components/workspace/PointValueDisplay.vue':stub,
+    '../../data-collect/components/workspace/PointIo.vue':stub,
+    '@vueuse/core':{...require('@vueuse/core'),useElementSize:()=>({width:vue.ref(680),height:vue.ref(388)})},
+  })
+  const {pointNeedsAttention}=load('utils/workspaceList.ts')
+  const Overview=load('views/DataCollect/GatewayWorkbench/PointOverview.vue').default
+  const Scroll=load('../../jetlinks-web-core/src/components/VirtualScroll/index.vue').default
+  const points=vue.ref(Array.from({length:30},(_,i)=>({
+    id:String(i),name:'Point '+i,collectorId:'c',state:'enabled',runtime:{available:true,runtimeState:'running'},
+    latest:{timestamp:10000,parsedData:0},monitoring:{cadence:{count:1,expectedMillis:1000}},
+  })))
+  const more=vue.ref(false),ranges=[]
+  const other=vue.ref([])
+  const issues=vue.computed(()=>[...points.value,...other.value].filter(pointNeedsAttention))
+  const collectors=[{id:'c',name:'Modbus/TCP'},{id:'d',name:'Modbus/TCP'}]
+  let requests=0
+  const page=mount({setup:()=>()=>vue.h(Overview,{
+    points:points.value,total:40,attentionCount:issues.value.length,issues:issues.value,collectors,pointTrial:{singles:new Map()},favorites:new Set(),concurrencyHistory:[0],rateStats:{},
+    pendingWrite:'',loading:false,loadingMore:more.value,pageError:false,
+    onRange:(start,end)=>ranges.push([start,end]),onMore:()=>requests++,
+  })},{VirtualScroll:Scroll,'a-spin':passthrough,'a-segmented':passthrough})
+  try {
+    await settle()
+    assert.equal(page.container.querySelector('.total strong').textContent,'40')
+    const incidents=()=>[...page.container.querySelectorAll('.incident')]
+    const counts=()=>[...page.container.querySelectorAll('.counts b')].map(node=>node.textContent)
+    assert.equal(page.container.querySelector('.issues'),null)
+    points.value[0].runtime.currentFailure={stage:'read'}
+    other.value=[{...points.value[0],id:'111',name:'111',collectorId:'d',runtime:{...points.value[0].runtime}}]
+    await settle()
+    assert.deepEqual(counts(),['38','2'])
+    assert.equal(page.container.querySelector('.issue-head h3').textContent,'需要关注')
+    assert.equal(page.container.querySelector('.issues .badge').textContent,'2')
+    assert.deepEqual(incidents().map(row=>row.querySelector('.identity b').textContent),['Point 0','111'])
+    assert.equal(incidents()[0].querySelector('.warning').textContent,'采集异常')
+    mouse(incidents()[1],'click')
+    assert.deepEqual(jumps.pop(),['data-collect',{scopeType:'collector',scopeId:'d',pointId:'111'}])
+    mouse(page.container.querySelector('.issue-head [type="link"]'),'click')
+    assert.deepEqual(jumps.pop(),['data-collect',{pointFilter:'attention'}])
+    other.value=[]
+    delete points.value[0].runtime.currentFailure
+    points.value[0].runtime.protectionState='open'
+    await settle()
+    assert.equal(incidents()[0].querySelector('.warning').textContent,'已熔断')
+    delete points.value[0].runtime.protectionState
+    points.value[0].monitoring.cadence.count=0
+    await settle()
+    assert.equal(incidents()[0].querySelector('.warning').textContent,'暂无定时读取记录')
+    points.value[0].monitoring.cadence.count=1
+    await settle()
+    assert.equal(page.container.querySelector('.issues'),null)
+    assert.deepEqual(counts(),['40','0'])
+    other.value=[{id:'off',name:'Off',collectorId:'d',state:'disabled'}]
+    await settle()
+    assert.equal(page.container.querySelector('.issues .badge').textContent,'1')
+    assert.equal(page.container.querySelector('.point-card.stale'),null)
+    assert.ok(ranges.length && ranges[0][1]<30)
+    points.value[0].monitoring.cadence={count:3,expectedMillis:1000,ageNanos:3e9}
+    await settle()
+    assert.equal(page.container.querySelectorAll('.point-card.stale').length,1)
+    assert.equal(incidents().length,2,'延迟点位与目录停用并存')
+    assert.equal(incidents()[0].querySelector('.identity b').textContent,'Point 0')
+    const viewport=page.container.querySelector('.point-scroll')
+    Object.defineProperties(viewport,{clientHeight:{value:388},scrollHeight:{value:1940}})
+    viewport.scrollTop=400
+    viewport.dispatchEvent(new dom.window.Event('scroll'))
+    assert.equal(requests,0)
+    viewport.scrollTop=1500
+    viewport.dispatchEvent(new dom.window.Event('scroll'))
+    assert.equal(requests,1)
+    more.value=true
+    await settle()
+    viewport.dispatchEvent(new dom.window.Event('scroll'))
+    assert.equal(requests,1)
   } finally {page.close()}
 })
 
@@ -163,19 +248,55 @@ test('history saving exposes real checkboxes and updates only the selected polic
   } finally {page.close()}
 })
 
-test('navigation keeps attention beside quiet key metrics, including zero, totals and channel traffic',async()=>{
+function runtimeFixture() {
   const stub={__esModule:true,default:passthrough}
-  const load=loader({'./RuntimePointSummary.vue':stub,'./RuntimeDataFlow.vue':stub,'./RuntimeFailureNotice.vue':stub,'../../hook/useRuntimeMetricMetadata':{useRuntimeMetricMetadata:()=>({})}})
+  const load=loader({
+    vue:{...vue,defineAsyncComponent:()=>({render:()=>vue.h('aside',{'data-runtime-details':true})})},
+    './WorkspaceIcon.vue':stub,'./RuntimePointSummary.vue':stub,'./RuntimeDataFlow.vue':stub,'./RuntimeFailureNotice.vue':stub,
+    '../../hook/useRuntimeMetricMetadata':{useRuntimeMetricMetadata:()=>({loading:vue.ref(false),error:vue.ref(''),nodeDefinitions:vue.ref({}),definitions:vue.ref([])})},
+  })
+  const {workspaceObjectStateKey}=load('views/data-collect/hook/useObjectState.ts')
+  const {workspaceObjectRuntime}=load('utils/workspaceObjectStatus.ts')
+  const stateFor=(_,object)=>({
+    configuration:t('collectorWorkspace.'+object.state),state:object.state,runtime:workspaceObjectRuntime(object),
+    parentChannel:object.channelId==='parent' ? {id:'parent',name:'Parent'} : undefined,
+  })
+  function provideStatus(){vue.provide(workspaceObjectStateKey,stateFor)}
+  return {load,stateFor,provideStatus}
+}
+
+test('navigation keeps attention beside quiet key metrics, including zero, totals and channel traffic',async()=>{
+  const {load,provideStatus}=runtimeFixture()
   const Metrics=load('views/data-collect/components/workspace/RuntimeCardMetrics.vue').default
-  const object=vue.ref({id:'c',name:'Collector',runtime:{available:true,state:'running',runtimeState:'running'},monitoring:{collectionRate:12.5,outputRate:0,pointSummary:{states:{collectionError:42}}}}),kind=vue.ref('collector')
+  const object=vue.ref({id:'c',state:'enabled',name:'Collector',runtime:{available:true,state:'running',runtimeState:'running'},monitoring:{collectionRate:12.5,outputRate:0,pointSummary:{states:{collectionError:42}}}}),kind=vue.ref('collector')
   const Icon={props:['type'],setup:props=>()=>vue.h('span',{'data-icon':props.type})}
-  const page=mount({setup:()=>()=>vue.h(Metrics,{object:object.value,kind:kind.value,variant:'navigation'})},{'a-popover':passthrough,AIcon:Icon})
+  let selections=0,changes=0
+  const editable=vue.ref(true),action={label:'Disable',confirm:{onConfirm:()=>changes++}}
+  const Permission={props:['popConfirm'],setup:props=>()=>vue.h('button',{onClick:props.popConfirm.onConfirm})}
+  const page=mount({setup(){
+    provideStatus()
+    return ()=>vue.h('div',{onClick:()=>selections++},[vue.h(Metrics,{object:object.value,kind:kind.value,variant:'navigation',stateAction:editable.value ? action : undefined})])
+  }},{'a-popover':passthrough,AIcon:Icon,'j-permission-button':Permission})
   try {
-    let status=page.container.querySelector('.cw-nav-status')
-    assert.equal(status.tagName,'BUTTON','the status row owns the named, keyboard accessible monitoring entry')
-    assert.equal(page.container.querySelector('.cw-nav-monitor'),null,'navigation has one monitoring entry')
+    await new Promise(requestAnimationFrame)
+    const status=page.container.querySelector('.cw-nav-status')
+    const action=status.querySelector('.cw-nav-state-group button')
+    mouse(action,'click');assert.equal(changes,1);assert.equal(selections,0)
+    mouse(status,'click');assert.equal(selections,1)
+    const rates=status.querySelector('button.cw-nav-rates')
+    assert.equal(rates.querySelectorAll('.cw-nav-metric').length,2)
+    mouse(rates.querySelectorAll('b')[1],'click');await settle()
+    assert.equal(selections,1);assert.equal(changes,1)
+    assert.ok(page.container.querySelector('[data-runtime-details]'))
+    editable.value=false;await settle()
+    assert.equal(status.querySelector('.cw-nav-state-group button'),null)
+    assert.equal(status.querySelector('.cw-nav-rates'),rates)
+    assert.equal(status.tabIndex,0)
+    mouse(status.querySelector('.cw-nav-state-group'),'click');assert.equal(selections,1)
+    assert.equal(page.container.querySelectorAll('.cw-nav-status').length,1)
     assert.equal(status.querySelector('.cw-dot'),null)
-    const values=()=>[...status.querySelectorAll('.cw-nav-metric b')].map(node=>node.textContent)
+    const values=()=>[...page.container.querySelectorAll('.cw-nav-metric b')].map(node=>node.textContent)
+    assert.equal(status.querySelector('[data-icon="CheckCircleOutlined"]'),null)
     assert.equal(status.querySelectorAll('[data-icon="CloseCircleOutlined"]').length,1)
     assert.equal(status.querySelector('.cw-nav-attention').textContent,'42')
     assert.equal(status.querySelector('.cw-nav-attention').getAttribute('aria-label'),t('collectorMonitoring.attention.errors'))
@@ -197,7 +318,13 @@ test('navigation keeps attention beside quiet key metrics, including zero, total
     assert.deepEqual(values(),['120','0'],'the first snapshot uses cumulative values instead of inventing a rate')
     assert.ok(status.getAttribute('aria-label').includes(`${t('collectorMonitoring.collectionTotal')} 120`))
     assert.equal(status.textContent.includes('/s'),false)
+    object.value.runtime.runtimeState='collectionError';await settle()
+    assert.ok(status.getAttribute('aria-label').includes(t('collectorRuntime.states.collectionError')))
+    assert.equal(status.querySelectorAll('[data-icon="CloseCircleOutlined"]').length,1)
+    assert.equal(status.querySelector('.cw-nav-attention').textContent,'2')
+    assert.deepEqual(values(),['120','0'],'an abnormal runtime can have valid observations')
     object.value.runtime.available=false;await settle()
+    assert.equal(status.querySelector('.cw-nav-rates'),null)
     assert.deepEqual(values(),[],'unavailable nodes do not show stale totals as current data')
     kind.value='channel';object.value={id:'ch',name:'Channel',runtime:{available:true,state:'running',runtimeState:'running'},monitoring:{readRate:0,writeRate:0,activeConnections:0}};await settle()
     assert.equal(status.querySelectorAll('.cw-dot').length,0)
@@ -208,17 +335,20 @@ test('navigation keeps attention beside quiet key metrics, including zero, total
     assert.ok(status.querySelector('.cw-nav-state [data-icon="CheckCircleOutlined"]'))
     assert.equal(status.querySelector('.cw-nav-state').getAttribute('aria-label'),t('collectorRuntime.states.running'),'channel traffic must not replace the accessible running state')
     assert.deepEqual(values(),['0','0'])
+    object.value.monitoring={activeConnections:0,readRate:0};await settle()
+    assert.equal(status.querySelectorAll('button.cw-nav-rates .cw-nav-metric').length,1)
     object.value.monitoring={activeConnections:0};await settle()
+    assert.equal(status.querySelector('.cw-nav-rates'),null)
     assert.equal(status.querySelector('.cw-dot'),null);assert.equal(status.querySelectorAll('[data-icon="DisconnectOutlined"]').length,1)
     assert.deepEqual(values(),[])
     object.value.state='disabled';object.value.runtime.available=false;await settle()
-    assert.ok(status.querySelector('.cw-nav-state [data-icon="PauseCircleOutlined"]'))
+    assert.ok(status.querySelector('[data-icon="PauseCircleOutlined"]'))
     assert.ok(status.getAttribute('aria-label').includes(t('collectorWorkspace.disabled')),'the icon and monitoring entry agree for inactive objects without a live instance')
   } finally {page.close()}
 })
 
 test('channel navigation lists channels once, counts all linked collectors and keeps mode queries separate',async()=>{
-  const Icon={__esModule:true,default:{render:()=>vue.h('span')}},Metrics={__esModule:true,default:{props:['kind'],setup:props=>()=>vue.h('span',{'data-runtime-kind':props.kind})}}
+  const Icon={__esModule:true,default:{render:()=>vue.h('span')}},Metrics={__esModule:true,default:{props:['kind','stateAction'],setup:props=>()=>vue.h('span',{'data-runtime-kind':props.kind,'data-action':props.stateAction?.title})}}
   let column='name'
   const Filter={props:['modelValue','placeholder'],emits:['update:modelValue'],setup(props,{emit}){
     return ()=>vue.h('input',{placeholder:props.placeholder,value:props.modelValue[0]?.value || '',onInput:event=>emit('update:modelValue',[{column,termType:'like',value:event.target.value}])})
@@ -228,7 +358,9 @@ test('channel navigation lists channels once, counts all linked collectors and k
   const Segmented={props:['options'],emits:['update:value'],setup(props,{emit}){return ()=>vue.h('div',props.options.map(option=>vue.h('button',{'data-mode':option.value,onClick:()=>emit('update:value',option.value)},option.payload.title)))}}
   const collectors=[{id:'c1',name:'Pump A',channelId:'a',pointNumber:2},{id:'c2',name:'Pump B',channelId:'a',pointNumber:3},{id:'c3',name:'Other',channelId:'missing',pointNumber:1}],channels=[{id:'a',name:'Line A'},{id:'b',name:'Line B'}]
   const selected=vue.ref('c1'),selectedChannel=vue.ref(),events=[]
-  const page=mount({setup:()=>()=>vue.h(Navigation,{collectors,channels,selected:selected.value,selectedChannel:selectedChannel.value,drawer:true,onSelectChannel:channel=>events.push(channel.id)})},{'a-input':Input,'a-segmented':Segmented})
+  const editable=vue.ref(true)
+  const stateActionFor=(kind,id)=>editable.value ? {title:'禁用 '+id,confirm:{}} : undefined
+  const page=mount({setup:()=>()=>vue.h(Navigation,{collectors,channels,stateActionFor,selected:selected.value,selectedChannel:selectedChannel.value,drawer:true,onSelectChannel:channel=>events.push(channel.id)})},{'a-input':Input,'a-segmented':Segmented})
   const names=()=>[...page.container.querySelectorAll('.cw-nav-name')].map(node=>node.textContent)
   function search(value,field='name'){column=field;const input=page.container.querySelector('.cw-navigation-search input');input.value=value;input.dispatchEvent(new dom.window.Event('input',{bubbles:true}))}
   try {
@@ -242,6 +374,11 @@ test('channel navigation lists channels once, counts all linked collectors and k
     assert.equal(page.container.querySelector('.cw-nav-group-heading'),null)
     assert.equal(page.container.querySelector('.cw-nav-child.selected .cw-nav-name').textContent,'Line A')
     assert.ok([...page.container.querySelectorAll('[data-runtime-kind]')].every(node=>node.dataset.runtimeKind==='channel'))
+    const row=page.container.querySelectorAll('.cw-nav-child')[1]
+    assert.equal(row.querySelector('[data-runtime-kind]').dataset.runtimeKind,'channel')
+    assert.equal(row.querySelector('[data-runtime-kind]').dataset.action,'禁用 b')
+    editable.value=false;await settle()
+    assert.equal(row.querySelector('[data-runtime-kind]').dataset.action,undefined)
     mouse(page.container.querySelectorAll('.cw-nav-select')[1],'click');await settle();assert.deepEqual(events,['b'])
     assert.equal(page.container.querySelector('.cw-nav-child.selected .cw-nav-name').textContent,'Line A','the route owner must accept navigation before selection changes')
     selected.value=undefined;selectedChannel.value='b';await settle()
@@ -285,28 +422,56 @@ test('point status keeps its accessible state while removing the redundant chart
   } finally {page.close()}
 })
 
-test('collector cards combine state and counts in one entry that selects the collector',async()=>{
-  const stub={__esModule:true,default:passthrough}
-  const load=loader({'./RuntimeDataFlow.vue':stub,'./WorkspaceIcon.vue':stub,'../../hook/useRuntimeMetricMetadata':{useRuntimeMetricMetadata:()=>({loading:vue.ref(false),error:vue.ref(''),nodeDefinitions:vue.ref({})})}})
+test('collector cards isolate settings, runtime, enablement and point navigation',async()=>{
+  const {load,provideStatus,stateFor}=runtimeFixture()
   const Overview=load('views/data-collect/components/workspace/CollectorOverview.vue').default
   const Icon={props:['type'],setup:props=>()=>vue.h('span',{'data-icon':props.type})}
-  const Popover={setup:(_,{slots})=>()=>slots.default?.()}
-  const object=vue.ref({id:'collector',name:'Collector',provider:'test',runtime:{available:true,runtimeState:'collectionError'},monitoring:{pointSummary:{states:{collectionError:3}}}})
-  const selected=[]
-  const page=mount({setup:()=>()=>vue.h(Overview,{collectors:[object.value],providers:[],onSelect:value=>selected.push(value.id)})},{AIcon:Icon,'a-popover':Popover,'j-permission-button':passthrough})
+  const Permission={props:['popConfirm','popConfirmBefore'],setup:(props,{slots})=>()=>vue.h('button',{
+    onClick:props.popConfirm ? ()=>{props.popConfirmBefore();props.popConfirm.onConfirm()} : undefined,
+  },slots.default?.())}
+  const object=vue.ref({id:'collector',state:'enabled',channelId:'parent',name:'Collector',provider:'test',pointNumber:0,runtime:{available:true,runtimeState:'collectionError'},monitoring:{pointSummary:{states:{collectionError:3}}}})
+  const selected=[],edited=[],changes=[],editable=vue.ref(true)
+  const stateActionFor=(kind,id)=>editable.value ? {title:'禁用采集器',before(){},confirm:{onConfirm:()=>changes.push([kind,id])}} : undefined
+  const page=mount({setup(){
+    provideStatus()
+    return ()=>vue.h(Overview,{collectors:[object.value],providers:[],stateActionFor,stateFor,canUpdate:editable.value,
+      onSelect:value=>selected.push(value.id),onEdit:(value,anchor,trigger)=>edited.push([value.id,anchor,trigger])})
+  }},{AIcon:Icon,'a-popover':passthrough,'j-permission-button':Permission},
+  (key,params)=>key === 'collectorWorkspace.pointCount' ? t(key).replace('{count}',String(params.count)) : t(key))
   try {
+    await new Promise(requestAnimationFrame)
     const card=page.container.querySelector('.cw-collector-card')
-    const status=card.querySelector('.cw-runtime-entry')
-    assert.equal(card.querySelectorAll('.cw-runtime-entry').length,1)
+    const status=card.querySelector('button.cw-runtime-status')
+    assert.equal(card.querySelectorAll('.cw-runtime-status').length,1)
     assert.equal(status.querySelectorAll('[data-icon="CloseCircleOutlined"]').length,1)
-    assert.equal(status.textContent,'3')
-    assert.equal(card.querySelector('[data-icon="LineChartOutlined"]'),null)
-    assert.equal(card.querySelector('.cw-badge'),null,'the error count replaces the duplicate state badge')
+    assert.ok(status.getAttribute('aria-label').includes(t('collectorMonitoring.attention.errors')))
+    assert.equal(status.querySelector('[data-icon="LineChartOutlined"]'),null)
+    assert.equal(card.querySelector('.cw-card-channel').title,'Parent')
+    const count=card.querySelector('.cw-collector-point-count')
+    assert.equal(count.textContent.trim(),t('collectorWorkspace.pointCount').replace('{count}','0'))
+    assert.equal(count.tabIndex,-1)
+    assert.equal(card.querySelector('.cw-collector-points').textContent.trim(),t('collectorWorkspace.viewPoints'))
+    mouse(count,'click');mouse(card,'click');mouse(card.querySelector('footer'),'click');mouse(card.querySelector('.cw-collector-summary'),'click')
+    const name=card.querySelector('.cw-collector-name')
+    mouse(name,'click');assert.deepEqual(edited,[['collector',card,name]])
+    mouse(card.querySelector('.cw-state-button'),'click')
+    assert.deepEqual(changes,[['collector','collector']])
     mouse(status,'click');await settle()
-    assert.deepEqual(selected,['collector'],'the status follows the same card selection handler exactly once')
-    assert.equal(status.hasAttribute('aria-expanded'),false)
+    assert.ok(card.querySelector('[data-runtime-details]'))
+    assert.equal(status.getAttribute('aria-expanded'),'true')
+    assert.deepEqual(selected,[])
+    assert.equal(edited.length,1)
+    assert.equal(changes.length,1)
+    mouse(card.querySelector('.cw-collector-points'),'click')
+    assert.deepEqual(selected,['collector'])
+    editable.value=false
+    object.value.pointNumber=undefined
     object.value.runtime.runtimeState='running';object.value.monitoring.pointSummary.states={running:3};await settle()
-    assert.equal(status.textContent,'')
+    assert.equal(count.textContent.trim(),'—')
+    mouse(card.querySelector('.cw-collector-points'),'click')
+    assert.deepEqual(selected,['collector','collector'])
+    assert.equal(card.querySelector('.cw-state-button'),null)
+    assert.equal(card.querySelector('.cw-collector-name'),null)
     assert.ok(status.querySelector('[data-icon="CheckCircleOutlined"]'))
     assert.ok(status.getAttribute('aria-label').includes(t('collectorRuntime.states.running')))
   } finally {page.close()}
@@ -359,18 +524,23 @@ test('grid summaries distinguish default, missing and inapplicable settings whil
   const Grid=load('views/data-collect/components/workspace/PointBatchGrid.vue').default,page=mount({setup:()=>()=>vue.h(Grid,{state})})
   try {
     const cells=[...page.container.querySelectorAll('tbody .cw-batch-cell')]
-    assert.ok(cells.some(cell=>cell.textContent===words.collectorOptions.subscribe));assert.equal(cells.some(cell=>cell.textContent==='subscribe'),false)
-    assert.equal(page.container.querySelector('.cw-batch-default')?.textContent,'默认')
+    // Vue 在文字与可选图标之间保留空格，校验实际可见的整段文案。
+    const labels=cells.map(cell=>cell.textContent.trimEnd())
+    assert.ok(labels.includes(words.collectorOptions.subscribe))
+    assert.equal(labels.includes('subscribe'),false)
+    assert.equal(page.container.querySelector('.cw-batch-default')?.textContent.trimEnd(),'默认')
     assert.equal(page.container.querySelector('.cw-batch-default')?.title,words.collectorBatch.defaultLayoutHint)
     assert.equal(point.managedConfiguration.byteLayout,undefined)
     delete rows.value[0].point.managedConfiguration.codec;await settle()
-    assert.ok([...page.container.querySelectorAll('.cw-batch-cell')].some(cell=>cell.textContent===words.collectorBatch.pluginType))
+    const missing=page.container.querySelector('.cw-batch-choice')
+    assert.equal(missing.textContent.trimEnd(),words.collectorBatch.chooseCodec)
+    assert.equal(missing.disabled,false)
     state.adapter.value={isAutoCodec:()=>true};grid.editable=key=>!['codec','byteLayout'].includes(key);await settle()
     const native=[...page.container.querySelectorAll('.cw-batch-cell')]
-    assert.ok(native.some(cell=>cell.textContent===words.collectorBatch.automaticType && cell.disabled && cell.title===words.collectorBatch.typeReadOnly))
-    assert.ok(native.some(cell=>cell.textContent===words.collectorBatch.notApplicable && cell.disabled && cell.title===words.collectorBatch.typeReadOnly))
+    assert.ok(native.some(cell=>cell.textContent.trimEnd()===words.collectorBatch.automaticType && cell.disabled && cell.title===words.collectorBatch.typeReadOnly))
+    assert.ok(native.some(cell=>cell.textContent.trimEnd()===words.collectorBatch.notApplicable && cell.disabled && cell.title===words.collectorBatch.typeReadOnly))
     rows.value[0].inputs={byteLayout:'invalid raw layout'};rows.value[0].fieldErrors={byteLayout:'invalid layout'};await settle()
-    const invalid=[...page.container.querySelectorAll('.cw-batch-cell')].find(cell=>cell.textContent==='invalid raw layout')
+    const invalid=[...page.container.querySelectorAll('.cw-batch-cell')].find(cell=>cell.textContent.trimEnd()==='invalid raw layout')
     assert.equal(invalid?.title,'error: invalid layout')
     assert.equal(point.managedConfiguration.byteLayout,undefined)
   }finally{page.close()}
@@ -477,7 +647,7 @@ test('点位编辑失焦、选择完成、确认公式时才触发保存，新�
     './ProcessingRules.vue':{__esModule:true,default:{setup(_, {expose}) {
       const { useProcessingRules } = load('views/data-collect/hook/useProcessingRules.ts')
       const rules=useProcessingRules(()=>model,()=>({dataType:{id:'double'}}))
-      expose({validate:rules.validate,error:rules.error})
+      expose({prepareValidation:rules.prepareValidation,error:rules.error})
       formula=rules.formulas.deadband
       const Formula = load('views/data-collect/components/workspace/ProcessingFormula.vue').default
       return ()=>vue.h(Formula,{editor:formula,saveOnFinish:true})
@@ -490,7 +660,7 @@ test('点位编辑失焦、选择完成、确认公式时才触发保存，新�
     model=draft.model.value
     return ()=>vue.h(Editor,{
       model, resolved:point.value, collector:collector.value, dirty:draft.dirty.value, saving:draft.saving.value,
-      error:draft.error.value, onApply:validate=>{pending=draft.apply(validate)}
+      error:draft.error.value, onApply:(validate,isCurrent)=>{pending=draft.apply(validate,isCurrent)}
     })
   }},{'a-input':require('ant-design-vue/lib/input').default,'a-popover':passthrough,'a-spin':passthrough,
     'a-input-number':passthrough,'a-textarea':TextArea,'a-button':require('ant-design-vue/lib/button').default,
@@ -701,4 +871,382 @@ test('scalar and array values preview on hover or focus, pin on click and keep p
       mouse(trigger,'click');await settle();mouse(document.body,'pointerdown');await settle();assert.equal(page.container.querySelector('.cw-value-inspector'),null)
     }finally{page.close()}
   }
+})
+
+test('点位清洗规则的失焦保存和显式应用等待当前解码类型并保留非法草稿', async () => {
+  const stub = { __esModule:true, default:passthrough }
+  const point = vue.ref({
+    id:'existing', name:'Meter', pointKey:'meter', provider:'test', address:'30001', configuration:{}, accessModes:['read'],
+    managedConfiguration:{ outlier:{ enabled:true, provider:'point-cleaning',
+      configuration:{ action:'rangePrevious', min:'0', max:'100', maxAgeMillis:30000 } } }
+  })
+  let allowed = true, model, draft, pending, rules
+  let updateGate, keyGate, nextValidation
+  const gate = () => ({ started:Promise.withResolvers(), response:Promise.withResolvers() })
+  const saves = [], creates = [], confirmed = []
+  const codecReplies = new Map()
+  const PermissionButton = { props:['disabled'], setup:(props, { slots }) =>
+    () => vue.h('button', { disabled:props.disabled }, slots.default?.()) }
+  const Decoding = { props:['model'], setup:props => () => vue.h('div',
+    ['hex', 'int16', 'int32'].map(codec => vue.h('button', {
+      type:'button', 'data-codec':codec,
+      onClick:() => { props.model.managedConfiguration.codec = codec },
+    }, codec))) }
+  const shared = loader()
+  const collector = vue.ref({id:'collector', configuration:{}})
+  const load = loader({
+    '@jetlinks-web-core/store':{useAuthStore:()=>({hasPermission:permission=>allowed && permission === 'data-collect:update'})},
+    '@jetlinks-web-core/components/Expression':{
+      useExpressionFunctions:()=>({functions:vue.ref([]),error:vue.ref(false)}),
+      ...shared('../../jetlinks-web-core/src/components/Expression/editor.ts'),
+      ...shared('../../jetlinks-web-core/src/components/Expression/arithmetic.ts'),
+      MathExpressionEditor:{inheritAttrs:false,setup:(_, {slots})=>()=>slots['view-tools']({finish:()=>true})},
+      MathExpressionView:passthrough, ArithmeticSteps:passthrough
+    },
+    './EditorIconPicker.vue':stub, './RuntimeCardMetrics.vue':stub, './PointValueDisplay.vue':stub,
+    './WorkspaceIcon.vue':stub, './PointDecoding.vue':{__esModule:true,default:Decoding}, '../../../../components/RenderComponents':stub,
+    '../../../../api/data-collect/collector':{_validateField:async(id, fields)=>{
+      if (!keyGate) return {success:true}
+      keyGate.started.resolve({id, fields})
+      return keyGate.response.promise
+    }},
+    '@jetlinks-web/utils':{onlyMessage(){}},
+    '../../../api/data-collect/collector':{
+      updatePoint:async(id,payload)=>{
+        saves.push({id,payload})
+        if (!updateGate) return {success:true,result:1}
+        updateGate.started.resolve()
+        return updateGate.response.promise
+      },
+      savePoint:async(payload)=>{ creates.push(payload); return {success:true,result:{id:'created'}} },
+      getPointDataType:codec=>new Promise(resolve=>codecReplies.set(codec, resolve)),
+      getCollectorError:async()=>({success:true,result:[]}),
+      getCollectorExpressionFunctions:async()=>[],
+    },
+    '../../hook/usePointPlugin':{usePointPlugin:()=>({loading:vue.ref(false),metadataLoading:vue.ref(false),error:vue.ref(''),source:vue.ref(),capabilities:vue.ref({autoCodec:false,accessModes:[{value:'read'}]})})},
+    './ProcessingRules.vue':{__esModule:true,default:{props:['model'],setup(props, {expose}) {
+      rules = load('views/data-collect/hook/useProcessingRules.ts').useProcessingRules(()=>props.model, ()=>({dataType:{id:'double'}}))
+      expose({prepareValidation:rules.prepareValidation, error:rules.error, codecTypeLoading:rules.codecTypeLoading})
+      const Fields = load('views/data-collect/components/workspace/PointProcessingFields.vue').default
+      // 与 ProcessingRules.vue 第 37～41 行一致：provider 加 v-model:configuration。
+      return ()=>vue.h(Fields,{
+        provider:props.model.managedConfiguration.outlier.provider,
+        configuration:props.model.managedConfiguration.outlier.configuration,
+        'onUpdate:configuration':value=>{ props.model.managedConfiguration.outlier.configuration = value },
+      })
+    }}}
+  })
+  const Editor = load('views/data-collect/components/workspace/PointEditor.vue').default
+  const {usePointDraft} = load('views/data-collect/hook/usePointDraft.ts')
+  const {stateValue} = load('types/workspace.ts')
+  const page = mount({setup(){
+    draft = usePointDraft(point, collector, async(_oldId, value)=>{ confirmed.push(value) })
+    return ()=>{
+      model = draft.model.value
+      return vue.h(Editor,{
+        key:`${collector.value.id}:${model.id}:${stateValue(model.state)}:${draft.revision.value}`,
+        model, resolved:point.value, collector:collector.value, dirty:draft.dirty.value, saving:draft.saving.value,
+        error:draft.error.value, onRestore:draft.restore, onApply:(validate, isCurrent)=>{
+          const completed = nextValidation
+          nextValidation = undefined
+          pending = draft.apply(async () => {
+            await validate()
+            completed?.resolve()
+          }, isCurrent)
+        }
+      })
+    }
+  }},{'a-input':require('ant-design-vue/lib/input').default,'a-popover':passthrough,'a-spin':passthrough,
+    'a-input-number':passthrough,'a-textarea':TextArea,'a-button':require('ant-design-vue/lib/button').default,
+    'a-alert':passthrough,'a-skeleton':passthrough,'j-permission-button':PermissionButton})
+  const label = key => key.split('.').reduce((value,name)=>value?.[name],words) || key
+  const field = name => {
+    const target = label(name)
+    const node = [...page.container.querySelectorAll('.cw-processing-phrase input')].find(item=>item.getAttribute('aria-label') === target)
+    assert.ok(node, `未找到无障碍名称为 ${target} 的输入控件`)
+    return node
+  }
+  const type = async (input, value) => {
+    input.focus()
+    input.value = value
+    input.dispatchEvent(new dom.window.Event('input',{bubbles:true}))
+    await settle()
+  }
+  const blur = async input => {
+    input.blur()
+    await settle()
+    if (pending) await pending
+    await settle()
+  }
+  try {
+    await settle()
+    assert.equal(field('pointProcessing.maxAge').value,'30000')
+    for (const raw of ['','0','1.5','-1','9007199254740992']) {
+      const age = field('pointProcessing.maxAge')
+      assert.equal(saves.length, 0)
+      assert.equal(creates.length, 0)
+      await type(age, raw)
+      assert.equal(saves.length, 0, '输入非法有效期时不更新')
+      assert.equal(creates.length, 0, '输入非法有效期时不创建')
+      assert.equal(age.value, raw, '草稿保留原文')
+      assert.equal(model.managedConfiguration.outlier.configuration.maxAgeMillis, raw)
+      assert.equal(rules.error.value, label('pointProcessing.invalidMaxAge'))
+      await blur(age)
+      assert.equal(saves.length, 0, '非法有效期失焦后不更新')
+      assert.equal(creates.length, 0, '非法有效期失焦后不创建')
+      assert.equal(field('pointProcessing.maxAge').value, raw, '失焦后草稿保留原文')
+      assert.equal(model.managedConfiguration.outlier.configuration.maxAgeMillis, raw)
+      assert.equal(rules.error.value, label('pointProcessing.invalidMaxAge'))
+    }
+    const age = field('pointProcessing.maxAge')
+    await type(age, '1000')
+    assert.equal(rules.error.value, '')
+    assert.equal(saves.length, 0, '修正后失焦前不更新')
+    assert.equal(creates.length, 0)
+    await blur(age)
+    assert.equal(saves.length, 1, '失焦后仅一次更新')
+    assert.equal(creates.length, 0)
+    assert.equal(saves[0].id, 'existing')
+    const maxAgeMillis = saves[0].payload.managedConfiguration.outlier.configuration.maxAgeMillis
+    assert.equal(maxAgeMillis, 1000)
+    assert.equal(typeof maxAgeMillis, 'number')
+    const max = field('collectorProcessing.max')
+    await type(max, '9007199254740994')
+    await blur(max)
+    const min = field('collectorProcessing.min')
+    await type(min, '9007199254740993e0')
+    await blur(min)
+    const latest = saves.at(-1).payload.managedConfiguration.outlier.configuration
+    assert.equal(latest.max,'9007199254740994')
+    assert.equal(latest.min,'9007199254740993e0')
+    assert.equal(typeof latest.max,'string')
+    assert.equal(typeof latest.min,'string')
+    const deniedBefore = saves.length
+    allowed = false
+    const deniedMin = field('collectorProcessing.min')
+    await type(deniedMin, '1')
+    await blur(deniedMin)
+    assert.equal(saves.length, deniedBefore, '无更新权限失焦不自动更新')
+    allowed = true
+    const selectCodec = async codec => {
+      page.container.querySelector(`[data-codec="${codec}"]`).click()
+      await settle()
+    }
+    const replyCodec = (codec, type) => {
+      const reply = codecReplies.get(codec)
+      assert.ok(reply, `未发起 ${codec} 的类型查询`)
+      codecReplies.delete(codec)
+      reply({success:true,result:type ? {dataType:{id:type}} : {}})
+    }
+    const finishCodec = async (codec, type) => {
+      replyCodec(codec, type)
+      await settle()
+      if (pending) await pending
+      await settle()
+    }
+    await selectCodec('hex')
+    assert.equal(saves.length, deniedBefore, '文本解码器详情等待中不发送 PUT')
+    await finishCodec('hex', 'string')
+    assert.equal(saves.length, deniedBefore, '文本解码器与原规则不兼容')
+    assert.equal(model.managedConfiguration.codec, 'hex')
+    assert.ok(rules.error.value)
+
+    await selectCodec('int16')
+    await selectCodec('int32')
+    await finishCodec('int16', 'string')
+    assert.equal(saves.length, deniedBefore, '迟到响应不能放行新解码器')
+    assert.equal(rules.codecTypeLoading.value, true)
+    assert.equal(rules.error.value, '')
+    await finishCodec('int32', 'int')
+    assert.equal(saves.length, deniedBefore + 1)
+    assert.equal(saves.at(-1).payload.managedConfiguration.codec, 'int32')
+
+    for (const secondTypePending of [false, true]) {
+      const before = saves.length
+      const originalCodec = model.managedConfiguration.codec
+      const numericCodec = originalCodec === 'int32' ? 'int16' : 'int32'
+      const renamed = secondTypePending ? 'Meter B' : 'Meter A'
+      const name = page.container.querySelector('.cw-name-field input')
+      const renameGate = gate()
+      updateGate = renameGate
+      await type(name, renamed)
+      name.blur()
+      await renameGate.started.promise
+      const renaming = pending
+      assert.equal(saves.length, before + 1)
+      assert.equal(saves[before].payload.name, renamed)
+
+      await selectCodec('hex')
+      const validated = Promise.withResolvers()
+      nextValidation = validated
+      replyCodec('hex')
+      await validated.promise
+      const obsolete = pending
+      assert.notEqual(obsolete, renaming)
+      assert.equal(saves.length, before + 1, '未知类型校验通过后等待前序 PUT')
+
+      await selectCodec(numericCodec)
+      await selectCodec('hex')
+      replyCodec(numericCodec, 'int')
+      if (!secondTypePending) replyCodec('hex', 'string')
+      await settle()
+      assert.equal(rules.codecTypeLoading.value, secondTypePending)
+      if (!secondTypePending) assert.ok(rules.error.value)
+
+      updateGate = undefined
+      renameGate.response.resolve({success:true,result:1})
+      await Promise.all([renaming, obsolete])
+      await settle()
+      assert.equal(saves.length, before + 1, '重选同一解码器后仅前序改名 PUT 完成')
+      assert.equal(confirmed[before].name, renamed, '已发送的改名 PUT 仍正常确认')
+      assert.equal(confirmed[before].managedConfiguration.codec, originalCodec)
+      assert.equal(draft.error.value, '')
+      assert.equal(draft.dirty.value, true)
+      assert.equal(model.managedConfiguration.codec, 'hex')
+      if (secondTypePending) await finishCodec('hex', 'string')
+      assert.ok(rules.error.value)
+
+      await selectCodec(numericCodec)
+      await finishCodec(numericCodec, 'int')
+      assert.equal(saves.length, before + 2, '最新的合法数值类型只更新一次')
+      assert.equal(saves.at(-1).payload.managedConfiguration.codec, numericCodec)
+      assert.equal(saves.at(-1).payload.name, renamed)
+      assert.equal(draft.dirty.value, false)
+    }
+
+    const action = key => [...page.container.querySelectorAll('.cw-editor-footer button')]
+      .find(button => button.textContent.replace(/\s+/g, '') === label(key).replace(/\s+/g, ''))
+    const retry = () => action('collectorWorkspace.retry')
+    const restore = () => action('collectorWorkspace.restore')
+    const initial = point.value
+    const other = {
+      ...initial, id:'other', name:'Other', pointKey:'other'
+    }
+    for (const scenario of ['retry', 'continue', 'clean']) {
+      const before = saves.length
+      const originalCodec = model.managedConfiguration.codec
+      const renameGate = gate()
+      updateGate = renameGate
+      const name = page.container.querySelector('.cw-name-field input')
+      const renamed = `Meter ${scenario}`
+      await type(name, renamed)
+      name.blur()
+      await renameGate.started.promise
+      const renaming = pending
+
+      if (scenario !== 'clean') {
+        const numericCodec = originalCodec === 'int32' ? 'int16' : 'int32'
+        await selectCodec(numericCodec)
+        const validated = Promise.withResolvers()
+        nextValidation = validated
+        replyCodec(numericCodec, 'int')
+        await validated.promise
+        assert.notEqual(pending, renaming)
+      }
+      const queued = pending
+      const nextCodec = model.managedConfiguration.codec
+      const originalDraft = model
+      const originalEditor = page.container.querySelector('.cw-editor')
+      assert.equal(saves.length, before + 1)
+      point.value = other
+      await settle()
+      assert.equal(model.id, other.id)
+      assert.equal(originalEditor.isConnected, false)
+      point.value = initial
+      await settle()
+      assert.equal(model, originalDraft)
+      assert.notEqual(page.container.querySelector('.cw-editor'), originalEditor)
+      assert.equal(draft.dirty.value, true)
+      assert.equal(draft.saving.value, true)
+      assert.equal(retry(), undefined)
+      assert.equal(restore(), undefined)
+      replyCodec(nextCodec, 'int')
+      await settle()
+      assert.equal(rules.error.value, '')
+
+      const currentName = page.container.querySelector('.cw-name-field input')
+      assert.equal(currentName.value, renamed)
+      if (scenario === 'continue') await type(currentName, 'Meter continued')
+
+      updateGate = undefined
+      renameGate.response.resolve({success:true,result:1})
+      await Promise.all([renaming, queued])
+      await settle()
+      assert.equal(saves.length, before + 1, '重挂后只确认已经发出的改名 PUT')
+      assert.equal(confirmed[before].managedConfiguration.codec, originalCodec)
+      assert.equal(draft.saving.value, false)
+      assert.equal(draft.error.value, '')
+      assert.equal(draft.dirty.value, scenario !== 'clean')
+      assert.equal(model.managedConfiguration.codec, nextCodec)
+
+      if (scenario === 'retry') {
+        assert.equal(restore()?.disabled, false)
+        assert.equal(retry()?.disabled, false)
+        retry().click()
+        await pending
+        await settle()
+      } else {
+        assert.equal(retry(), undefined)
+        assert.equal(restore(), undefined)
+        if (scenario === 'continue') await blur(currentName)
+      }
+      assert.equal(saves.length, before + (scenario === 'clean' ? 1 : 2))
+      assert.equal(saves.at(-1).payload.managedConfiguration.codec, nextCodec)
+      assert.equal(saves.at(-1).payload.name, scenario === 'continue' ? 'Meter continued' : renamed)
+      assert.equal(draft.dirty.value, false)
+      assert.equal(retry(), undefined)
+      assert.equal(restore(), undefined)
+    }
+
+    point.value = {...confirmed.at(-1), id:'_new:1'}
+    await settle()
+    await finishCodec(model.managedConfiguration.codec, 'int')
+    const newBefore = saves.length
+    const newMin = field('collectorProcessing.min')
+    await type(newMin, '2')
+    await blur(newMin)
+    assert.equal(saves.length, newBefore, '新建点位失焦不自动更新')
+    assert.equal(creates.length, 0, '新建点位仅点击应用才创建')
+    const apply = () => action('collectorWorkspace.apply')
+    await selectCodec('hex')
+    assert.equal(apply().disabled, true)
+    apply().click()
+    assert.equal(creates.length, 0, '文本解码器详情等待中不发送 POST')
+    await finishCodec('hex', 'string')
+    assert.equal(apply().disabled, true)
+    assert.equal(creates.length, 0)
+    await selectCodec('int16')
+    await finishCodec('int16')
+    assert.equal(apply().disabled, false)
+    const identifierGate = gate()
+    keyGate = identifierGate
+    apply().click()
+    const obsolete = pending
+    assert.deepEqual(await identifierGate.started.promise, {
+      id:collector.value.id, fields:{pointKey:'meter', id:undefined}
+    })
+    assert.equal(creates.length, 0, '显式应用等待标识校验')
+
+    await selectCodec('int32')
+    await selectCodec('int16')
+    replyCodec('int32', 'int')
+    replyCodec('int16', 'int')
+    await settle()
+    assert.equal(rules.error.value, '')
+    assert.equal(rules.codecTypeLoading.value, false)
+    keyGate = undefined
+    identifierGate.response.resolve({success:true,result:{passed:true}})
+    await obsolete
+    await settle()
+    assert.equal(creates.length, 0, '已过期的显式应用和选择完成均不创建点位')
+    assert.equal(draft.error.value, '')
+    assert.equal(draft.dirty.value, true)
+
+    assert.equal(apply().disabled, false)
+    apply().click()
+    await pending
+    assert.equal(creates.length, 1)
+    assert.equal(creates[0].managedConfiguration.codec, 'int16')
+    assert.equal(confirmed.at(-1).id, 'created')
+  } finally {page.close()}
 })

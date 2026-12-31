@@ -1,9 +1,14 @@
 <template>
   <a-drawer :open="open" width="min(520px,100vw)" root-class-name="cw-metric-drawer" @close="$emit('close')">
     <template #title><div class="cw-metric-drawer-title"><WorkspaceIcon :object="object" :size="20" /><span><strong>{{ object.name }}</strong><small>{{ $t('collectorMonitoring.monitoring') }}</small></span></div></template>
-    <template #extra><WorkspaceStatus v-if="object.runtime" :object="object" /></template>
+    <template #extra>
+      <span v-if="status">{{ status.configuration }}</span>
+      <WorkspaceStatus v-if="status ? status.runtime !== 'disabled' : object.runtime" :object="object" :runtime-state="status?.runtime" />
+    </template>
     <div class="cw-metric-browser">
       <div class="cw-monitoring-meta"><span v-if="object.monitoring"><AIcon type="ClusterOutlined" /> {{ object.monitoring.nodeCount }} {{ $t('collectorMonitoring.nodes') }}</span><time>{{ sampledAt }}</time></div>
+      <p v-if="status?.hint" class="cw-monitoring-empty">{{ status.hint }}</p>
+      <p v-if="status && object.runtime" class="cw-monitoring-empty">{{ $t('collectorObjectState.nodeReport') }} · {{ [object.runtime.execution?.role, object.runtime.state, object.runtime.runtimeState].map(value => value || '—').join(' / ') }}</p>
       <p v-if="object.runtime?.execution?.assignedNode" class="cw-monitoring-meta">
         <span>{{ $t(object.runtime.execution.ownerEpoch != null ? 'collectorScheduling.runningOn' : 'collectorScheduling.targetNode') }}</span>
         <strong>{{ object.runtime.execution.ownerEpoch != null ? object.runtime.serverId : object.runtime.execution.assignedNode }}</strong>
@@ -19,7 +24,7 @@
         <a-input v-model:value="query" allow-clear :placeholder="$t('collectorMonitoring.searchMetrics')"><template #prefix><AIcon type="icon-gaojingzhongxin-zhinengsousuo-sousuo" /></template></a-input>
         <a-select v-if="nodes.length > 1" v-model:value="nodeId" :options="nodeOptions" option-label-prop="label" :aria-label="$t('collectorMonitoring.allNodes')" :dropdown-match-select-width="false">
           <template #suffixIcon><AIcon type="ClusterOutlined" /></template>
-          <template #option="option"><span class="cw-metric-node-option"><AIcon type="ClusterOutlined" /><span>{{ option.label }}<small>{{ option.value ? $t(option.available ? 'collectorRuntime.states.running' : 'collectorWorkspace.unavailable') : `${nodes.length} ${$t('collectorMonitoring.nodes')}` }}</small></span></span></template>
+          <template #option="option"><span class="cw-metric-node-option"><AIcon type="ClusterOutlined" /><span>{{ option.label }}<small>{{ option.value ? $t(option.available ? 'collectorObjectState.available' : 'collectorWorkspace.unavailable') : `${nodes.length} ${$t('collectorMonitoring.nodes')}` }}</small></span></span></template>
         </a-select>
       </div>
       <p v-if="metadataError" class="cw-metric-notice">{{ $t('collectorMonitoring.metadataUnavailable') }}</p>
@@ -55,13 +60,16 @@ import WorkspaceStatus from './WorkspaceStatus.vue'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import RuntimeFailureNotice from './RuntimeFailureNotice.vue'
 
-const props=defineProps<{open:boolean;object:CollectorObject;kind:EntityKind;nodes:Array<{serverId:string;available:boolean;rows:ReturnType<typeof runtimeMetricRows>}>;loading:boolean;metadataError:boolean}>()
+const props=defineProps<{open:boolean;object:CollectorObject;kind:EntityKind;status?:{configuration:string;runtime:string;hint:string};nodes:Array<{serverId:string;available:boolean;rows:ReturnType<typeof runtimeMetricRows>}>;loading:boolean;metadataError:boolean}>()
 const emit=defineEmits<{close:[];diagnosticVisibility:[visible:boolean]}>()
 function diagnosticsChanged(keys:string|number|Array<string|number>) { emit('diagnosticVisibility',Array.isArray(keys) ? keys.includes('diagnostic') : keys === 'diagnostic') }
 const {t,locale}=useI18n()
 const query=ref(''),nodeId=ref('')
 const showMissing=ref(false)
-const sampledAt=computed(()=>props.object.monitoring?.timestamp ? dayjs(props.object.monitoring.timestamp).format('HH:mm:ss') : t('collectorMonitoring.empty.waiting'))
+const sampledAt=computed(()=>{
+  const timestamp = props.object.monitoring?.timestamp || props.object.runtime?.metrics?.sampledAt
+  return timestamp ? dayjs(timestamp).format('HH:mm:ss') : t('collectorMonitoring.empty.waiting')
+})
 const formatter=computed(()=>new Intl.NumberFormat(locale.value,{maximumFractionDigits:2}))
 const number=(value:number)=>formatter.value.format(value)
 const rates=computed(()=>(props.kind === 'channel' ? [

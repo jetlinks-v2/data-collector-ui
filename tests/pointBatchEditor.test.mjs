@@ -13,7 +13,7 @@ const clone=value=>Array.isArray(value)?value.map(clone):value && typeof value==
 const v={...vue,onBeforeUnmount(){},onMounted(){}}
 function environment() {
   const current=new Map(),calls=[],deletions=[],retained=[],metadataCalls=[]
-  let failAt=0,saveCount=0
+  let failAt=0,saveCount=0,refreshCount=0,summaryCount=0,keyQueryCount=0
   const codecCatalog={codecs:vue.ref([{id:'int16',name:'16位整数'},{id:'ieee754_float32',name:'32位浮点'}])}
   const api={
     async queryPointMetadata(provider,input){metadataCalls.push({provider,input:clone(input)});return {success:true,result:{autoCodec:false,supportCodecs:codecCatalog.codecs.value,accessModes:['read','write','subscribe'].map(value=>({value}))}}},
@@ -30,13 +30,19 @@ function environment() {
       if(id==='vue-i18n')return {useI18n:()=>({t:key=>key,te:()=>true})}
       if(id==='lodash-es')return {cloneDeep:clone,isEqual:isDeepStrictEqual,get,set}
       if(id.includes('/api/data-collect/collector'))return api
+      if(id.includes('/api/data-collect/workspace'))return {listWorkspacePoints:async query=>{summaryCount++;return {success:true,result:query.terms.find(term=>term.column==='id').value.flatMap(id=>current.has(id)?[clone(current.get(id))]:[])}}}
+      if(id==='./useWorkspacePointPaging')return {queryWorkspacePointTargets:async terms=>{
+        keyQueryCount++
+        const owner=terms.find(term=>term.column==='collectorId')?.value, keys=terms.find(term=>term.column==='pointKey')?.value
+        return [...current.values()].filter(point=>(!owner || point.collectorId===owner) && (!keys || keys.includes(point.pointKey))).map(clone)
+      }}
       if(id.includes('types/workspace'))return {accessValues:p=>(p.accessModes||[]).map(value=>typeof value==='string'?value:value.value),stateValue:value=>typeof value==='string'?value:value?.value||''}
       if(id==='./usePointCodecs')return {usePointCodecs:()=>codecCatalog}
       if(id==='./usePointBatchDecoding')return load('views/data-collect/hook/usePointBatchDecoding.ts')
       if(id==='./useBatchDraftStorage')return {useBatchDraftStorage:()=>({restore:()=>clone(retained),flush(){},failed:vue.ref(false),available:vue.ref(true)})}
       if(id.endsWith('/Config/data'))return load('views/data-collect/components/Config/data.ts')
       const name=id.split('/').at(-1)
-      if(['pointBatchDraft','pointBatchClipboard','pointBatchFilter','workspaceList','pointBatchColumns','pointBatchCell','pointBatchImport','configOptions'].includes(name))return load('utils/'+name+'.ts')
+      if(['pointBatchDraft','pointBatchClipboard','pointBatchFilter','workspaceList','workspaceObjectStatus','pointBatchColumns','pointBatchCell','pointBatchImport','configOptions'].includes(name))return load('utils/'+name+'.ts')
       return require(id)
     }
     new Function('require','module','exports',code)(resolve,module,module.exports)
@@ -51,8 +57,8 @@ function environment() {
     isAutoCodec(){return false},
   }
   const collector=vue.ref({id:'c',name:'Collector',provider:'test',configuration:{}}),directory=vue.ref([])
-  const state=load('views/data-collect/hook/usePointBatchEditor.ts').usePointBatchEditor(collector,directory,vue.ref(adapter),async()=>{})
-  return {state,current,calls,deletions,retained,metadataCalls,api,load,failAt:value=>{failAt=value},collector,directory}
+  const state=load('views/data-collect/hook/usePointBatchEditor.ts').usePointBatchEditor(collector,directory,vue.ref(adapter),async()=>{refreshCount++})
+  return {state,current,calls,deletions,retained,metadataCalls,api,load,failAt:value=>{failAt=value},collector,directory,counts:()=>({refreshCount,summaryCount,keyQueryCount})}
 }
 const point=(id='existing')=>({id,name:'Old name',pointKey:`key_${id}`,provider:'test',collectorId:'c',interval:1000,accessModes:[{value:'read',text:'读'}],configuration:{address:'40001',quantity:1,custom:'keep'},managedConfiguration:{codec:'int16',conversion:{formula:'value*10'}}})
 test('restored drafts revalidate after the current adapter is ready without dropping invalid input', async () => {
@@ -279,12 +285,30 @@ test('partially completed deletion retains only failed rows and retries the rema
   await state.confirmSave();assert.deepEqual(deletions,[['a','b'],['b']]);assert.equal(state.rows.value.length,0)
 })
 test('deleted keys may be reused by a new row and removal completes before the replacement save',async()=>{
-  const {state,current,directory,calls,deletions,failAt}=environment();current.set('existing',point());directory.value=[point()];await state.start(['existing'])
+  const {state,current,directory,calls,deletions,failAt,counts}=environment();current.set('existing',point());directory.value=[point()];await state.start(['existing'])
   state.remove(['existing']);const row=state.add();row.point.name='Replacement';row.point.pointKey=point().pointKey
   state.change(row,'address','40002');assert.equal(state.counts.value.errors,0)
-  failAt(1);await state.confirmSave();assert.deepEqual(deletions,[['existing']]);assert.equal(directory.value.length,0)
+  failAt(1);await state.confirmSave();assert.deepEqual(deletions,[['existing']]);assert.equal(directory.value.length,0);assert.equal(counts().refreshCount,1);assert.match(state.error.value,/network failed/)
   failAt(0);await state.confirmSave();assert.equal(calls.length,2);assert.equal(state.dirty.value,false)
   assert.equal(current.has('existing'),false);assert.equal(current.get(row.key).pointKey,point().pointKey)
+})
+test('a complete owner directory supplies addresses and keys without extra directory reads',async()=>{
+  const {state,current,directory,counts}=environment()
+  directory.value=[point('a'),point('b')]
+  for(const item of directory.value)current.set(item.id,item)
+  await state.start(['a'],'Selected',directory.value)
+  assert.equal(state.ready.value,true);assert.equal(state.rows.value[0].address,'40001')
+  assert.equal(counts().summaryCount,0);assert.equal(counts().keyQueryCount,0)
+})
+test('a missing restored draft remains visible and blocks saving until explicitly restored',async()=>{
+  const {state,current,retained,calls,load}=environment()
+  const row=load('utils/pointBatchDraft.ts').batchRow(point('missing'),state.adapter.value)
+  row.point.name='Unfinished';retained.push(row);current.set('other',point('other'))
+  await state.start(['other'])
+  assert.equal(state.ready.value,false);assert.equal(state.open.value,true);assert.equal(state.rows.value[0].key,'missing')
+  await state.confirmSave();assert.equal(calls.length,0)
+  state.toggle('missing');await state.restoreSelected();assert.equal(state.rows.value.length,0)
+  assert.equal(state.ready.value,false)
 })
 test('Excel headers in a different order produce only a local draft until confirm',async()=>{
   const {state,calls}=environment();await state.start()

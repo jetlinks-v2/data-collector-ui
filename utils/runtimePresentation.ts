@@ -161,7 +161,12 @@ export function metricPriority(definition?: MetricDefinition): number {
 export function actionTone(action: RecordedAction): 'ok' | 'warn' | 'bad' | 'gray' {
   const attributes = action.attributes || {}
   const code = Number(attributes.code)
-  if (action.errorType || action.status === 'failed' || attributes.success === false || (Number.isFinite(code) && (code >>> 31) === 1)) return 'bad'
+  if (action.errorType || action.status === 'failed' || attributes.success === false) return 'bad'
+  // 量程清洗用通用 Bad 表示样本被过滤，保留具体故障码的异常判定。
+  if (action.action === 'outlier' && action.status === 'completed' && !action.errorMessage
+    && attributes.decision === 'filtered' && (code === 0x80000000 || code === -2147483648)
+    && (attributes.reason === 'rangeNoPrevious' || attributes.reason === 'rangeExpired' || attributes.reason === 'rangeInvalid')) return 'gray'
+  if (Number.isFinite(code) && (code >>> 31) === 1) return 'bad'
   if (action.status === 'cancelled' || attributes.decision === 'filtered') return 'gray'
   if (action.status === 'running' || action.status === 'created') return 'warn'
   if (attributes.decision && !['accepted', 'passed'].includes(String(attributes.decision))) return 'warn'

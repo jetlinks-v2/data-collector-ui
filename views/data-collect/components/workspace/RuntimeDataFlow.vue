@@ -8,14 +8,18 @@
       </div>
     </div>
     <div v-if="point && cadence && compact" class="cw-cadence-inline" :class="{'is-stale':stale}" :title="intervalHint">
-      <span><AIcon type="FieldTimeOutlined" />{{ $t('collectorMonitoring.path.every',{time:milliseconds(expected)}) }}</span>
-      <span class="cw-cadence-current"><span>{{ $t(stale ? 'collectorMonitoring.previousInterval' : 'collectorMonitoring.scheduledInterval') }}</span><strong>{{ actual == null ? $t(cadence.count ? 'collectorMonitoring.awaitingMore' : 'collectorMonitoring.awaitingFirst') : milliseconds(actual) }}</strong></span>
+      <span><AIcon type="FieldTimeOutlined" />{{ $t('collectorMonitoring.scheduledEvery', { time: intervalText(cadence.expectedMillis) }) }}</span>
+      <span v-if="actual == null" class="cw-cadence-waiting">{{ waitingText }}</span>
+      <span v-else class="cw-cadence-current">
+        <span>{{ $t(stale ? 'collectorMonitoring.previousInterval' : 'collectorMonitoring.actual') }}</span>
+        <strong>{{ intervalText(actual) }}</strong>
+      </span>
     </div>
     <div v-else-if="point && cadence" class="cw-read-cadence" :class="{'is-stale':stale}" :title="intervalHint">
       <div class="cw-cadence-heading"><span><AIcon type="FieldTimeOutlined" />{{ $t('collectorMonitoring.path.every',{time:milliseconds(expected)}) }}</span><span>{{ $t(stale ? 'collectorMonitoring.previousInterval' : 'collectorMonitoring.arrivalInterval') }}</span></div>
       <div class="cw-read-interval" role="img" :aria-label="intervalHint">
         <span>{{ $t('collectorMonitoring.path.previousRead') }}</span>
-        <div class="cw-read-gap" :class="{'is-waiting':actual == null}"><i /><time>{{ actual == null ? $t(cadence.count ? 'collectorMonitoring.awaitingMore' : 'collectorMonitoring.awaitingFirst') : milliseconds(actual) }}</time><i /></div>
+        <div class="cw-read-gap" :class="{'is-waiting':actual == null}"><i /><time>{{ actual == null ? waitingText : milliseconds(actual) }}</time><i /></div>
         <span>{{ $t('collectorMonitoring.path.currentRead') }}</span>
       </div>
     </div>
@@ -87,10 +91,29 @@ const milliseconds=(value?:number)=>{
   const display=formatMetricQuantity(value,'milliseconds',number)!
   return `${display.value} ${display.unit}`
 }
-const intervalHint=computed(()=>{
-  if(!cadence.value)return t('collectorMonitoring.averageArrivalHint',{actual:milliseconds(actual.value),age:milliseconds(monitoring.value?.receivedAgeNanos == null ? undefined : monitoring.value.receivedAgeNanos/1e6)})
-  if(cadence.value && actual.value == null)return `${t('collectorMonitoring.configured')} ${milliseconds(expected.value)} · ${t('collectorMonitoring.actual')} ${t(cadence.value.count ? 'collectorMonitoring.awaitingMore' : 'collectorMonitoring.awaitingFirst')}`
-  return cadence.value ? t('collectorMonitoring.scheduledIntervalHint',{actual:milliseconds(actual.value),difference:`${actual.value! >= cadence.value.expectedMillis ? '+' : '−'}${milliseconds(Math.abs(actual.value!-cadence.value.expectedMillis))}`}) : t('collectorMonitoring.intervalHint',{expected:milliseconds(expected.value),actual:actual.value == null ? t(`collectorMonitoring.empty.${intervalEmpty.value}`) : milliseconds(actual.value),collection:milliseconds(monitoring.value?.collectionIntervalNanos == null ? undefined : monitoring.value.collectionIntervalNanos/1e6),output:milliseconds(monitoring.value?.outputIntervalNanos == null ? undefined : monitoring.value.outputIntervalNanos/1e6)})
+const waitingText = computed(() => t(cadence.value?.count ? 'collectorMonitoring.awaitingMore' : 'collectorMonitoring.awaitingFirst'))
+// 卡片和列表按设置周期统一单位，避免 1 秒附近的抖动让实际间隔在秒与毫秒间跳动。
+const intervalFormat = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 3 }))
+function intervalText(millis: number) {
+  if (!cadence.value || millis < 1) return milliseconds(millis)
+  const expected = cadence.value.expectedMillis
+  if (expected < 1000) return `${number(millis)} ms`
+  const [scale, unit] = expected >= 3600000 ? [3600000, 'h'] as const
+    : expected >= 60000 ? [60000, 'min'] as const : [1000, 's'] as const
+  return `${intervalFormat.value.format(millis / scale)} ${unit}`
+}
+const intervalHint = computed(() => {
+  if (!cadence.value) return t('collectorMonitoring.averageArrivalHint', {
+    actual: milliseconds(actual.value),
+    age: milliseconds(monitoring.value?.receivedAgeNanos == null ? undefined : monitoring.value.receivedAgeNanos / 1e6)
+  })
+  const configured = t('collectorMonitoring.scheduledEvery', { time: milliseconds(cadence.value.expectedMillis) })
+  if (actual.value == null) return `${configured} · ${waitingText.value}`
+  const difference = actual.value - cadence.value.expectedMillis
+  return `${configured} · ${t('collectorMonitoring.scheduledIntervalHint', {
+    actual: milliseconds(actual.value),
+    difference: `${difference >= 0 ? '+' : '−'}${milliseconds(Math.abs(difference))}`
+  })}`
 })
 const segments=computed(()=>{
   const values=monitoring.value?.outcomes

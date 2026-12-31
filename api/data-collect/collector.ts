@@ -64,8 +64,8 @@ export const queryPoint = (data: any) =>
 export const pointDetail = (id: string) =>
     request.get(`/data-collect/point/${id}`);
 
-export const queryPointCount = (data: any) =>
-    request.post(`/data-collect/point/_count`, data);
+export const queryPointCount = (data: any, signal?: AbortSignal) =>
+    request.post(`/data-collect/point/_count`, data, { signal });
 
 export const queryPointStatistics = (data: any) =>
     request.post(`/data-collect/point/count/statistics`, data);

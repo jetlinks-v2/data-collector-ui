@@ -140,7 +140,7 @@
           type="primary"
           :hasPermission="isNew ? 'data-collect:add' : 'data-collect:update'"
           :loading="saving"
-          :disabled="!dirty || !!rules?.error || !!pluginError || !!plugin.error.value || plugin.metadataLoading.value"
+          :disabled="!dirty || !!rules?.error || !!pluginError || !!plugin.error.value || plugin.metadataLoading.value || rules?.codecTypeLoading"
           @click="apply"
         >
           <AIcon :type="isNew ? 'CheckOutlined' : 'ReloadOutlined'" />
@@ -178,7 +178,7 @@ const props = defineProps<{
 }>()
 const isNew = computed(() => props.model.id.startsWith('_new:'))
 const emit = defineEmits<{
-  apply: [validate: () => Promise<unknown>]
+  apply: [validate: () => Promise<void>, isCurrent: () => boolean]
   restore: []
   cancelNew: []
   close: []
@@ -199,8 +199,9 @@ async function validateKey() {
 }
 const auth = useAuthStore()
 const formulaPending = computed(() => processingPending(props.model))
-// 切换点位时，等待插件信息的修改会随草稿保留，重新打开后由用户决定是否重试。
-const recovered = ref(props.dirty && !props.saving && !formulaPending.value)
+// 重挂时保留脏草稿的恢复入口，等前序保存结束后由用户决定是否重试。
+const savingOnMount = props.saving
+const recovered = ref(props.dirty && !formulaPending.value)
 watch(() => props.dirty, dirty => { if (!dirty) recovered.value = false })
 const showRecovery = computed(() => props.dirty && !props.saving && !formulaPending.value &&
   (recovered.value || props.error || pluginError.value || plugin.error.value || rules.value?.error || !auth.hasPermission('data-collect:update')))
@@ -226,23 +227,24 @@ function finishInput(event: FocusEvent) {
 // 插件初始化和实时数据回显不触发保存。文本等失焦，选择器和规则在本轮联动结束后提交。
 watch(() => props.model, () => {
   if (isNew.value || !interacted) return
+  if (savingOnMount) recovered.value = false
   pendingEdit = true
   saveEdit()
 }, { deep: true, flush: 'post' })
-watch([plugin.loading, plugin.metadataLoading, formulaPending], saveEdit, { flush: 'post' })
+watch([plugin.loading, plugin.metadataLoading, formulaPending, () => rules.value?.codecTypeLoading], saveEdit, { flush: 'post' })
 function saveEdit() {
-  if (!pendingEdit || typing || plugin.loading.value || plugin.metadataLoading.value || formulaPending.value) return
+  if (!pendingEdit || typing || plugin.loading.value || plugin.metadataLoading.value || formulaPending.value || rules.value?.codecTypeLoading) return
   pendingEdit = false
   if (props.dirty || props.saving) apply()
 }
 function apply() {
   if (!isNew.value && !auth.hasPermission('data-collect:update')) return
-  if (!form.value || !rules.value || rules.value.error || pluginError.value || plugin.error.value || plugin.loading.value) return
+  if (!form.value || !rules.value || rules.value.codecTypeLoading || rules.value.error || pluginError.value || plugin.error.value || plugin.loading.value) return
   const editor = form.value
-  const processing = rules.value
+  const validation = rules.value.prepareValidation()
   emit('apply', async () => {
-    await processing.validate()
+    await validation.validate()
     await editor.validate()
-  })
+  }, validation.isCurrent)
 }
 </script>

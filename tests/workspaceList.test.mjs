@@ -36,6 +36,21 @@ test('state counts equal the searched filter scope and do not guess unloaded run
   assert.deepEqual(Object.keys(workspaceStateCounts(rows,undefined,new Map())).sort(),['','disabled','enabled'])
   assert.equal(workspaceStateCounts([],undefined,new Map()).protection,0)
 })
+test('favorites order only the matching results and retain drafts first', () => {
+  const rows = [
+    { id: 'b', name: 'Pump B', createTime: 10, state: 'enabled' },
+    { id: 'a', name: 'Pump A', createTime: 10, state: 'enabled' },
+    { id: 'c', name: 'Pump C', createTime: 20, state: 'enabled' },
+    { id: 'd', name: 'Valve', createTime: 30, state: 'enabled' },
+    { id: 'e', name: 'Pump E', createTime: 40, state: 'disabled' },
+    { id: '_new:1', name: '' },
+  ]
+  const index = new Map()
+  const pinned = new Set(['a', 'b', 'd', 'e', 'missing'])
+  assert.deepEqual(workspaceOrder(rows, 'favorite', contains('name', 'Pump'), 'enabled', index, pinned), ['_new:1', 'a', 'b', 'c'])
+  assert.deepEqual(workspaceOrder(rows, 'favorite', undefined, '', index, new Set()),
+    workspaceOrder(rows, 'newest', undefined, '', index))
+})
 test('every server sort has an ID tie-breaker', () => {
   for (const sort of ['newest', 'name', 'pointKey']) {
     assert.equal(workspaceSorts(sort).at(-1).name, 'id')
@@ -76,4 +91,17 @@ test('unknown measurements sort after measured zero, and protection can be filte
   assert.equal(summary.duration,0)
   assert.equal('latest' in summary,false)
   assert.equal('runtime' in summary,false)
+})
+
+test('collector filters use available protection and ignore stale pauses without changing point classification', () => {
+  const row = { id: 'c', state: 'enabled', runtime: { available: true, state: 'paused', protectionState: 'open' } }
+  const index = new Map([['c', workspaceRuntimeIndex(row)]])
+  assert.equal(workspaceStateCounts([row], undefined, index).protection, 1)
+  assert.deepEqual(workspaceOrder([row], 'newest', undefined, 'protection', index), ['c'])
+  assert.equal(workspaceRuntimeIndex(row, 'point').state, 'paused')
+  row.runtime.available = false
+  index.set('c', workspaceRuntimeIndex(row))
+  assert.equal(workspaceStateCounts([row], undefined, index).unavailable, 1)
+  assert.deepEqual(workspaceOrder([row], 'newest', undefined, 'unavailable', index), ['c'])
+  assert.equal(workspaceStateCounts([row], undefined, index).enabled, 1)
 })

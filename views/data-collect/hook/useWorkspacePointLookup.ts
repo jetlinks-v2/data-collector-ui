@@ -40,15 +40,31 @@ export function useWorkspacePointLookup(data:ReturnType<typeof useWorkspaceData>
       data.pointSearch.value=[];data.pointState.value='';data.filterPoints();pending.value=point
     } catch(cause) { locating.value=false;error.value=cause instanceof Error?cause.message:t('collectorWorkspace.loadFailed') }
   }
-  watch([pending,data.pointLoading,data.ordering,data.filteredPoints,collection],async()=>{
+  watch([pending,data.pointLoading,data.ordering,data.pointQuery,data.pointPageLoading,data.pointPageError,()=>data.ordinaryPoints.value ? undefined : data.filteredPoints.value,collection],async(_value,_previous,onCleanup)=>{
     const point=pending.value
-    if(!point || data.pointLoading.value || data.ordering.value)return
-    if(data.collector.value?.id !== point.collectorId || data.error.value || !data.filteredPoints.value.some(value=>value.id === point.id)) {
+    if(!point || data.pointLoading.value || data.ordering.value || (data.ordinaryPoints.value && data.pointPageLoading.value))return
+    if(data.ordinaryPoints.value && !data.pointQuery.value)return
+    if(data.collector.value?.id !== point.collectorId || data.error.value || (data.ordinaryPoints.value && data.pointPageError.value)) {
+      pending.value=undefined;locating.value=false;error.value=data.error.value || data.pointPageError.value || t('collectorPointLookup.notFound');return
+    }
+    if(!data.ordinaryPoints.value && !data.filteredPoints.value.some(value=>value.id === point.id)) {
       pending.value=undefined;locating.value=false;error.value=data.error.value || t('collectorPointLookup.notFound');return
     }
-    await nextTick()
-    if(pending.value !== point || !collection.value)return
-    destination.value=point.id;open.value=false;pending.value=undefined;locating.value=false
+    let active=true
+    onCleanup(()=>{if(active && data.ordinaryPoints.value)data.cancelPointLocation();active=false})
+    try {
+      const result=data.ordinaryPoints.value ? await data.locatePoint(point.collectorId!,point.id) : 'found'
+      if(!active || pending.value !== point)return
+      if(result === 'cancelled'){active=false;pending.value=undefined;locating.value=false;return}
+      active=false
+      if(result === 'notFound'){pending.value=undefined;locating.value=false;error.value=t('collectorPointLookup.notFound');return}
+      await nextTick()
+      if(pending.value !== point || !collection.value || data.collector.value?.id !== point.collectorId)return
+      destination.value=point.id;pending.value=undefined;open.value=false;locating.value=false
+    } catch(cause) {
+      if(active){pending.value=undefined;locating.value=false;error.value=cause instanceof Error ? cause.message : t('collectorWorkspace.loadFailed')}
+      active=false
+    }
   },{flush:'post'})
   async function finishLocate() {
     const id=destination.value;destination.value=undefined
